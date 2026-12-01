@@ -1,11 +1,11 @@
 <?php
-// Verbindung zur Datenbank. Zugangsdaten stehen in config.php (Vorlage: config.example.php).
+// Verbindung zur Datenbank. Zugangsdaten stehen in logic/.env (Vorlage: .env.example), gelesen über config.php.
 function db(): PDO {
     static $pdo;
     if ($pdo) return $pdo;
-    $file = __DIR__ . '/config.php';
-    if (!is_file($file)) throw new RuntimeException('logic/config.php fehlt (Vorlage: logic/config.example.php)');
-    $c = (require $file)['db'];
+    $config = require __DIR__ . '/config.php';
+    if (!$config['env'] && getenv('DB_PASS') === false) throw new RuntimeException('logic/.env fehlt (Vorlage: logic/.env.example)');
+    $c = $config['db'];
     $pdo = new PDO("mysql:host={$c['host']};port={$c['port']};dbname={$c['name']};charset=utf8mb4", $c['user'], $c['pass'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

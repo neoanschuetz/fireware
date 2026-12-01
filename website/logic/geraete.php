@@ -29,7 +29,7 @@ function gw_root_rel(): string {
     return str_repeat('../', substr_count($rel, '/'));
 }
 
-// Absolute Adresse einer Seite der App, für QR-Codes und E-Mails. config.php 'url' gilt vor der aufgerufenen Adresse.
+// Absolute Adresse einer Seite der App, für QR-Codes und E-Mails. SITE_URL aus logic/.env gilt vor der aufgerufenen Adresse.
 function gw_url(string $page): string {
     $root = rtrim((string) (gw_config()['url'] ?? ''), '/');
     if ($root === '') {

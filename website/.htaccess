@@ -137,10 +137,10 @@ Options -Indexes
     # Die Fahrzeuge waren auf der alten Website eine einzelne Seite
     RewriteRule ^fahrzeuge\.php$ /fahrzeuge/ [R=301,L]
 
-    # Seiten, ihre Bausteine, Werkzeuge, hochgeladene Fotos (logic/data/) und Originalfotos sind unter ihrem Ablageort nicht abrufbar.
+    # Seiten, ihre Bausteine, Werkzeuge, Zugangsdaten (logic/.env), hochgeladene Dateien (logic/data/) und Originalfotos sind unter ihrem Ablageort nicht abrufbar.
     # REDIRECT_STATUS ist nur beim Aufruf von außen leer, nicht nach der Weiterleitung unten.
     RewriteCond %{ENV:REDIRECT_STATUS} ^$
-    RewriteRule ^(logic/(pages|tools|data|vendor/phpmailer)(/|$)|logic/[^/]+\.php$|assets/originale(/|$)) - [F,L]
+    RewriteRule ^(logic/(pages|tools|data|vendor/phpmailer)(/|$)|logic/[^/]+\.php$|logic/\.env|assets/originale(/|$)) - [F,L]
 
     # design/, assets/ und die Skripte in logic/ werden direkt ausgeliefert
     RewriteRule ^(design|assets|logic)/ - [L]

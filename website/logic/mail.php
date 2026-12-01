@@ -1,6 +1,6 @@
 <?php
-// E-Mail-Versand der Verwaltung. Mit config.php 'mail' => ['host' => …] über SMTP (PHPMailer), sonst über PHP mail().
-// Zum lokalen Testen: 'mail' => ['file' => true] schreibt jede Mail nach logic/data/mail.log, statt sie zu senden.
+// E-Mail-Versand der Verwaltung. Mit MAIL_HOST in logic/.env über SMTP (PHPMailer), sonst über PHP mail().
+// Zum lokalen Testen: MAIL_FILE=1 in logic/.env schreibt jede Mail nach logic/data/mail.log, statt sie zu senden.
 function send_mail(array $to, string $subject, string $body): bool {
     $to = array_values(array_filter($to));
     if (!$to) return false;
