@@ -1,0 +1,9 @@
+# Zugangsdaten: bleiben nur auf dem Server (Vorlagen config.example.php und .env.example sind im Repo)
+website/logic/config.php
+legacy/website/.env
+
+# Hochgeladenes und Laufzeitdaten (Mail-Log mit Anmeldecodes, Fotos, Nachweise, Übungsdateien)
+website/logic/data/
+
+# Systemdateien
+.DS_Store

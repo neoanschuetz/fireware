@@ -1,0 +1,7 @@
+Modelle, Texturen und Umgebungsbild des Spiels stammen von Poly Haven (https://polyhaven.com) und stehen unter CC0 (gemeinfrei).
+Für das Web verkleinert: Texturen auf 512 px, beim Strahler nur eine Variante.
+
+Modelle (dieser Ordner): bolt_cutters_01, crowbar_01, flood_lights, hatchet, korean_fire_extinguisher_01, medical_box,
+Megaphone_01, metal_jerrycan, metal_toolbox, pastic_torch_6v, plastic_broom, portable_generator, rusted_spade_01
+Texturen (../texturen): asphalt_02 (asphalt), plywood (sperrholz), fabric_pattern_07 (stoff), rubber_tiles (gummi)
+Umgebungsbild (../umgebung/landstrasse.hdr): rural_asphalt_road, gedreht und in den Spitzlichtern begrenzt

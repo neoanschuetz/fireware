@@ -1,0 +1,19 @@
+<?php
+// Ziel jedes QR-Codes: führt zum Gerät oder Standort. Ein freier Vorrats-Code öffnet die Maske für ein neues Gerät.
+require __DIR__ . '/../../../geraete.php';
+$user = gw_page();
+$code = gw_normalize_code((string) ($_GET['c'] ?? ''));
+$q = db()->prepare('SELECT target, target_id FROM gw_codes WHERE code = ?');
+$q->execute([$code]);
+$hit = $q->fetch();
+if ($hit && $hit['target'] === 'item') gw_redirect('geraet.php?id=' . $hit['target_id']);
+if ($hit && $hit['target'] === 'location') gw_redirect(gw_explore((int) $hit['target_id']));
+if ($hit && gw_full()) gw_redirect('geraet.php?neu&code=' . $code);
+http_response_code($hit ? 200 : 404);
+$title = $hit ? 'Freier Code' : 'Unbekannter Code';
+require __DIR__ . '/../../../admin.php';
+?>
+<p><?= $hit ? 'Der Code <strong>' . $h($code) . '</strong> gehört noch zu keinem Gerät. Ein neues Gerät kann der Gerätewart damit anlegen.'
+    : 'Den Code <strong>' . $h($code ?: '(leer)') . '</strong> gibt es in der Inventur nicht.' ?></p>
+<p><a class="cta" href="scan.php">Weiter scannen</a></p>
+<?php require __DIR__ . '/../../../footer.php'; ?>

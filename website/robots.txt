@@ -1,0 +1,17 @@
+# robots.txt for Feuerwehr Mariakirchen
+# https://ff-mariakirchen.de
+
+# Allow all search engines
+User-agent: *
+
+# Allow crawling of all public pages
+Allow: /
+
+# Disallow sensitive files and directories
+Disallow: /logic/tools/
+Disallow: /assets/originale/
+Disallow: /admin/
+Disallow: /login.php
+
+# Sitemap location
+Sitemap: https://ff-mariakirchen.de/sitemap.xml

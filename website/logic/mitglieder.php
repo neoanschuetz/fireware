@@ -1,0 +1,334 @@
+<?php
+// Gemeinsame Logik der Anwendung Mitglieder (pages/admin/mitglieder/): Kartei, Rechte je Akte-Teil, Auswertungen, Erinnerungen.
+// Rechte: 'mitglieder' = Stammdaten + Verein, 'personal' = Stammdaten + Dienst, 'uebungen' (Jugendwart) = nur Kinder und Jugend.
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/mail.php';
+date_default_timezone_set('Europe/Berlin');
+
+const MB_ANY = ['mitglieder', 'personal', 'uebungen'];
+const MB_DIVISIONS = ['kinder' => 'Kinderfeuerwehr', 'jugend' => 'Jugendfeuerwehr', 'aktiv' => 'Aktiver Dienst', 'ehemalig' => 'Ehemalig'];
+const MB_CLUB = ['aktiv' => 'Aktives Mitglied', 'foerdernd' => 'Förderndes Mitglied', 'ehren' => 'Ehrenmitglied'];
+// Art eines Eintrags => [Bezeichnung, Teil der Akte, Katalog oder null, Mehrzahl]
+const MB_KINDS = [
+    'club_office' => ['Vereinsamt', 'verein', null, 'Vereinsämter'],
+    'club_honor' => ['Vereinsehrung', 'verein', null, 'Vereinsehrungen'],
+    'g26' => ['Eignungsuntersuchung G 26.3', 'dienst', null, 'Eignungsuntersuchungen'],
+    'load_test' => ['Belastungsübung', 'dienst', null, 'Belastungsübungen'],
+    'drill' => ['Unterweisung Atemschutz', 'dienst', null, 'Unterweisungen'],
+    'rank' => ['Dienstgrad', 'dienst', 'rank', 'Dienstgrade'],
+    'function' => ['Funktion', 'dienst', null, 'Funktionen'],
+    'course' => ['Lehrgang', 'dienst', 'course', 'Lehrgänge'],
+    'test' => ['Leistungsprüfung', 'dienst', 'test_level', 'Leistungsprüfungen'],
+    'honor' => ['Ehrung', 'dienst', 'honor', 'Ehrungen'],
+    'driver' => ['Fahrerunterweisung', 'dienst', null, 'Fahrerunterweisungen'],
+];
+const MB_RESPIRATORY = ['g26', 'load_test', 'drill'];
+const MB_CATALOGS = ['course' => 'Lehrgänge', 'rank' => 'Dienstgrade', 'honor' => 'Ehrungen', 'test_level' => 'Leistungsprüfungsstufen'];
+// Vorschläge für freie Texte je Art
+const MB_SUGGEST = [
+    'club_office' => ['1. Vorstand', '2. Vorstand', 'Kassier', 'Schriftführer', 'Beisitzer', 'Kassenprüfer', 'Fahnenträger'],
+    'club_honor' => ['25 Jahre Mitglied', '40 Jahre Mitglied', '50 Jahre Mitglied', '60 Jahre Mitglied', 'Ehrenmitglied'],
+    'function' => ['Kommandant', 'Stellv. Kommandant', 'Gruppenführer', 'Maschinist', 'Atemschutzgerätewart', 'Gerätewart', 'Jugendwart', 'Kinderfeuerwehrwart'],
+    'test' => ['Die Gruppe im Löscheinsatz', 'Technische Hilfeleistung', 'Jugendleistungsprüfung', 'Wissenstest'],
+];
+const MB_FILTERS = [
+    'alle' => ['Alle', null], 'aktiv' => ['Aktive', 'dienst'], 'jugend' => ['Jugend', 'jugend'], 'kinder' => ['Kinder', 'jugend'],
+    'verein' => ['Vereinsmitglieder', 'verein'], 'foerdernd' => ['Fördernde', 'verein'], 'ehren' => ['Ehrenmitglieder', 'verein'], 'ehemalig' => ['Ehemalige', null],
+];
+const MB_CURRENT = "(p.division IN ('kinder', 'jugend', 'aktiv') OR (p.club_kind <> '' AND p.club_until IS NULL))";
+const MB_FILTER_SQL = [
+    'aktiv' => "p.division = 'aktiv'", 'jugend' => "p.division = 'jugend'", 'kinder' => "p.division = 'kinder'",
+    'verein' => "p.club_kind <> '' AND p.club_until IS NULL", 'foerdernd' => "p.club_kind = 'foerdernd' AND p.club_until IS NULL",
+    'ehren' => "p.club_kind = 'ehren' AND p.club_until IS NULL",
+];
+
+// Für jede Seite der App: Anmeldung, eines der Rechte, Schutz gegen fremde Formulare
+function mb_page(string $login): array {
+    $user = auth_require($login);
+    if (!auth_can(MB_ANY)) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) {
+        http_response_code(400);
+        exit('Die Seite war zu lange offen. Bitte zurückgehen, neu laden und noch einmal versuchen.');
+    }
+    return $user;
+}
+
+// Der Cronjob hat keinen Angemeldeten und sieht alles
+function mb_system(?bool $on = null): bool {
+    static $system = false;
+    return $on === null ? $system : $system = $on;
+}
+function mb_club(): bool { return mb_system() || auth_can('mitglieder'); }
+function mb_service(): bool { return mb_system() || auth_can('personal'); }
+function mb_youth(): bool { return !mb_club() && !mb_service() && auth_can('uebungen'); }
+
+// Welche Personen der Angemeldete überhaupt sieht (SQL-Bedingung auf mb_people p)
+function mb_scope(): string {
+    if (mb_club() && mb_service()) return '1';
+    $or = [];
+    if (mb_club()) $or[] = "p.club_kind <> ''";
+    if (mb_service()) $or[] = "p.division <> ''";
+    if (auth_can('uebungen')) $or[] = "p.division IN ('kinder', 'jugend')";
+    return $or ? '(' . implode(' OR ', $or) . ')' : '0';
+}
+
+// Wer „aktuell“ ist, hängt an dem, was man sieht: für den Kommandanten zählt nur der Dienst, für den Vorstand nur der Verein
+function mb_current(): string {
+    if (mb_club() && (mb_service() || auth_can('uebungen'))) return MB_CURRENT;
+    return mb_club() ? "(p.club_kind <> '' AND p.club_until IS NULL)" : "p.division IN ('kinder', 'jugend', 'aktiv')";
+}
+
+function mb_filter_sql(string $filter): string {
+    return match ($filter) { 'alle' => mb_current(), 'ehemalig' => 'NOT ' . mb_current(), default => MB_FILTER_SQL[$filter] };
+}
+
+// Die Filter links, die zu den Rechten passen
+function mb_filters(): array {
+    return array_filter(MB_FILTERS, fn($f) => match ($f[1]) {
+        null => true, 'verein' => mb_club(), 'dienst' => mb_service(), 'jugend' => mb_service() || auth_can('uebungen'),
+    });
+}
+
+function mb_person(int $id): ?array {
+    $q = db()->prepare('SELECT p.* FROM mb_people p WHERE p.id = ? AND ' . mb_scope());
+    $q->execute([$id]);
+    return $q->fetch() ?: null;
+}
+
+// Die Teile der Akte, die der Angemeldete bei dieser Person sehen und bearbeiten darf
+function mb_tabs(?array $person): array {
+    $tabs = ['stamm' => 'Stammdaten'];
+    if (mb_club()) $tabs['verein'] = 'Verein';
+    if (mb_service() || (auth_can('uebungen') && in_array($person['division'] ?? '', ['kinder', 'jugend'], true))) $tabs['dienst'] = 'Dienst';
+    if ($person) $tabs['dokumente'] = 'Dokumente';
+    return $tabs;
+}
+
+function mb_name(array $p, bool $lastFirst = false): string {
+    return $lastFirst ? "{$p['last_name']}, {$p['first_name']}" : "{$p['first_name']} {$p['last_name']}";
+}
+
+function mb_date(?string $d): string {
+    return $d ? date('d.m.Y', strtotime($d)) : '–';
+}
+
+// Volle Jahre von $date bis $at (heute)
+function mb_years(?string $date, ?string $at = null): ?int {
+    return $date ? (new DateTime($date))->diff(new DateTime($at ?? 'today'))->y : null;
+}
+
+function mb_catalog(?string $kind = null): array {
+    $q = db()->prepare('SELECT * FROM mb_catalog' . ($kind ? ' WHERE kind = ?' : '') . ' ORDER BY kind, sort, name');
+    $q->execute($kind ? [$kind] : []);
+    return array_column($q->fetchAll(), null, 'id');
+}
+
+// Einträge einer Person, neueste zuerst; mit $tab nur die dieses Teils der Akte
+function mb_entries(int $person, ?string $tab = null): array {
+    $q = db()->prepare('SELECT e.*, c.name AS catalog, c.short, (SELECT COUNT(*) FROM mb_files f WHERE f.entry_id = e.id) AS files
+        FROM mb_entries e LEFT JOIN mb_catalog c ON c.id = e.catalog_id WHERE e.person_id = ? ORDER BY e.date_from IS NULL, e.date_from DESC, e.id DESC');
+    $q->execute([$person]);
+    $out = [];
+    foreach ($q->fetchAll() as $e) if ($tab === null || MB_KINDS[$e['kind']][1] === $tab) $out[$e['kind']][] = $e;
+    return $out;
+}
+
+function mb_entry_label(array $e): string {
+    return trim(implode(' – ', array_filter([$e['catalog'] ?? '', $e['text']])));
+}
+
+// Aktueller Dienstgrad je Person [id => Kürzel]
+function mb_ranks(): array {
+    return db()->query("SELECT e.person_id, c.short FROM mb_entries e JOIN mb_catalog c ON c.id = e.catalog_id WHERE e.kind = 'rank'
+        AND NOT EXISTS (SELECT 1 FROM mb_entries x WHERE x.person_id = e.person_id AND x.kind = 'rank' AND (x.date_from > e.date_from OR (x.date_from = e.date_from AND x.id > e.id)))")
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+}
+
+// ---------- Atemschutz ----------
+// Gilt jeweils der jüngste Eintrag je Art. Zustand: ok, soon, overdue, unfit
+
+function mb_respiratory(?int $person = null): array {
+    $sql = "SELECT e.* FROM mb_entries e JOIN mb_people p ON p.id = e.person_id WHERE e.kind IN ('g26', 'load_test', 'drill') AND p.division = 'aktiv'
+        AND NOT EXISTS (SELECT 1 FROM mb_entries x WHERE x.person_id = e.person_id AND x.kind = e.kind AND (x.date_from > e.date_from OR (x.date_from = e.date_from AND x.id > e.id)))";
+    $q = db()->prepare($sql . ($person ? ' AND e.person_id = ?' : '') . ' ORDER BY e.date_to');
+    $q->execute($person ? [$person] : []);
+    return $q->fetchAll();
+}
+
+function mb_resp_state(array $e): string {
+    if ($e['fit'] === 0) return 'unfit';
+    if (!$e['date_to']) return 'ok';
+    if ($e['date_to'] < date('Y-m-d')) return 'overdue';
+    return $e['date_to'] <= date('Y-m-d', strtotime('+' . mb_settings()['mb_resp_days'] . ' days')) ? 'soon' : 'ok';
+}
+
+function mb_resp_label(array $e): string {
+    return match (mb_resp_state($e)) {
+        'unfit' => 'nicht geeignet',
+        'overdue' => 'abgelaufen seit ' . mb_date($e['date_to']),
+        'soon' => 'läuft ab am ' . mb_date($e['date_to']),
+        default => $e['date_to'] ? 'gültig bis ' . mb_date($e['date_to']) : 'am ' . mb_date($e['date_from']),
+    };
+}
+
+// Schlechtester Atemschutz-Zustand je Person [id => soon|overdue|unfit], für den Punkt in der Liste
+function mb_resp_flags(): array {
+    $rank = ['ok' => 0, 'soon' => 1, 'overdue' => 2, 'unfit' => 3];
+    $out = [];
+    foreach (mb_respiratory() as $e) {
+        $s = mb_resp_state($e);
+        if ($s !== 'ok' && $rank[$s] > $rank[$out[$e['person_id']] ?? 'ok']) $out[$e['person_id']] = $s;
+    }
+    return $out;
+}
+
+// ---------- Nachweise ----------
+
+const MB_FILE_TYPES = ['pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'];
+
+function mb_dir(): string { return __DIR__ . '/data/nachweise'; }
+
+function mb_add_files(int $entry, array $files): array {
+    $errors = [];
+    foreach ((array) ($files['name'] ?? []) as $i => $name) {
+        if ($files['error'][$i] === UPLOAD_ERR_NO_FILE) continue;
+        if ($files['error'][$i] !== UPLOAD_ERR_OK) { $errors[] = "„{$name}“ ist zu groß oder kam nicht vollständig an."; continue; }
+        $name = trim(class_exists('Normalizer') ? (Normalizer::normalize(basename($name)) ?: basename($name)) : basename($name));
+        if (!isset(MB_FILE_TYPES[strtolower(pathinfo($name, PATHINFO_EXTENSION))])) { $errors[] = "„{$name}“: bitte PDF oder Bild."; continue; }
+        if (!is_dir(mb_dir())) mkdir(mb_dir(), 0770, true);
+        $disk = bin2hex(random_bytes(16));
+        if (!move_uploaded_file($files['tmp_name'][$i], mb_dir() . "/$disk")) { $errors[] = "„{$name}“ ließ sich nicht speichern."; continue; }
+        db()->prepare('INSERT INTO mb_files (entry_id, name, disk_name, size) VALUES (?, ?, ?, ?)')->execute([$entry, mb_substr($name, 0, 200), $disk, filesize(mb_dir() . "/$disk")]);
+    }
+    return $errors;
+}
+
+function mb_files(int $entry): array {
+    $q = db()->prepare('SELECT * FROM mb_files WHERE entry_id = ? ORDER BY name');
+    $q->execute([$entry]);
+    return $q->fetchAll();
+}
+
+function mb_delete_files(array $files): void {
+    foreach ($files as $f) {
+        db()->prepare('DELETE FROM mb_files WHERE id = ?')->execute([$f['id']]);
+        @unlink(mb_dir() . '/' . basename($f['disk_name']));
+    }
+}
+
+// Person mit allen Einträgen und Nachweisen endgültig löschen
+function mb_delete_person(int $id): void {
+    $q = db()->prepare('SELECT f.* FROM mb_files f JOIN mb_entries e ON e.id = f.entry_id WHERE e.person_id = ?');
+    $q->execute([$id]);
+    mb_delete_files($q->fetchAll());
+    db()->prepare('DELETE FROM mb_people WHERE id = ?')->execute([$id]);
+}
+
+// ---------- Auswertungen ----------
+
+// Runde Geburtstage im Zeitraum (50, 60, 65, 70, 75, ab 80 jedes Jahr), nur aktuelle Personen
+function mb_birthdays(string $from, string $to): array {
+    $out = [];
+    foreach (db()->query('SELECT p.* FROM mb_people p WHERE p.birth_date IS NOT NULL AND ' . MB_CURRENT . ' AND ' . mb_scope()) as $p) {
+        foreach (range((int) substr($from, 0, 4), (int) substr($to, 0, 4)) as $year) {
+            $day = $year . substr($p['birth_date'], 4);
+            $age = $year - (int) substr($p['birth_date'], 0, 4);
+            if ($day >= $from && $day <= $to && (in_array($age, [50, 60, 65, 70, 75], true) || $age >= 80)) $out[] = ['person' => $p, 'date' => $day, 'years' => $age];
+        }
+    }
+    usort($out, fn($a, $b) => $a['date'] <=> $b['date']);
+    return $out;
+}
+
+// Jubiläen im Zeitraum: $field = club_since (Verein) oder service_since (Dienst)
+function mb_anniversaries(string $field, array $years, string $from, string $to): array {
+    $cond = $field === 'club_since' ? "p.club_kind <> '' AND p.club_until IS NULL" : "p.division = 'aktiv'";
+    $out = [];
+    foreach (db()->query("SELECT p.* FROM mb_people p WHERE p.$field IS NOT NULL AND $cond AND " . mb_scope()) as $p) {
+        foreach (range((int) substr($from, 0, 4), (int) substr($to, 0, 4)) as $year) {
+            $n = $year - (int) substr($p[$field], 0, 4);
+            $day = $year . substr($p[$field], 4);
+            if (in_array($n, $years, true) && $day >= $from && $day <= $to) $out[] = ['person' => $p, 'date' => $day, 'years' => $n];
+        }
+    }
+    usort($out, fn($a, $b) => $a['date'] <=> $b['date']);
+    return $out;
+}
+
+// Altersgrenzen im Zeitraum: Kinder werden 12, Jugend wird 18, Aktive werden 65
+function mb_age_limits(string $from, string $to): array {
+    $limits = ['kinder' => [12, 'Übertritt in die Jugendfeuerwehr'], 'jugend' => [18, 'Übertritt in den aktiven Dienst'], 'aktiv' => [65, 'Altersgrenze aktiver Dienst']];
+    $out = [];
+    foreach (db()->query("SELECT p.* FROM mb_people p WHERE p.birth_date IS NOT NULL AND p.division IN ('kinder', 'jugend', 'aktiv') AND " . mb_scope()) as $p) {
+        if (!mb_service() && $p['division'] === 'aktiv') continue;
+        [$age, $what] = $limits[$p['division']];
+        $day = date('Y-m-d', strtotime($p['birth_date'] . " +$age years"));
+        if ($day <= $to && $day >= date('Y-m-d', strtotime($from . ' -1 year'))) $out[] = ['person' => $p, 'date' => $day, 'years' => $age, 'what' => $what];
+    }
+    usort($out, fn($a, $b) => $a['date'] <=> $b['date']);
+    return $out;
+}
+
+// ---------- Einstellungen und Erinnerungen (eingestellt vom Admin unter Admin › Einstellungen) ----------
+// Gespeichert in gw_settings; Empfänger sind Rollen, keine gewählt = diese Erinnerung ist aus
+
+function mb_settings(): array {
+    static $s;
+    if ($s) return $s;
+    $s = ['mb_resp_days' => 30, 'mb_resp_roles' => [2, 3], 'mb_month_club_roles' => [4], 'mb_month_service_roles' => [2], 'mb_last_run' => '', 'mb_last_month' => ''];
+    foreach (db()->query("SELECT name, value FROM gw_settings WHERE name LIKE 'mb\\_%'")->fetchAll(PDO::FETCH_KEY_PAIR) as $k => $v) {
+        if (array_key_exists($k, $s)) $s[$k] = is_array($s[$k]) ? array_map('intval', array_filter(explode(',', $v), 'strlen')) : (is_int($s[$k]) ? (int) $v : $v);
+    }
+    return $s;
+}
+
+function mb_setting_save(string $name, int|string|array $value): void {
+    db()->prepare('INSERT INTO gw_settings (name, value) VALUES (?, ?) AS n ON DUPLICATE KEY UPDATE value = n.value')
+        ->execute([$name, is_array($value) ? implode(',', $value) : (string) $value]);
+}
+
+function mb_mail(array $roles, string $subject, string $body): int {
+    if (!$roles) return 0;
+    $q = db()->prepare('SELECT email FROM users WHERE role_id IN (' . implode(',', array_fill(0, count($roles), '?')) . ')');
+    $q->execute(array_values($roles));
+    $to = $q->fetchAll(PDO::FETCH_COLUMN);
+    $url = rtrim((string) ((is_file(__DIR__ . '/config.php') ? require __DIR__ . '/config.php' : [])['url'] ?? ''), '/');
+    return $to && send_mail($to, 'FIREWARE Mitglieder: ' . $subject, $body . ($url !== '' ? "\n\nKartei: $url/admin/mitglieder/" : '')) ? count($to) : 0;
+}
+
+// Einmal am Tag: ablaufende Atemschutz-Fristen (je Frist nur einmal). Einmal im Monat: Überblick über den Folgemonat.
+// Läuft per Cron (logic/tools/erinnerungen.php) und zur Sicherheit beim Öffnen der Kartei. Gibt die Zahl der Empfänger zurück.
+function mb_reminders(bool $force = false): int {
+    $s = mb_settings();
+    if (!$force && $s['mb_last_run'] === date('Y-m-d')) return 0;
+    mb_setting_save('mb_last_run', date('Y-m-d'));
+    $was = mb_system();
+    mb_system(true);
+    $sent = 0;
+    $limit = date('Y-m-d', strtotime("+{$s['mb_resp_days']} days"));
+    $due = array_filter(mb_respiratory(), fn($e) => $e['date_to'] && $e['date_to'] <= $limit && $e['reminded'] !== $e['date_to']);
+    if ($due && $s['mb_resp_roles']) {
+        $names = db()->query('SELECT id, CONCAT(first_name, " ", last_name) FROM mb_people')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $lines = array_map(fn($e) => '- ' . $names[$e['person_id']] . ': ' . MB_KINDS[$e['kind']][0] . ', ' . mb_resp_label($e), $due);
+        $sent += mb_mail($s['mb_resp_roles'], 'Atemschutz-Fristen', "Diese Atemschutz-Fristen laufen bald ab oder sind abgelaufen:\n\n" . implode("\n", $lines));
+        $q = db()->prepare('UPDATE mb_entries SET reminded = date_to WHERE id = ?');
+        foreach ($due as $e) $q->execute([$e['id']]);
+    }
+    if ($force || $s['mb_last_month'] !== date('Y-m')) {
+        mb_setting_save('mb_last_month', date('Y-m'));
+        $from = date('Y-m-01', strtotime('first day of next month'));
+        $to = date('Y-m-t', strtotime($from));
+        $month = ['', 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][(int) substr($from, 5, 2)];
+        $line = fn($r, $text) => '- ' . mb_date($r['date']) . ' ' . mb_name($r['person']) . ": $text";
+        $club = array_merge(
+            array_map(fn($r) => $line($r, "{$r['years']}. Geburtstag"), mb_birthdays($from, $to)),
+            array_map(fn($r) => $line($r, "{$r['years']} Jahre im Verein"), mb_anniversaries('club_since', [25, 40, 50, 60, 70], $from, $to)));
+        $service = array_merge(
+            array_map(fn($r) => $line($r, "{$r['years']} Jahre im Feuerwehrdienst (Ehrenzeichen)"), mb_anniversaries('service_since', [25, 40], $from, $to)),
+            array_map(fn($r) => $line($r, "wird {$r['years']}, {$r['what']}"), array_filter(mb_age_limits($from, $to), fn($r) => $r['date'] >= $from)));
+        if ($club) $sent += mb_mail($s['mb_month_club_roles'], "Geburtstage und Jubiläen im $month", "Im $month:\n\n" . implode("\n", $club));
+        if ($service) $sent += mb_mail($s['mb_month_service_roles'], "Dienstjubiläen und Altersgrenzen im $month", "Im $month:\n\n" . implode("\n", $service));
+    }
+    mb_system($was);
+    return $sent;
+}
