@@ -8,8 +8,6 @@ User-agent: *
 Allow: /
 
 # Disallow sensitive files and directories
-Disallow: /logic/tools/
-Disallow: /assets/originale/
 Disallow: /admin/
 Disallow: /login.php
 

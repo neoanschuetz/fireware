@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['neu']) && !isset($_GET
     exit;
 }
 if (!gw_full()) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+gw_need_write(); // Standorte anlegen/ändern nur mit Schreiben
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

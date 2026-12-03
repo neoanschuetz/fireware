@@ -1,11 +1,12 @@
 <?php
 // Schlichte PDF-Erzeugung ohne fremde Bibliothek: A4, Schriften Helvetica und Helvetica-Bold (in jedem PDF-Leser eingebaut),
-// Text, Linien, Rechtecke und QR-Codes. Maße in Millimetern, Ursprung oben links.
+// Text, Linien, Rechtecke, QR-Codes und JPEG-Bilder. Maße in Millimetern, Ursprung oben links.
 require_once __DIR__ . '/qr.php';
 
 final class Pdf {
     private array $pages = [];
     private string $page = '';
+    private array $images = [];   // Pfad => [Name im PDF, Breite px, Höhe px, Farbraum]
     private const W = 210, H = 297;
     // Zeichenbreiten von Helvetica (1/1000 Schrifthöhe) für ASCII 32–126; Bold ist etwas breiter
     private const WIDTHS = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,
@@ -36,6 +37,19 @@ final class Pdf {
     public function text(float $x, float $y, string $s, float $size = 10, bool $bold = false, string $align = 'l', float $gray = 0): void {
         if ($align !== 'l') $x -= $this->width($s, $size, $bold) / ($align === 'c' ? 2 : 1);
         $this->page .= sprintf("BT %.2F g /F%d %.1F Tf %s %s Td %s Tj ET\n", $gray, $bold ? 2 : 1, $size, self::pt($x), self::pt(self::H - $y), self::enc($s));
+    }
+
+    // Ein Absatz in Zeilen zerlegt, die in $width passen (für Texte, die über mehrere Seiten laufen können)
+    public function lines(string $s, float $width, float $size, bool $bold = false): array {
+        $out = [];
+        $line = '';
+        foreach (preg_split('/ +/', trim($s)) as $word) {
+            $try = $line === '' ? $word : "$line $word";
+            if ($line !== '' && $this->width($try, $size, $bold) > $width) { $out[] = $line; $line = $word; }
+            else $line = $try;
+        }
+        $out[] = $line;
+        return $out;
     }
 
     // Umbrochener Text in einer Spalte; gibt die Grundlinie unter der letzten Zeile zurück
@@ -92,7 +106,26 @@ final class Pdf {
         $this->page .= $out . "f\n";
     }
 
+    // Logo der Kopfzeile (Schriftzug aus header.php) in Feuerrot; $y ist die Oberkante, Höhe = Breite × 100/425
+    public function logo(float $x, float $y, float $width): void {
+        static $path;
+        $path ??= require __DIR__ . '/logo-pdf.php';
+        $k = $width * 72 / 25.4 / 425;
+        $this->page .= sprintf("q .655 .161 .125 rg %.5F 0 0 %.5F %s %s cm %s Q\n", $k, $k, self::pt($x), self::pt(self::H - $y), $path);
+    }
+
     // Großer, schräger Schriftzug quer über die Seite (z. B. ENTWURF)
+    // Ein JPEG-Bild, $w breit, oben links bei $x/$y; gibt die Höhe zurück (0, wenn es kein lesbares JPEG ist).
+    // Das JPEG wird unverändert eingebettet (PDF kann es selbst entpacken), jedes Bild nur einmal, auch wenn es mehrfach vorkommt.
+    public function image(float $x, float $y, float $w, string $path): float {
+        $info = @getimagesize($path);
+        if (!$info || $info[2] !== IMAGETYPE_JPEG) return 0;
+        $this->images[$path] ??= ['Im' . (count($this->images) + 1), $info[0], $info[1], ['1' => '/DeviceGray', '4' => '/DeviceCMYK'][(string) ($info['channels'] ?? 3)] ?? '/DeviceRGB'];
+        $h = $w * $info[1] / $info[0];
+        $this->page .= sprintf("q %s 0 0 %s %s %s cm /%s Do Q\n", self::pt($w), self::pt($h), self::pt($x), self::pt(self::H - $y - $h), $this->images[$path][0]);
+        return $h;
+    }
+
     public function watermark(string $s): void {
         $size = 90;
         $w = $this->width($s, $size, true) * 72 / 25.4;
@@ -110,10 +143,20 @@ final class Pdf {
         ];
         $kids = [];
         $n = 5;
+        $xobjects = '';
+        foreach ($this->images as $path => [$name, $pw, $ph, $space]) {
+            $data = (string) file_get_contents($path);
+            // CMYK-JPEGs (aus Photoshop) sind invertiert gespeichert
+            $objects[$n] = "<< /Type /XObject /Subtype /Image /Width $pw /Height $ph /ColorSpace $space /BitsPerComponent 8 /Filter /DCTDecode"
+                . ($space === '/DeviceCMYK' ? ' /Decode [1 0 1 0 1 0 1 0]' : '') . ' /Length ' . strlen($data) . " >>\nstream\n$data\nendstream";
+            $xobjects .= "/$name $n 0 R ";
+            $n++;
+        }
+        $resources = '/Font << /F1 3 0 R /F2 4 0 R >>' . ($xobjects !== '' ? " /XObject << $xobjects>>" : '');
         foreach ($this->pages as $content) {
             $data = gzcompress($content);
             $objects[$n + 1] = '<< /Length ' . strlen($data) . " /Filter /FlateDecode >>\nstream\n" . $data . "\nendstream";
-            $objects[$n] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' . ($n + 1) . ' 0 R >>';
+            $objects[$n] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << ' . $resources . ' >> /Contents ' . ($n + 1) . ' 0 R >>';
             $kids[] = "$n 0 R";
             $n += 2;
         }

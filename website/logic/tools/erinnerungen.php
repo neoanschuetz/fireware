@@ -1,11 +1,9 @@
 <?php
-// Täglicher Cronjob: verschickt Erinnerungen an bald fällige Prüfungen (gw_reminders, logic/geraete.php) und aus der Mitgliederkartei (mb_reminders, logic/mitglieder.php).
+// Täglicher Cronjob auf dem Server: verschickt alle Erinnerungen (logic/erinnerungen.php).
 //   php logic/tools/erinnerungen.php
+// Ohne Cronjob auf dem Server: Cron-Dienst von außen ruft /cron.php auf (Adresse unter Admin › Einstellungen).
 // Für die Links in der E-Mail muss in logic/.env SITE_URL stehen (z. B. https://www.ff-mariakirchen.de), sonst fehlt die Adresse.
 if (PHP_SAPI !== 'cli') exit;
 $_SERVER['SCRIPT_FILENAME'] = __DIR__ . '/../pages/admin/geraete/index.php';
-require __DIR__ . '/../geraete.php';
-require __DIR__ . '/../dokumente.php';
-echo gw_reminders(true) . " Empfänger benachrichtigt (Inventur)\n";
-echo mb_reminders() . " Empfänger benachrichtigt (Mitglieder)\n";
-echo doc_reminders() . " Empfänger benachrichtigt (Dokumente)\n";
+require __DIR__ . '/../erinnerungen.php';
+foreach (reminders_run() as $app => $n) echo "$n Empfänger benachrichtigt ($app)\n";

@@ -1,0 +1,25 @@
+// Werkzeugleiste der Explorer (Inventur, Mitglieder, Fahrzeuge): schwebt unten über der Seite und lässt sich einklappen.
+// Eingeklappt oder offen gilt für alle Seiten und bleibt in diesem Browser gespeichert; ohne Speicher ist sie offen.
+{
+  const bar = document.querySelector('.toolbar');
+  if (bar) {
+    const fold = document.createElement('button');
+    fold.type = 'button';
+    fold.className = 'fold';
+    fold.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+    const set = closed => {
+      bar.classList.toggle('closed', closed);
+      fold.setAttribute('aria-expanded', String(!closed));
+      fold.title = closed ? 'Werkzeuge zeigen' : 'Werkzeuge einklappen';
+      fold.setAttribute('aria-label', fold.title);
+    };
+    let closed = false;
+    try { closed = localStorage.getItem('fw-toolbar') === 'zu'; } catch {}
+    set(closed);
+    fold.addEventListener('click', () => {
+      set(!bar.classList.contains('closed'));
+      try { localStorage.setItem('fw-toolbar', bar.classList.contains('closed') ? 'zu' : 'auf'); } catch {}
+    });
+    bar.append(fold);
+  }
+}

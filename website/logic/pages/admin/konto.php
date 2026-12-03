@@ -1,8 +1,9 @@
 <?php
-// Das eigene Konto: Passwort ändern, Authenticator-App für den zweiten Faktor einrichten, Passkeys verwalten.
+// Das eigene Konto: Passwort ändern, Authenticator-App für den zweiten Faktor einrichten, Passkeys verwalten, Termine abonnieren.
 // Ohne App kommt der Code für den zweiten Schritt per E-Mail; ein Passkey ersetzt Passwort und Code.
 require __DIR__ . '/../../auth.php';
 require_once __DIR__ . '/../../qr.php';
+require_once __DIR__ . '/../../termine.php';
 $user = auth_require('../login.php');
 $db = db();
 $q = $db->prepare('SELECT password_hash, totp_secret FROM users WHERE id = ?');
@@ -21,7 +22,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         elseif ($weak = auth_password_problem($new, $user['email'])) $error = $weak;
         else {
             $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $user['id']]);
-            $done = 'Das Passwort ist geändert.';
+            auth_forget_user($user['id'], true); // wer das alte Passwort kannte, soll nicht über „angemeldet bleiben“ drin bleiben
+            $done = 'Das Passwort ist geändert. Andere Geräte, die angemeldet bleiben sollten, sind abgemeldet.';
         }
     } elseif ($action === 'totp') {
         $secret = (string) ($_SESSION['totp_setup'] ?? '');
@@ -35,9 +37,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'totp-off') {
         $db->prepare('UPDATE users SET totp_secret = NULL, totp_last = 0 WHERE id = ?')->execute([$user['id']]);
         $done = 'Die Authenticator-App ist entfernt. Der Code kommt jetzt wieder per E-Mail.';
+    } elseif ($action === 'keep-off') {
+        auth_forget_user($user['id'], true);
+        $done = 'Alle anderen Geräte sind abgemeldet.';
     } elseif ($action === 'passkey-delete') {
         $db->prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?')->execute([(int) ($_POST['id'] ?? 0), $user['id']]);
         $done = 'Der Passkey ist entfernt.';
+    } elseif ($action === 'cal-new') {
+        tm_feed_token($user['id'], true);
+        $done = 'Neuer Abo-Link erzeugt. Der alte zeigt nichts mehr – in den Kalendern neu abonnieren.';
+    } elseif ($action === 'mcp-new' && !auth_can_write('mcp')) {
+        $error = 'Deiner Rolle fehlt das Recht „MCP-Zugang“.';
+    } elseif ($action === 'mcp-new') {
+        $label = mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 80);
+        if ($label === '') $error = 'Bitte einen Namen für den Schlüssel eingeben.';
+        else {
+            $key = 'fw_' . rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $db->prepare('INSERT INTO api_tokens (user_id, label, token_hash) VALUES (?, ?, ?)')->execute([$user['id'], $label, hash('sha256', $key)]);
+            $_SESSION['mcp_new'] = $key; // nur einmal zu sehen, gespeichert ist nur der Hash
+            $done = 'Der Schlüssel ist angelegt. Bitte jetzt kopieren: er wird nicht noch einmal angezeigt.';
+        }
+    } elseif ($action === 'mcp-delete') {
+        $db->prepare('DELETE FROM api_tokens WHERE id = ? AND user_id = ?')->execute([(int) ($_POST['id'] ?? 0), $user['id']]);
+        $done = 'Der Schlüssel ist gelöscht. Wer ihn benutzt hat, kommt damit nicht mehr hinein.';
     }
     if ($done) { $_SESSION['flash'] = $done; header('Location: konto.php', true, 303); exit; }
     http_response_code(422);
@@ -49,66 +71,187 @@ if (!$me['totp_secret']) $_SESSION['totp_setup'] ??= totp_new_secret();
 $q = $db->prepare('SELECT id, label, created_at, last_used FROM passkeys WHERE user_id = ? ORDER BY created_at');
 $q->execute([$user['id']]);
 $passkeys = $q->fetchAll();
+$q = $db->prepare('SELECT id, label, created_at, last_used FROM api_tokens WHERE user_id = ? ORDER BY created_at');
+$q->execute([$user['id']]);
+$mcpKeys = $q->fetchAll();
+$mcpNew = $_SESSION['mcp_new'] ?? null;
+unset($_SESSION['mcp_new']);
+$siteUrl = (require __DIR__ . '/../../config.php')['url'] ?: ((($_SERVER['HTTPS'] ?? 'off') !== 'off' ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST']);
+$mcpUrl = rtrim($siteUrl, '/') . '/mcp.php';
+$calUrl = rtrim($siteUrl, '/') . '/kalender.ics?k=' . tm_feed_token($user['id']);
 $title = 'Mein Konto';
 require __DIR__ . '/../../admin.php';
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
+$kept = auth_kept_devices($user['id']);
+$keptHere = isset($_SESSION['kept']);
+$mcpOn = auth_can_write('mcp');
+$webcal = preg_replace('~^https?://~', 'webcal://', $calUrl);
+$words = preg_split('/\s+/', trim((string) $user['name'])) ?: [];
+$initials = $user['name'] ? mb_strtoupper(mb_substr($words[0], 0, 1) . (count($words) > 1 ? mb_substr(end($words), 0, 1) : '')) : mb_strtoupper(mb_substr($user['email'], 0, 1));
+// Bereiche der Seite: Anker, Icon, Titel, Zustand [Text, ok|warn|''] für die Leiste links
+$sections = [
+    'faktor' => ['shield', 'Zweiter Faktor', !auth_two_factor() ? ['im Test aus', 'warn'] : ($me['totp_secret'] ? ['App', 'ok'] : ['E-Mail', ''])],
+    'passkeys' => ['key', 'Passkeys', $passkeys ? [count($passkeys) . ' eingerichtet', 'ok'] : ['keiner', '']],
+    'kalender' => ['calendar', 'Termine abonnieren', null],
+    'geraete' => ['devices', 'Angemeldet bleiben', [$kept ? ($kept === 1 ? '1 Gerät' : "$kept Geräte") : 'keins', '']],
+];
+if ($mcpOn || $mcpKeys) $sections['mcp'] = ['plug', 'MCP-Zugang', [$mcpKeys ? count($mcpKeys) . ' Schlüssel' : 'keiner', '']];
+$sections['passwort'] = ['lock', 'Passwort ändern', null];
+$state = fn(?array $s) => $s ? '<span class="pill ' . $s[1] . '">' . $h($s[0]) . '</span>' : '';
+$head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '<h2' . ($id === 'kalender' ? ' id="kalender"' : '') . '>' . $h($sections[$id][1]) . '</h2>'
+    . $state($sections[$id][2]) . '<p>' . $text . '</p></header>';
 ?>
 <?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
 <?php if ($flash): ?><p class="done" role="status"><?= $h($flash) ?></p><?php endif ?>
-<dl class="data">
-  <dt>Name</dt><dd><?= $h($user['name'] ?: '–') ?></dd>
-  <dt>E-Mail</dt><dd><?= $h($user['email']) ?></dd>
-  <dt>Funktion</dt><dd><?= $h($user['role']) ?></dd>
-</dl>
+<div class="settings">
+<aside class="settings-side">
+  <div class="profile">
+    <span class="avatar" aria-hidden="true"><?= $h($initials) ?></span>
+    <div>
+      <strong><?= $h($user['name'] ?: $user['email']) ?></strong>
+      <span><?= $h($user['email']) ?></span>
+      <span class="pill"><?= $h($user['role']) ?></span>
+    </div>
+  </div>
+  <nav class="settings-nav" aria-label="Bereiche">
+<?php foreach ($sections as $id => [$ic, $label, $st]): ?>
+    <a href="#<?= $id ?>"><?= icon($ic) ?><span><?= $h($label) ?></span><?= $st ? '<i class="dot ' . $st[1] . '" title="' . $h($st[0]) . '"></i>' : '' ?></a>
+<?php endforeach ?>
+  </nav>
+</aside>
 
-<h2>Zweiter Faktor</h2>
-<p>Nach dem Passwort fragt die Anmeldung immer einen Code ab. <?= $me['totp_secret'] ? 'Er kommt aus deiner Authenticator-App.' : 'Er kommt per E-Mail, außer du richtest hier eine Authenticator-App ein.' ?></p>
+<div class="panels">
+<section class="panel" id="faktor">
+  <?= $head('faktor', 'Nach dem Passwort fragt die Anmeldung immer einen Code ab. ' . ($me['totp_secret'] ? 'Er kommt aus deiner Authenticator-App.' : 'Er kommt per E-Mail, außer du richtest eine Authenticator-App ein.')) ?>
+  <div class="panel-body">
 <?php if ($me['totp_secret']): ?>
-<form method="post" onsubmit="return confirm('Authenticator-App wirklich entfernen? Der Code kommt dann per E-Mail.')">
-  <?= $token ?><button type="submit" name="action" value="totp-off" class="ghost">Authenticator-App entfernen</button>
-</form>
+    <div class="status-line"><?= icon('check') ?><span>Authenticator-App ist eingerichtet.</span>
+      <form method="post" onsubmit="return confirm('Authenticator-App wirklich entfernen? Der Code kommt dann per E-Mail.')"><?= $token ?><button type="submit" name="action" value="totp-off" class="ghost">Entfernen</button></form></div>
 <?php else: ?>
 <?php $uri = 'otpauth://totp/' . rawurlencode('FF Mariakirchen:' . $user['email']) . '?secret=' . $_SESSION['totp_setup'] . '&issuer=' . rawurlencode('FF Mariakirchen') ?>
-<details class="setup"<?= $error && ($_POST['action'] ?? '') === 'totp' ? ' open' : '' ?>>
-  <summary>Authenticator-App einrichten</summary>
-  <p>In der App (z. B. Google Authenticator, Microsoft Authenticator, 2FAS) ein Konto hinzufügen und diesen Code scannen:</p>
-  <div class="qrbox"><?= qr_svg($uri, 'QR-Code für die Authenticator-App') ?></div>
-  <p class="muted">Oder den Schlüssel abtippen: <code><?= $h(implode(' ', str_split($_SESSION['totp_setup'], 4))) ?></code></p>
-  <form class="form" method="post">
-    <?= $token ?><input type="hidden" name="action" value="totp">
-    <label>Code aus der App<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
-    <p><button type="submit" class="cta">Einrichten</button></p>
-  </form>
-</details>
+    <details class="unfold"<?= $error && ($_POST['action'] ?? '') === 'totp' ? ' open' : '' ?>>
+      <summary><?= icon('plus') ?>Authenticator-App einrichten</summary>
+      <div class="with-qr">
+        <div class="qrbox"><?= qr_svg($uri, 'QR-Code für die Authenticator-App') ?></div>
+        <ol class="steps">
+          <li>In der App (z. B. Google Authenticator, Microsoft Authenticator, 2FAS) ein Konto hinzufügen.</li>
+          <li>Den Code scannen oder den Schlüssel abtippen:<br><code><?= $h(implode(' ', str_split($_SESSION['totp_setup'], 4))) ?></code></li>
+          <li>Den Code aus der App eingeben:
+            <form class="inline-pair" method="post"><?= $token ?><input type="hidden" name="action" value="totp">
+              <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required aria-label="Code aus der App" placeholder="123 456">
+              <button type="submit" class="cta">Einrichten</button></form></li>
+        </ol>
+      </div>
+    </details>
 <?php endif ?>
+  </div>
+</section>
 
-<h2>Passkeys</h2>
-<p>Mit einem Passkey meldest du dich ohne Passwort und Code an: Das Handy oder der Rechner fragt Fingerabdruck, Gesicht oder PIN ab. Freiwillig.</p>
+<section class="panel" id="passkeys">
+  <?= $head('passkeys', 'Anmelden ohne Passwort und Code: Handy oder Rechner fragen Fingerabdruck, Gesicht oder PIN ab. Freiwillig.') ?>
+  <div class="panel-body">
 <?php if ($passkeys): ?>
-<ul class="rows">
+    <ul class="items-list">
 <?php foreach ($passkeys as $p): ?>
-  <li><span><strong><?= $h($p['label']) ?></strong><br><small class="muted">eingerichtet <?= date('d.m.Y', strtotime($p['created_at'])) ?><?= $p['last_used'] ? ', zuletzt benutzt ' . date('d.m.Y', strtotime($p['last_used'])) : '' ?></small></span>
-    <form method="post" onsubmit="return confirm('Passkey entfernen?')"><?= $token ?><input type="hidden" name="id" value="<?= $p['id'] ?>"><button type="submit" name="action" value="passkey-delete" class="link">Entfernen</button></form></li>
+      <li><?= icon('key') ?><span><strong><?= $h($p['label']) ?></strong><small>eingerichtet <?= date('d.m.Y', strtotime($p['created_at'])) ?><?= $p['last_used'] ? ' · zuletzt benutzt ' . date('d.m.Y', strtotime($p['last_used'])) : '' ?></small></span>
+        <form method="post" onsubmit="return confirm('Passkey entfernen?')"><?= $token ?><input type="hidden" name="id" value="<?= $p['id'] ?>"><button type="submit" name="action" value="passkey-delete" class="icon-btn" title="Entfernen" aria-label="Passkey <?= $h($p['label']) ?> entfernen"><?= icon('trash') ?></button></form></li>
 <?php endforeach ?>
-</ul>
+    </ul>
 <?php endif ?>
-<form class="form" id="passkey-form" hidden>
-  <label>Name des Geräts<input name="label" required maxlength="80" placeholder="z. B. Handy, Laptop"></label>
-  <p><button type="submit" class="cta">Passkey einrichten</button></p>
-  <p class="error" role="alert" hidden></p>
-</form>
-<p class="muted" id="passkey-none" hidden>Dieser Browser kann keine Passkeys, oder die Seite läuft nicht über HTTPS.</p>
+    <form class="inline-pair" id="passkey-form" hidden>
+      <input name="label" required maxlength="80" placeholder="Name des Geräts, z. B. Handy" aria-label="Name des Geräts">
+      <button type="submit" class="cta"><?= icon('plus') ?>Passkey einrichten</button>
+      <p class="error" role="alert" hidden></p>
+    </form>
+    <p class="muted" id="passkey-none" hidden>Dieser Browser kann keine Passkeys, oder die Seite läuft nicht über HTTPS.</p>
+  </div>
+</section>
 
-<h2>Passwort ändern</h2>
-<form class="form" method="post">
-  <?= $token ?><input type="hidden" name="action" value="password">
-  <input type="email" name="email" value="<?= $h($user['email']) ?>" autocomplete="username" hidden>
-  <label>Bisheriges Passwort<input name="current" type="password" autocomplete="current-password" required></label>
-  <label>Neues Passwort<input name="new" type="password" autocomplete="new-password" minlength="12" required><small>Mindestens 12 Zeichen, drei Arten gemischt (Klein-, Großbuchstaben, Ziffern, Sonderzeichen) oder 16 Zeichen und mehr.</small></label>
-  <label>Neues Passwort noch einmal<input name="repeat" type="password" autocomplete="new-password" required></label>
-  <p><button type="submit" class="cta">Passwort ändern</button></p>
-</form>
+<section class="panel" id="kalender-panel">
+  <?= $head('kalender', 'Die Termine stehen in deinem Kalender (Handy, Outlook, Google) und bleiben von selbst aktuell: öffentliche, interne und die für „' . $h($user['role']) . '“. Der Link ist persönlich, bitte nicht weitergeben.') ?>
+  <div class="panel-body">
+    <div class="copy-field"><input type="text" readonly value="<?= $h($calUrl) ?>" onfocus="this.select()" aria-label="Abo-Link">
+      <button type="button" class="ghost" data-copy><?= icon('copy') ?><span>Kopieren</span></button></div>
+    <div class="actions-row">
+      <a class="cta" href="<?= $h($webcal) ?>"><?= icon('calendar') ?>Im Kalender abonnieren</a>
+      <form method="post" onsubmit="return confirm('Neuen Link erzeugen? Der alte zeigt danach nichts mehr.')"><?= $token ?><button type="submit" name="action" value="cal-new" class="ghost">Neuen Link erzeugen</button></form>
+    </div>
+    <details class="unfold">
+      <summary>Mit dem Handy scannen oder von Hand einrichten</summary>
+      <div class="with-qr">
+        <div class="qrbox"><?= qr_svg($webcal, 'QR-Code für das Kalender-Abo') ?></div>
+        <ul class="steps">
+          <li><strong>iPhone/Mac:</strong> Code scannen oder auf „Im Kalender abonnieren“ tippen.</li>
+          <li><strong>Google Kalender:</strong> am Rechner unter calendar.google.com › Weitere Kalender › Per URL den Link oben einfügen, dann erscheint er auch auf dem Android-Handy.</li>
+          <li><strong>Outlook:</strong> Kalender hinzufügen › Aus dem Internet abonnieren.</li>
+        </ul>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section class="panel" id="geraete">
+  <?= $head('geraete', ($kept ? ($kept === 1 ? 'Ein Gerät bleibt' : "$kept Geräte bleiben") . ' bis zu ' . AUTH_KEEP_DAYS . ' Tage angemeldet' . ($keptHere ? ', auch dieses.' : '.') : 'Kein Gerät bleibt angemeldet.')
+      . ' Einschalten lässt es sich beim Anmelden mit dem Haken „' . AUTH_KEEP_DAYS . ' Tage angemeldet bleiben“.') ?>
+<?php if ($kept > ($keptHere ? 1 : 0)): ?>
+  <div class="panel-body">
+    <form method="post" onsubmit="return confirm('Alle anderen Geräte abmelden?')"><?= $token ?><button type="submit" name="action" value="keep-off" class="ghost"><?= icon('logout') ?>Alle anderen Geräte abmelden</button></form>
+  </div>
+<?php endif ?>
+</section>
+
+<?php if (isset($sections['mcp'])): ?>
+<section class="panel" id="mcp">
+  <?= $head('mcp', 'Damit kann Claude (Claude Code oder Claude Desktop) Altdaten aus Excel-Listen deines Rechners als Import-Stapel anlegen, mit deinen Rechten. In die echten Daten kommt erst etwas, wenn jemand den Stapel unter Admin › Importe übernimmt.') ?>
+  <div class="panel-body">
+<?php if (!$mcpOn): ?>    <p class="hint">Deiner Rolle fehlt das Recht „MCP-Zugang“: Die Schlüssel unten gelten nicht mehr. Löschen geht weiter.</p>
+<?php endif ?>
+<?php if ($mcpNew): ?>
+    <div class="reveal">
+      <p><strong>Neuer Schlüssel</strong> – nur jetzt sichtbar:</p>
+      <div class="copy-field"><input type="text" readonly value="<?= $h($mcpNew) ?>" onfocus="this.select()" aria-label="Neuer Schlüssel"><button type="button" class="ghost" data-copy><?= icon('copy') ?><span>Kopieren</span></button></div>
+      <p class="muted">Claude Code, im Terminal:</p>
+      <pre class="code">claude mcp add --transport http fireware <?= $h($mcpUrl) ?> --header "Authorization: Bearer <?= $h($mcpNew) ?>"</pre>
+      <p class="muted">Claude Desktop: Einstellungen › Entwickler › Konfiguration bearbeiten, unter „mcpServers“:</p>
+      <pre class="code">"fireware": {"command": "npx", "args": ["-y", "mcp-remote", "<?= $h($mcpUrl) ?>", "--header", "Authorization: Bearer <?= $h($mcpNew) ?>"]}</pre>
+    </div>
+<?php endif ?>
+<?php if ($mcpKeys): ?>
+    <ul class="items-list">
+<?php foreach ($mcpKeys as $k): ?>
+      <li><?= icon('plug') ?><span><strong><?= $h($k['label']) ?></strong><small>angelegt <?= date('d.m.Y', strtotime($k['created_at'])) ?><?= $k['last_used'] ? ' · zuletzt benutzt ' . date('d.m.Y, H:i', strtotime($k['last_used'])) : ' · noch nie benutzt' ?></small></span>
+        <form method="post" onsubmit="return confirm('Schlüssel löschen? Claude kommt damit nicht mehr hinein.')"><?= $token ?><input type="hidden" name="id" value="<?= $k['id'] ?>"><button type="submit" name="action" value="mcp-delete" class="icon-btn" title="Löschen" aria-label="Schlüssel <?= $h($k['label']) ?> löschen"><?= icon('trash') ?></button></form></li>
+<?php endforeach ?>
+    </ul>
+<?php endif ?>
+<?php if ($mcpOn): ?>
+    <form class="inline-pair" method="post"><?= $token ?><input type="hidden" name="action" value="mcp-new">
+      <input name="label" required maxlength="80" placeholder="Neuer Schlüssel für, z. B. Laptop" aria-label="Neuer Schlüssel für">
+      <button type="submit" class="cta"><?= icon('plus') ?>Schlüssel anlegen</button></form>
+<?php endif ?>
+  </div>
+</section>
+<?php endif ?>
+
+<section class="panel" id="passwort">
+  <?= $head('passwort', 'Mindestens 12 Zeichen, drei Arten gemischt (Klein-, Großbuchstaben, Ziffern, Sonderzeichen) oder 16 Zeichen und mehr. Danach sind andere Geräte, die angemeldet bleiben sollten, abgemeldet.') ?>
+  <div class="panel-body">
+    <form class="form" method="post">
+      <?= $token ?><input type="hidden" name="action" value="password">
+      <input type="email" name="email" value="<?= $h($user['email']) ?>" autocomplete="username" hidden>
+      <label>Bisheriges Passwort<input name="current" type="password" autocomplete="current-password" required></label>
+      <div class="pair">
+        <label>Neues Passwort<input name="new" type="password" autocomplete="new-password" minlength="12" required></label>
+        <label>Noch einmal<input name="repeat" type="password" autocomplete="new-password" required></label>
+      </div>
+      <p><button type="submit" class="cta">Passwort ändern</button></p>
+    </form>
+  </div>
+</section>
+</div>
+</div>
 <script src="../logic/passkey.js"></script>
+<script src="../logic/settings.js"></script>
 <script>
 {
   const form = document.getElementById('passkey-form'), err = form.querySelector('.error');

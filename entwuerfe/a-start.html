@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Variante A – Startseite</title><style>
+@font-face{font-family:Barlow;src:url(../website/design/fonts/barlow-400.woff2) format("woff2");font-weight:400}
+@font-face{font-family:Barlow;src:url(../website/design/fonts/barlow-600.woff2) format("woff2");font-weight:600}
+@font-face{font-family:"Barlow Condensed";src:url(../website/design/fonts/barlow-condensed-700.woff2) format("woff2");font-weight:700}
+*{box-sizing:border-box}
+body{margin:0;font:400 15px/1.5 Barlow,system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+a{color:inherit;text-underline-offset:.18em}
+h1,h2,h3,p{margin:0}
+.cond{font-family:"Barlow Condensed",sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.01em;line-height:1}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+/* Kopfzeile: dieselbe auf Website und in FIREWARE */
+.top{background:var(--bar);color:var(--bar-fg);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:22px;height:var(--bar-h)}
+.brand{display:flex;align-items:baseline;gap:8px;text-decoration:none;margin-right:10px}
+.brand b{font-size:20px}
+.brand small{font-size:12px;opacity:.7;letter-spacing:.04em}
+.nav{display:flex;gap:18px;height:100%}
+.nav a{display:flex;align-items:center;gap:4px;text-decoration:none;font-weight:600;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.nav a.has::after{content:"";border:4px solid transparent;border-top-color:currentColor;border-bottom:0;margin-left:3px;opacity:.7}
+.nav a.on{border-bottom-color:var(--mark)}
+.right{margin-left:auto;display:flex;align-items:center;gap:14px;font-size:13px}
+.avatar{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--red);color:#fff;font-weight:600;font-size:12px}
+.moon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+footer{border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:6px 22px;padding:14px 24px}
+footer .wrap span:first-child{margin-right:auto}
+:root{--red:#a72920;--blue:#191e28}
+
+:root{--bg:#fff;--fg:#191e28;--muted:#6b7280;--line:#e3e5e8;--bar:#fff;--bar-fg:#191e28;--bar-h:48px;--mark:var(--red);--soft:#f5f6f7;--sel:#191e28;--sel-fg:#fff}
+.brand b{color:var(--red)}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;padding:44px 0 40px}
+.hero h1{font-size:46px;margin-bottom:14px}
+.hero p{font-size:17px;max-width:30em;margin-bottom:20px}
+.hero img{width:100%;display:block;aspect-ratio:3/2;object-fit:cover}
+.btn{display:inline-block;padding:9px 16px;border:2px solid var(--fg);font-weight:600;text-decoration:none;font-size:14px}
+.facts{display:flex;gap:36px;padding:16px 0;border-top:1px solid var(--line);font-size:14px}
+.facts b{display:block;font-size:22px;font-family:"Barlow Condensed";color:var(--red)}
+</style></head><body><header class="top"><div class="wrap"><a class="brand" href="#"><b class="cond">FF Mariakirchen</b></a><nav class="nav"><a href="#" class="">Einsätze</a><a href="#" class="has">Feuerwehr</a><a href="#" class="has">Technik</a><a href="#" class="has">Verein</a><a href="#" class="">Bürgerinfo</a><a href="#" class="">Kontakt</a></nav><div class="right"><svg class="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></div></div></header><main class="wrap"><section class="hero"><div><h1 class="cond">Freiwillige Feuerwehr<br>Mariakirchen</h1><p>Wir sind die Freiwillige Feuerwehr von Mariakirchen im niederbayerischen Kollbachtal. Bei uns rücken Ehrenamtliche aus, wenn es brennt oder jemand technische Hilfe braucht. Als Verein sind wir fest im Dorfleben verankert.</p><a class="btn" href="#">Unsere Fahrzeuge</a></div><img src="../website/assets/fahrzeuge/tsf-w/front-geschlossen-720.jpg" alt=""></section><div class="facts"><span><b>1876</b>gegründet</span><span><b>Notruf 112</b>rund um die Uhr</span><span><b>Kollbachtal</b>Landkreis Rottal-Inn</span></div></main><footer><div class="wrap"><span>Feuerwehr Mariakirchen · Kreuzstraße 1 · 94424 Mariakirchen</span><a href="#">info@ff-mariakirchen.de</a><a href="#">Instagram</a><a href="#">Impressum</a><a href="#">Datenschutz</a><a href="#">Anmelden</a></div></footer></body></html>

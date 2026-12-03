@@ -1,5 +1,6 @@
 <?php
-// Übungen der Jugendfeuerwehr: Liste; ?neu legt eine an, ?id=… bearbeitet sie (Dateien dazu, Sichtbarkeit) oder löscht sie.
+// Übungen der Jugendfeuerwehr als Explorer (Rubriken | Übungen | Datenblatt, ?rubrik= ?sicht= ?sel=); ?neu legt eine an,
+// ?id=… bearbeitet sie (Dateien dazu, Sichtbarkeit) oder löscht sie (Fenster).
 require __DIR__ . '/../../../auth.php';
 require __DIR__ . '/../../../jugendfeuerwehr.php';
 $user = auth_require('../../login.php', 'uebungen');
@@ -11,6 +12,9 @@ if ($id) {
     if (!$ex) { http_response_code(404); exit('Diese Übung gibt es nicht.'); }
 }
 $mode = $ex ? 'edit' : (isset($_GET['neu']) ? 'new' : 'list');
+$canWrite = auth_can_write('uebungen');
+// Anlegen, Bearbeiten, Löschen nur mit Schreiben; Lesen sieht die Liste
+if ($mode !== 'list' && !$canWrite) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 $errors = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -41,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $errors = jf_add_uploads($id, $_FILES['files'] ?? []);
             $_SESSION['flash'] = "Die Übung {$f['title']} ist gespeichert." . ($errors ? ' ' . implode(' ', $errors) : '');
-            header('Location: ' . ($errors ? "?id=$id" : './'), true, 303);
+            header('Location: ' . ($errors ? "?id=$id" : "./?sel=$id"), true, 303);
             exit;
         }
     }
@@ -51,27 +55,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 $title = ['list' => 'Übungen', 'new' => 'Neue Übung', 'edit' => 'Übung'][$mode];
+$bare = $mode === 'list'; // die Liste ist ein Explorer (fw_explorer), Anlegen und Bearbeiten sind Fenster
 require __DIR__ . '/../../../admin.php';
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 ?>
+<?php if ($mode === 'list'):
+$rows = array_values(jf_exercises(true));
+// Baum: Alle, je Rubrik (ohne Rubrik zuletzt), dann Öffentlich/Intern. ?rubrik=… (leer = ohne Rubrik), ?sicht=0|1
+$jfTree = function (array $rows, string $page, ?string $cat, ?int $vis): array {
+    $cats = [];
+    foreach ($rows as $r) $cats[$r['category']] = ($cats[$r['category']] ?? 0) + 1;
+    uksort($cats, fn($a, $b) => ($a === '') <=> ($b === '') ?: strcasecmp($a, $b));
+    $items = [['Alle', $page, 'folder', 'count' => count($rows), 'current' => $cat === null && $vis === null]];
+    foreach ($cats as $c => $n) $items[] = [$c !== '' ? $c : 'Ohne Rubrik', $page . '?rubrik=' . rawurlencode($c), 'folder', 'count' => $n, 'current' => $cat === $c];
+    $pub = count(array_filter($rows, fn($r) => $r['is_public']));
+    $items[] = ['Öffentlich', "$page?sicht=1", 'website', 'count' => $pub, 'current' => $vis === 1, 'sep' => true];
+    $items[] = ['Intern', "$page?sicht=0", 'archive', 'count' => count($rows) - $pub, 'current' => $vis === 0];
+    return $items;
+};
+$jfCat = isset($_GET['rubrik']) ? (string) $_GET['rubrik'] : null;
+$jfVis = isset($_GET['sicht']) ? (int) $_GET['sicht'] : null;
+$jfKeep = $jfCat !== null ? 'rubrik=' . rawurlencode($jfCat) . '&' : ($jfVis !== null ? "sicht=$jfVis&" : '');
+$shown = array_values(array_filter($rows, fn($r) => ($jfCat === null || $r['category'] === $jfCat) && ($jfVis === null || (int) $r['is_public'] === $jfVis)));
+$sel = array_values(array_filter($rows, fn($r) => (int) $r['id'] === (int) ($_GET['sel'] ?? 0)))[0] ?? null;
+$tools = $canWrite ? [['plus', 'Neue Übung', '?neu']] : [];
+$detail = null;
+if ($sel) {
+    if ($canWrite) $tools[] = ['edit', 'Bearbeiten', "?id={$sel['id']}", false, true];
+    $detail = ['title' => $sel['title'], 'back' => './' . ($jfKeep ? '?' . rtrim($jfKeep, '&') : ''), 'html' => '<dl><dt>Rubrik</dt><dd>' . $h($sel['category'] ?: '–') . '</dd>'
+        . '<dt>Sichtbar</dt><dd>' . ($sel['is_public'] ? 'öffentlich, auch auf der <a href="../../jugendfeuerwehr/uebungen/" target="_blank">Website</a>' : 'intern, nur in FIREWARE') . '</dd></dl>'
+        . ($sel['description'] !== '' ? '<p class="note">' . nl2br($h($sel['description'])) . '</p>' : '')
+        . '<h2>Dateien</h2>' . ($sel['files'] ? '<ul class="mini">' . implode('', array_map(fn($f) => '<li><a href="datei.php?id=' . $f['id'] . '">' . $h($f['name']) . '</a><span>' . jf_size((int) $f['size']) . '</span></li>', $sel['files'])) . '</ul>' : '<p class="muted">Keine Dateien.</p>')];
+}
+$tools[] = ['website', 'Auf der Website', '../../jugendfeuerwehr/uebungen/', true];
+?>
+<main class="page explorer-page">
+<?= $topNav ?>
 <?php foreach ($errors as $e): ?><p class="error" role="alert"><?= $h($e) ?></p><?php endforeach ?>
-<?php if ($flash): ?><p class="done" role="status"><?= $h($flash) ?></p><?php endif ?>
-<?php if ($mode === 'list'): ?>
-<?php $list = jf_exercises(true) ?>
-<p>Übungen zum Weitergeben an andere Jugendwarte. Öffentliche stehen auch auf der Website unter <a href="../../jugendfeuerwehr/uebungen/">Jugendfeuerwehr › Übungen</a>.</p>
-<p><a class="cta" href="?neu">Neue Übung</a></p>
-<?php if ($list): ?>
-<table class="users">
-  <thead><tr><th>Übung</th><th>Rubrik</th><th>Dateien</th><th>Sichtbar</th></tr></thead>
-  <tbody>
-<?php foreach ($list as $e): ?>
-    <tr><td><a href="?id=<?= $e['id'] ?>"><?= $h($e['title']) ?></a></td><td><?= $h($e['category']) ?></td><td><?= count($e['files']) ?></td>
-      <td><span class="status<?= $e['is_public'] ? '' : ' intern' ?>"><?= JF_VISIBILITY[$e['is_public']] ?></span></td></tr>
-<?php endforeach ?>
-  </tbody>
-</table>
-<?php else: ?><p class="muted">Noch keine Übungen. Eine Übung hat einen Titel und Dateien, z. B. Übungsbeschreibung, Alarmfax und Einsatzbildschirm.</p><?php endif ?>
+<?= fw_explorer([
+    'tools' => $tools,
+    'flash' => $flash,
+    'tree' => ['label' => 'Rubriken', 'items' => $jfTree($rows, './', $jfCat, $jfVis)],
+    'list' => ['label' => 'Übungen', 'title' => $jfCat !== null ? ($jfCat ?: 'Ohne Rubrik') : ($jfVis === null ? 'Alle Übungen' : ($jfVis ? 'Öffentlich' : 'Intern')),
+        'items' => array_map(fn($r) => [$r['title'], "./?{$jfKeep}sel={$r['id']}", 'sub' => $r['category'], 'meta' => count($r['files']) . ' Datei' . (count($r['files']) === 1 ? '' : 'en') . ($r['is_public'] ? '' : ' · intern'),
+            'selected' => $sel && $sel['id'] === $r['id']], $shown),
+        'empty' => $rows ? 'Hier ist keine Übung.' : 'Noch keine Übungen. Eine Übung hat einen Titel und Dateien, z. B. Übungsbeschreibung, Alarmfax und Einsatzbildschirm.'],
+    'detail' => $detail,
+    'detailEmpty' => 'Übung wählen.',
+    'pane' => $sel ? 'detail' : (isset($_GET['baum']) ? 'tree' : 'list'),
+]) ?>
+</main>
 <?php else: ?>
+<?php foreach ($errors as $e): ?><p class="error" role="alert"><?= $h($e) ?></p><?php endforeach ?>
 <?php
 $v = fn($k) => $_POST[$k] ?? $ex[$k] ?? '';
 $public = (int) ($_POST['public'] ?? $ex['is_public'] ?? 0);

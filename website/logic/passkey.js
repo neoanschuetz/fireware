@@ -1,4 +1,4 @@
-// Passkeys im Browser: passkeyLogin(adresse, token) meldet an, passkeyCreate(adresse, token, name) richtet einen ein.
+// Passkeys im Browser: passkeyLogin(adresse, token, {keep}) meldet an, passkeyCreate(adresse, token, name) richtet einen ein.
 // Die Gegenseite ist pages/passkey.php; beide werfen einen Error mit lesbarem Text, wenn etwas nicht klappt.
 const pkB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const pkBin = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -10,11 +10,11 @@ async function pkPost(url, body) {
   return data;
 }
 
-async function passkeyLogin(url, token) {
+async function passkeyLogin(url, token, extra = {}) {
   const o = await pkPost(url, {action: 'login-options', token});
   const cred = await navigator.credentials.get({publicKey: {...o, challenge: pkBin(o.challenge)}});
   const r = cred.response;
-  return pkPost(url, {action: 'login', token, id: pkB64(cred.rawId), clientDataJSON: pkB64(r.clientDataJSON), authenticatorData: pkB64(r.authenticatorData), signature: pkB64(r.signature)});
+  return pkPost(url, {...extra, action: 'login', token, id: pkB64(cred.rawId), clientDataJSON: pkB64(r.clientDataJSON), authenticatorData: pkB64(r.authenticatorData), signature: pkB64(r.signature)});
 }
 
 async function passkeyCreate(url, token, label) {

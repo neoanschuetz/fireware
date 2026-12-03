@@ -34,6 +34,9 @@ $q = $db->prepare('SELECT id, version, status FROM gw_inspections WHERE number =
 $q->execute([$insp['number'] ?? '', $insp['version'] ?? 0]);
 $newer = $insp ? $q->fetch() : null;
 $mode = !$insp ? 'new' : (isset($_GET['bearbeiten']) && $insp['status'] === 'entwurf' ? 'edit' : (isset($_GET['korrektur']) && $insp['status'] === 'freigegeben' && !$newer ? 'correct' : 'view'));
+// Ansehen genügt Lesen; anlegen, bearbeiten, korrigieren, bestätigen, freigeben, löschen nur mit Schreiben
+$write = gw_full(true);
+if ($mode !== 'view') gw_need_write();
 
 // Formular einlesen und prüfen; gibt die Felder zurück oder setzt $error
 function read_form(array $people, ?array $template, array $points, bool $correction, ?string &$error): ?array {
@@ -209,16 +212,16 @@ document.querySelector('.points')?.addEventListener('change', () => {
 </table>
 <p class="actions">
   <a class="ghost" href="protokoll.php?id=<?= $id ?>" target="_blank"><?= icon('print') ?>Protokoll (PDF)</a>
-<?php if ($insp['status'] === 'entwurf'): ?>  <a href="?id=<?= $id ?>&amp;bearbeiten">Bearbeiten</a>
-<?php elseif ($insp['status'] === 'freigegeben' && !$newer): ?>  <a href="?id=<?= $id ?>&amp;korrektur">Korrektur anlegen</a>
+<?php if ($write && $insp['status'] === 'entwurf'): ?>  <a href="?id=<?= $id ?>&amp;bearbeiten">Bearbeiten</a>
+<?php elseif ($write && $insp['status'] === 'freigegeben' && !$newer): ?>  <a href="?id=<?= $id ?>&amp;korrektur">Korrektur anlegen</a>
 <?php endif ?>
 </p>
-<?php if ($insp['status'] === 'entwurf' && $insp['inspector_id'] === $user['id']): ?>
+<?php if ($write && $insp['status'] === 'entwurf' && $insp['inspector_id'] === $user['id']): ?>
 <form method="post" class="confirm"><?= $token ?>
   <p>Mit der Bestätigung erklärst du als Prüfer, dass die Prüfung so durchgeführt wurde. Danach steht die nächste Fälligkeit fest<?= $insp['result'] !== 'bestanden' ? ', und das Gerät bekommt einen Mangel eingetragen' : '' ?>.</p>
   <button type="submit" name="action" value="confirm" class="cta">Als Prüfer bestätigen</button>
 </form>
-<?php elseif ($insp['status'] === 'geprueft' && $insp['approver_id'] === $user['id']): ?>
+<?php elseif ($write && $insp['status'] === 'geprueft' && $insp['approver_id'] === $user['id']): ?>
 <form method="post" class="confirm"><?= $token ?>
   <p>Mit der Freigabe wird das Protokoll gesperrt. Änderungen gehen danach nur noch als Korrektur.</p>
   <p class="actions"><button type="submit" name="action" value="approve" class="cta">Freigeben</button></p>
@@ -227,7 +230,7 @@ document.querySelector('.points')?.addEventListener('change', () => {
 <?php elseif ($insp['status'] !== 'freigegeben'): ?>
 <p class="muted">Wartet auf <?= $h(gw_user_name($insp['status'] === 'entwurf' ? $inspector : $approver)) ?>.</p>
 <?php endif ?>
-<?php if ($insp['status'] === 'entwurf'): ?>
+<?php if ($write && $insp['status'] === 'entwurf'): ?>
 <form method="post" class="delete" onsubmit="return confirm('Entwurf löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Entwurf löschen</button></form>
 <?php endif ?>
 <?php endif ?>

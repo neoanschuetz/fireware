@@ -1,5 +1,6 @@
 <?php
-// Vorlagen für Dokumente: Liste; ?neu legt eine an (Fenster), ?id=… bearbeitet sie. Ausgabe/Rückgabe gelten für Inventur-Kategorien
+// Vorlagen für Unterschriften als Explorer (fw_explorer in admin.php): links die Arten, in der Mitte die Vorlagen, rechts die gewählte
+// (?art=…, ?vorlage=…) mit Vorschau. ?neu legt eine an, ?id=… bearbeitet sie (beides Fenster). Ausgabe/Rückgabe gelten für Inventur-Kategorien
 // (bei der Rückgabe: keine = für alle), Erklärungen für eine Personengruppe, wahlweise mit Erneuerung. Jede Textänderung erhöht
 // die Version; unterschriebene Dokumente behalten ihren Text.
 require __DIR__ . '/../../../dokumente.php';
@@ -9,6 +10,7 @@ $db = db();
 $tpl = isset($_GET['id']) ? doc_template((int) $_GET['id']) : null;
 if (isset($_GET['id']) && !$tpl) { http_response_code(404); exit('Diese Vorlage gibt es nicht.'); }
 $mode = $tpl ? 'edit' : (isset($_GET['neu']) ? 'new' : 'list');
+if ($mode !== 'list' && !doc_manage(true)) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 $categories = gw_categories();
 $error = null;
 
@@ -50,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mode !== 'list') {
                 $q = $db->prepare('INSERT INTO doc_template_categories (template_id, category_id) VALUES (?, ?)');
                 foreach ($cats as $c) $q->execute([$id, $c]);
                 $_SESSION['flash'] = "Die Vorlage {$f['name']} ist gespeichert.";
-                header("Location: vorlagen.php?id=$id", true, 303);
+                header("Location: vorlagen.php?vorlage=$id", true, 303);
                 exit;
             } catch (PDOException $e) {
                 if ($e->errorInfo[1] !== 1062) throw $e;
@@ -64,29 +66,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mode !== 'list') {
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 $title = ['list' => 'Vorlagen', 'new' => 'Neue Vorlage', 'edit' => $tpl['name'] ?? ''][$mode];
+$bare = $mode === 'list';
 require __DIR__ . '/../../../admin.php';
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 ?>
-<?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
-<?php if ($flash): ?><p class="done" role="status"><?= $h($flash) ?></p><?php endif ?>
-<?php if ($mode === 'list'): ?>
-<?php
-$list = $db->query('SELECT t.*, (SELECT COUNT(*) FROM documents d WHERE d.template_id = t.id) AS n,
-    (SELECT GROUP_CONCAT(c.name ORDER BY c.name SEPARATOR \', \') FROM doc_template_categories x JOIN gw_categories c ON c.id = x.category_id WHERE x.template_id = t.id) AS cats
-    FROM doc_templates t ORDER BY FIELD(t.kind, \'issue\', \'return\', \'declaration\', \'guardian\'), t.name')->fetchAll();
+<?php if ($mode === 'list'):
+    $all_tpl = $db->query('SELECT t.*,
+        (SELECT GROUP_CONCAT(c.name ORDER BY c.name SEPARATOR \', \') FROM doc_template_categories x JOIN gw_categories c ON c.id = x.category_id WHERE x.template_id = t.id) AS cats,
+        (SELECT COUNT(*) FROM documents d WHERE d.template_id = t.id) AS used
+        FROM doc_templates t ORDER BY FIELD(t.kind, \'issue\', \'return\', \'declaration\', \'guardian\'), t.name')->fetchAll();
+    $kindSel = isset(DOC_KINDS[$_GET['art'] ?? '']) ? $_GET['art'] : null;
+    $sel = null;
+    foreach ($all_tpl as $t) if ((int) $t['id'] === (int) ($_GET['vorlage'] ?? 0)) $sel = $t;
+    if ($sel && !$kindSel && isset($_GET['art'])) $kindSel = $sel['kind'];
+    $shown = array_values(array_filter($all_tpl, fn($t) => !$kindSel || $t['kind'] === $kindSel));
+    $keep = fn(array $p) => 'vorlagen.php?' . http_build_query(array_filter($p + ['art' => $kindSel], fn($v) => $v !== null));
+    $appliesTo = fn(array $t) => in_array($t['kind'], ['issue', 'return'], true) ? ($t['cats'] ?? ($t['kind'] === 'return' ? 'alle Geräte' : 'nur von Hand wählbar'))
+        : DOC_TARGETS[$t['target']] . ($t['renew_months'] ? ", alle {$t['renew_months']} Monate erneuern" : '');
+    $tree = [['Alle Vorlagen', 'vorlagen.php', 'file-pen', 'count' => count($all_tpl), 'current' => !$kindSel]];
+    foreach (DOC_KINDS as $k => $label) $tree[] = [$label, "vorlagen.php?art=$k", 'folder', 'count' => count(array_filter($all_tpl, fn($t) => $t['kind'] === $k)), 'current' => $kindSel === $k];
+    $tools = doc_manage(true) ? [['plus', 'Neue Vorlage', '?neu']] : [];
+    $detail = null;
+    if ($sel) {
+        if (doc_manage(true)) $tools[] = ['edit', 'Bearbeiten', "vorlagen.php?id={$sel['id']}", false, true];
+        $detail = ['title' => $sel['name'], 'back' => $keep([]), 'html' => '<dl><dt>Art</dt><dd>' . DOC_KINDS[$sel['kind']] . '</dd>'
+            . '<dt>Gilt für</dt><dd>' . $h($appliesTo($sel)) . '</dd>'
+            . '<dt>Aktiv</dt><dd>' . ($sel['active'] ? 'ja, wird vorgeschlagen und als Pflicht geprüft' : 'nein') . '</dd>'
+            . '<dt>Version</dt><dd>' . $sel['version'] . '</dd>'
+            . '<dt>Unterschrieben</dt><dd>' . ($sel['used'] ? $sel['used'] . '×' : 'noch nie') . '</dd></dl>'
+            . '<h2>Vorschau mit Beispieldaten</h2><div class="doc-text"><h3>' . $h($sel['title']) . '</h3><p>' . nl2br($h(doc_fill($sel['body'], doc_sample()))) . '</p></div>'];
+    }
+    $tools[] = ['back', 'Zur Ablage', 'index.php'];
 ?>
-<p><a class="cta" href="?neu">Neue Vorlage</a></p>
-<table class="users">
-  <thead><tr><th>Vorlage</th><th>Art</th><th>Gilt für</th><th>Unterschrieben</th></tr></thead>
-  <tbody>
-<?php foreach ($list as $t): ?>
-    <tr<?= $t['active'] ? '' : ' class="muted"' ?>><td><a href="?id=<?= $t['id'] ?>"><?= $h($t['name']) ?></a><?= $t['active'] ? '' : ' <small>(aus)</small>' ?></td><td><?= DOC_KINDS[$t['kind']] ?></td>
-      <td><?= $h(in_array($t['kind'], ['issue', 'return'], true) ? ($t['cats'] ?? ($t['kind'] === 'return' ? 'alle Geräte' : 'nur von Hand wählbar')) : DOC_TARGETS[$t['target']] . ($t['renew_months'] ? ", alle {$t['renew_months']} Monate" : '')) ?></td>
-      <td><?= $t['n'] ?></td></tr>
-<?php endforeach ?>
-  </tbody>
-</table>
+<main class="page explorer-page">
+<?= $topNav ?>
+<?= fw_explorer([
+    'tools' => $tools,
+    'flash' => $flash,
+    'tree' => ['label' => 'Arten', 'items' => $tree],
+    'list' => ['label' => 'Vorlagen', 'title' => $kindSel ? DOC_KINDS[$kindSel] : 'Alle Vorlagen', 'back' => $keep(['baum' => '']),
+        'items' => array_map(fn($t) => [$t['name'], $keep(['vorlage' => $t['id']]), 'file-pen', 'sub' => $kindSel ? '' : DOC_KINDS[$t['kind']],
+            'meta' => $t['active'] ? '' : 'aus', 'class' => $t['active'] ? '' : 'void', 'selected' => $sel && (int) $sel['id'] === (int) $t['id']], $shown),
+        'empty' => 'Keine Vorlagen.'],
+    'detail' => $detail,
+    'detailEmpty' => 'Vorlage wählen.',
+    'pane' => $sel ? 'detail' : (isset($_GET['baum']) ? 'tree' : 'list'),
+]) ?>
+</main>
 <?php else: ?>
+<?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
 <?php
 $v = fn($k, $d = '') => $_POST[$k] ?? $tpl[$k] ?? $d;
 $kind = $v('kind', 'issue');

@@ -9,7 +9,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif ($step === 'mail') $done = auth_send_code() ? 'Ein neuer Code ist unterwegs.' : 'Die E-Mail ließ sich nicht senden.';
     elseif ($step === 'code') $error = auth_second((string) ($_POST['code'] ?? ''), ($_POST['by'] ?? '') === 'mail');
     elseif ($step === 'cancel') unset($_SESSION['pending']);
-    else $error = auth_login(trim((string) ($_POST['email'] ?? '')), (string) ($_POST['password'] ?? ''));
+    else {
+        $error = auth_login(trim((string) ($_POST['email'] ?? '')), (string) ($_POST['password'] ?? ''), !empty($_POST['keep']));
+    }
     if (auth_user() !== null) { header('Location: ' . auth_next('admin/'), true, 303); exit; }
     if ($error) http_response_code(401);
 } elseif (auth_user() !== null) {
@@ -42,6 +44,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <?= $token ?>
   <label>E-Mail<input name="email" type="email" autocomplete="username webauthn" required value="<?= $h((string) ($_POST['email'] ?? '')) ?>"></label>
   <label>Passwort<input name="password" type="password" autocomplete="current-password" required></label>
+  <label class="check"><input type="checkbox" name="keep" value="1" id="keep"<?= !empty($_POST['keep']) ? ' checked' : '' ?>> <?= AUTH_KEEP_DAYS ?> Tage angemeldet bleiben <span class="muted">(nur auf eigenen Geräten)</span></label>
   <p class="actions"><button type="submit" class="cta">Weiter</button><button type="button" class="ghost" id="passkey" hidden>Mit Passkey anmelden</button></p>
   <p class="error" role="alert" id="passkey-error" hidden></p>
 </form>
@@ -53,7 +56,7 @@ if (window.PublicKeyCredential) pk.hidden = false;
 pk.addEventListener('click', async () => {
   pkError.hidden = true;
   try {
-    location.href = (await passkeyLogin('passkey.php', <?= json_encode(auth_token()) ?>)).next;
+    location.href = (await passkeyLogin('passkey.php', <?= json_encode(auth_token()) ?>, {keep: document.getElementById('keep').checked})).next;
   } catch (e) {
     if (passkeyCancelled(e)) return;
     pkError.textContent = e.message;

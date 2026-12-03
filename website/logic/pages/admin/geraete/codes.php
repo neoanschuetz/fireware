@@ -91,6 +91,7 @@ $sheetSelect = function (string $sel) use ($h) {
 ?>
 <?php if ($flash): ?><p class="done" role="status"><?= $h($flash) ?></p><?php endif ?>
 <p>Gedruckt wird auf Papier-Etikettenbögen A4, im Druckdialog mit „Tatsächliche Größe“ (100 %), nicht „An Seite anpassen“.</p>
+<?php if (gw_full(true)): ?>
 <h2>Blanko auf Vorrat</h2>
 <p>Jedes Etikett bekommt einen neuen, zufälligen Code. Wird ein freier Code gescannt, öffnet sich direkt die Maske für ein neues Gerät.</p>
 <form class="form wide" method="post" target="_blank"><input type="hidden" name="token" value="<?= $h(auth_token()) ?>">
@@ -99,6 +100,7 @@ $sheetSelect = function (string $sel) use ($h) {
   <label>Erstes freies Etikett auf dem Bogen<input type="number" name="ab" min="1" max="40" value="1"><small>Für angebrochene Bögen: die schon benutzten werden übersprungen.</small></label>
   <p><button type="submit" class="cta"><?= icon('print') ?>Codes erzeugen und PDF öffnen</button></p>
 </form>
+<?php endif ?>
 <?php if ($free): ?><p><?= $free ?> Vorrats-Codes sind noch frei. <a href="?pdf&amp;frei" target="_blank">Alle freien noch einmal drucken</a></p><?php endif ?>
 
 <h2>Für vorhandene Geräte und Standorte</h2>

@@ -4,7 +4,7 @@
 // src ab der Adresse der Seite (/spiel/), w und h in Pixeln, items mit Name, Artikel und Fläche (Eckpunkte "x,y x,y ..." in Fotopixeln).
 // Flächen prüfen: die Seite mit ?zeigen aufrufen, dann sind alle Klickflächen sichtbar.
 $photos = [
-    'rear' => ['src' => '../assets/fahrzeuge/mtw/heck-offen.jpg', 'w' => 1280, 'h' => 853, 'credit' => 'Blaulichtbilder Niederbayern', 'items' => [
+    'rear' => ['src' => '../assets/galerie/mtw-heck-offen.jpg', 'w' => 1280, 'h' => 853, 'credit' => 'Blaulichtbilder Niederbayern', 'items' => [
         ['name' => 'Schaufel', 'art' => 'die', 'area' => '172,154 248,164 236,228 214,236 202,540 174,540 190,236 172,222'],
         ['name' => 'Feuerlöscher', 'art' => 'der', 'area' => '320,250 372,250 372,376 320,376'],
         ['name' => 'Stromerzeuger', 'art' => 'der', 'area' => '371,418 426,418 426,507 371,507'],

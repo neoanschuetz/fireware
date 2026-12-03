@@ -1,10 +1,11 @@
 <?php
 // Eine Erklärung (Datenschutz, Fotos, Verschwiegenheit …) oder das Einverständnis der Erziehungsberechtigten unterschreiben lassen,
 // als Fenster (dialog.js). ?person=… und ?vorlage=…; ohne Vorlage wird sie im ersten Schritt gewählt. Danach zurück zur Akte
-// (Reiter Dokumente) oder mit ?zurueck=offen in die Liste der offenen Dokumente.
+// (Reiter Dokumente) oder mit ?zurueck=ablage in die Ablage. Ohne ?person zuerst die Person wählen (aus der Ablage).
 require __DIR__ . '/../../../dokumente.php';
 $user = auth_require('../../login.php');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) { http_response_code(400); exit('Die Seite war zu lange offen. Bitte neu laden.'); }
+if (!doc_can_sign()) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 $db = db();
 $personId = (int) ($_GET['person'] ?? 0);
 $person = mb_person($personId);
@@ -13,11 +14,22 @@ if (!$person && doc_manage()) {
     $q->execute([$personId]);
     $person = $q->fetch() ?: null;
 }
+// Aus der Ablage ohne Person: erst die Person wählen
+if (!$person && !$personId && doc_manage()) {
+    $title = 'Unterschreiben lassen';
+    require __DIR__ . '/../../../admin.php';
+    $people = array_filter($db->query('SELECT * FROM mb_people p WHERE ' . MB_CURRENT . ' ORDER BY last_name, first_name')->fetchAll(), fn($p) => mb_person((int) $p['id']) !== null);
+    echo '<form class="form wide" method="get"><input type="hidden" name="zurueck" value="ablage"><label>Person<select name="person" required><option value="">wählen</option>';
+    foreach ($people as $p) echo '<option value="' . $p['id'] . '">' . $h(mb_name($p, true)) . '</option>';
+    echo '</select></label><p class="actions"><button type="submit" class="cta">Weiter</button><a href="index.php">Abbrechen</a></p></form>';
+    require __DIR__ . '/../../../footer.php';
+    exit;
+}
 if (!$person) { http_response_code(404); exit('Diese Person gibt es nicht.'); }
 $youth = in_array($person['division'], ['kinder', 'jugend'], true);
 $templates = array_filter(doc_templates(['declaration', 'guardian']), fn($t) => $t['kind'] === 'declaration' || $youth);
 $template = $templates[(int) ($_GET['vorlage'] ?? 0)] ?? null;
-$back = ($_GET['zurueck'] ?? '') === 'offen' && doc_manage() ? 'offen.php' : "../mitglieder/liste.php?id={$person['id']}&tab=dokumente";
+$back = ($_GET['zurueck'] ?? '') === 'ablage' && doc_manage() ? "index.php?zu=person&id={$person['id']}" : "../mitglieder/liste.php?id={$person['id']}&tab=dokumente";
 $guardian = mb_substr(trim((string) ($_POST['guardian'] ?? '')), 0, 160);
 $errors = [];
 

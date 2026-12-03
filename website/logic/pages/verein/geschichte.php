@@ -1,11 +1,8 @@
 <?php
+// Textseite: der ganze Inhalt ist Markdown aus FIREWARE › Inhalte (Standardtext in logic/inhalte.php)
 $title = 'Geschichte';
+require_once __DIR__ . '/../../inhalte.php';
+$description ??= ct_description('verein/geschichte.php') ?: null;
 require __DIR__ . '/../../header.php';
-?>
-<dl class="dates">
-  <dt class="lettering">1876</dt><dd>Der Verein gründet sich, um die Belange des Brandschutzes zu vertreten.</dd>
-  <dt class="lettering">1925</dt><dd>Aus diesem Jahr stammt die Vereinsfahne.</dd>
-  <dt class="lettering">2026</dt><dd>150-jähriges Gründungsfest vom 5. bis 7. Juni mit der Weihe der restaurierten Fahne.</dd>
-</dl>
-<p class="todo">Weitere Stationen der Vereinsgeschichte folgen.</p>
-<?php require __DIR__ . '/../../footer.php'; ?>
+echo ct_page('verein/geschichte.php');
+require __DIR__ . '/../../footer.php';

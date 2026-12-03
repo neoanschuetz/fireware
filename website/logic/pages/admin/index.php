@@ -2,13 +2,13 @@
 // Start von FIREWARE: die Anwendungen, die der Angemeldete nutzen darf (logic/apps.php)
 require __DIR__ . '/../../auth.php';
 $user = auth_require('../login.php');
-$apps = array_filter(require __DIR__ . '/../../apps.php', fn($a) => auth_can($a['can']));
+$apps = array_filter(require __DIR__ . '/../../apps.php', fn($a) => auth_can($a['can']) && $a['pages']()); // ohne sichtbare Unterpunkte keine Kachel
 $title = 'Start';
 require __DIR__ . '/../../admin.php';
 ?>
 <ul class="apps">
 <?php foreach ($apps as $a): ?>
-  <li><a href="<?= $h($a['href'] ?? preg_replace('~index\.php$~', '', array_key_first($a['pages']()))) ?>"><span class="lettering"><?= $h($a['name']) ?></span><?= $h($a['text']) ?></a></li>
+  <li><a href="<?= $h($a['href'] ?? preg_replace('~index\.php$~', '', array_key_first($a['pages']()))) ?>"><?= icon($a['icon'] ?? 'folder') ?><span class="lettering"><?= $h($a['name']) ?></span><span><?= $h($a['text']) ?></span></a></li>
 <?php endforeach ?>
 </ul>
 <?php if (!$apps): ?><p>Für deine Rolle ist noch keine Anwendung freigeschaltet.</p><?php endif ?>

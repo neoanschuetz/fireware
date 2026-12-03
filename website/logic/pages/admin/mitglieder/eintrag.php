@@ -15,6 +15,7 @@ $person = mb_person((int) ($entry['person_id'] ?? $_GET['person'] ?? 0));
 if (!isset(MB_KINDS[$kind]) || !$person || (isset($_GET['id']) && !$entry)) { http_response_code(404); exit('Diesen Eintrag gibt es nicht.'); }
 [$label, $tab, $catalogKind, $plural] = MB_KINDS[$kind];
 if (!isset(mb_tabs($person)[$tab])) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!mb_tab_write($tab, $person)) mb_deny_write();
 $resp = in_array($kind, MB_RESPIRATORY, true);
 $withFiles = in_array($kind, ['course', 'test', 'honor', 'club_honor', 'driver'], true);
 $withPlace = in_array($kind, ['course', 'test'], true);
@@ -110,7 +111,7 @@ $files = $entry ? mb_files($entry['id']) : [];
 <?php if ($files): ?>
   <fieldset><legend>Nachweise</legend>
     <ul class="rows">
-<?php foreach ($files as $file): ?>      <li><a href="nachweis.php?id=<?= $file['id'] ?>" target="_blank"><?= $h($file['name']) ?></a><label class="check"><input type="checkbox" name="remove[]" value="<?= $file['id'] ?>"> entfernen</label></li>
+<?php foreach ($files as $file): ?>      <li><a href="../dokumente/datei.php?id=<?= $file['id'] ?>" target="_blank"><?= $h($file['name']) ?></a><label class="check"><input type="checkbox" name="remove[]" value="<?= $file['id'] ?>"> entfernen</label></li>
 <?php endforeach ?>
     </ul>
   </fieldset>

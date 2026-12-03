@@ -65,28 +65,41 @@ function tree(?int $parent, array $open, ?int $place, callable $count): string {
     return $out;
 }
 
-// Werkzeugleiste: [Icon, Text, Ziel] je nach Auswahl
+// Werkzeugleiste: [Icon, Text, Ziel] je nach Auswahl. Ansehen und Etiketten drucken mit Lesen; ändern, prüfen, ausgeben,
+// Inventur starten nur mit Schreiben (gw_full(true)); Mangel melden mit Schreiben auf „Mängel melden“.
 $tools = [];
+$write = gw_full(true);
 if ($item && $item['status'] !== 'ausgemustert') {
-    $tools[] = ['alert', 'Mangel melden', 'maengel.php?geraet=' . $item['id']];
-    if ($full) {
+    if (auth_can_write('maengel')) $tools[] = ['alert', 'Mangel melden', 'maengel.php?geraet=' . $item['id']];
+    if ($write) {
         $due = gw_due(null, $item['id']);
         if ($due) $tools[] = ['check', $due[0]['is_external'] ? 'Ergebnis eintragen' : 'Prüfen', "pruefung.php?geraet={$item['id']}&vorlage={$due[0]['template_id']}"];
         $tools[] = $item['holder_id'] ? ['back', 'Rücknahme', "../dokumente/rueckgabe.php?geraet={$item['id']}", false, true] : ['account', 'Ausgeben', "../dokumente/ausgabe.php?geraet={$item['id']}", false, true];
         $tools[] = ['edit', 'Bearbeiten', "geraet.php?id={$item['id']}&bearbeiten"];
-        $tools[] = ['print', 'Etikett', "codes.php?pdf&geraete={$item['id']}", true];
     }
+    if ($full) $tools[] = ['print', 'Etikett', "codes.php?pdf&geraete={$item['id']}", true];
 } elseif ($full && !$flat) {
-    $tools[] = ['plus', 'Neues Gerät', 'geraet.php?neu' . ($place ? "&ort=$place" : '')];
-    $tools[] = ['folder-plus', 'Neuer Standort', 'orte.php?neu' . ($place ? "&parent=$place" : '')];
+    if ($write) {
+        $tools[] = ['plus', 'Neues Gerät', 'geraet.php?neu' . ($place ? "&ort=$place" : '')];
+        $tools[] = ['folder-plus', 'Neuer Standort', 'orte.php?neu' . ($place ? "&parent=$place" : '')];
+    }
     if ($place) {
-        $tools[] = ['edit', 'Bearbeiten', "orte.php?id=$place&bearbeiten"];
-        if ($locs[$place]['photo'] && gw_children($place)) $tools[] = ['move', 'Kästen anordnen', '#arrange'];
+        if ($write) $tools[] = ['edit', 'Bearbeiten', "orte.php?id=$place&bearbeiten"];
+        if ($write && $locs[$place]['photo'] && gw_children($place)) $tools[] = ['move', 'Kästen anordnen', '#arrange'];
         $tools[] = ['print', 'Etiketten', "codes.php?pdf&ort=$place&orte=$place", true];
-        $tools[] = ['inventory', 'Inventur', "inventur.php?neu&ort=$place"];
+        if ($write) $tools[] = ['inventory', 'Inventur', "inventur.php?neu&ort=$place"];
     } else {
         $tools[] = ['print', 'Etiketten', 'codes.php?pdf&ort=alle', true];
-        $tools[] = ['inventory', 'Inventur', 'inventur.php?neu'];
+        if ($write) $tools[] = ['inventory', 'Inventur', 'inventur.php?neu'];
+    }
+}
+// Standort eines Fahrzeugs (QR-Code im Fahrzeug): von hier direkt ins Fahrtenbuch und zum Fahrzeug
+if ($place && !$item) {
+    $vehicleOf = db()->prepare('SELECT id FROM fz_vehicles WHERE location_id = ? AND archived = 0');
+    $vehicleOf->execute([$place]);
+    if ($vid = $vehicleOf->fetchColumn()) {
+        if (auth_can_write(['fahrzeuge', 'maengel', 'einsaetze'])) $tools[] = ['route', 'Fahrt eintragen', "../fahrzeuge/fahrt.php?neu&fahrzeug=$vid"];
+        $tools[] = ['truck', 'Fahrzeug', "../fahrzeuge/index.php?id=$vid"];
     }
 }
 ?>
@@ -168,6 +181,8 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
 <?php if ($item['serial'] !== ''): ?>      <dt>Seriennr.</dt><dd><?= $h($item['serial']) ?></dd>
 <?php endif ?>
       <dt>Code</dt><dd><?= $h($code ?? '–') ?></dd>
+<?php if ($item['ils']): $ilsCase = ils_open_case((int) $item['id'], null) ?>      <dt>ILS</dt><dd>alarmierungsrelevant<?= $ilsCase ? ' · <a href="ils.php?id=' . $ilsCase['id'] . '">' . ILS_STATES[ils_state($ilsCase)] . '</a>' : '' ?></dd>
+<?php endif ?>
 <?php if ($predecessor): ?>      <dt>Ersetzt</dt><dd><a href="<?= gw_explore(null, $predecessor['id']) ?>&amp;archiv"><?= $h($predecessor['name']) ?></a></dd>
 <?php endif ?>
 <?php if ($successor): ?>      <dt>Ersetzt durch</dt><dd><a href="<?= gw_explore(null, $successor['id']) ?>"><?= $h($successor['name']) ?></a></dd>
@@ -183,7 +198,7 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
     <h2>Prüfungen</h2>
 <?php if ($checks): ?>
     <ul class="mini">
-<?php foreach ($checks as $c): ?>      <li class="<?= gw_due_state($c['next_due']) ?>"><span><?= $h($c['template']) ?></span><span><?= $h(gw_due_label($c['next_due'])) ?><?php if ($item['status'] !== 'ausgemustert'): ?> <a href="pruefung.php?geraet=<?= $item['id'] ?>&amp;vorlage=<?= $c['template_id'] ?>"><?= $c['is_external'] ? 'eintragen' : 'prüfen' ?></a><?php endif ?></span></li>
+<?php foreach ($checks as $c): ?>      <li class="<?= gw_due_state($c['next_due']) ?>"><span><?= $h($c['template']) ?></span><span><?= $h(gw_due_label($c['next_due'])) ?><?php if ($write && $item['status'] !== 'ausgemustert'): ?> <a href="pruefung.php?geraet=<?= $item['id'] ?>&amp;vorlage=<?= $c['template_id'] ?>"><?= $c['is_external'] ? 'eintragen' : 'prüfen' ?></a><?php endif ?></span></li>
 <?php endforeach ?>
     </ul>
 <?php else: ?>    <p class="muted">Keine Prüfung zugeordnet.</p>
@@ -198,11 +213,14 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
     <h2>Mängel</h2>
 <?php if ($defects): ?>
     <ul class="mini">
-<?php foreach ($defects as $d): ?>      <li><span><?= $h(mb_strimwidth($d['text'], 0, 80, '…')) ?></span><span><?= gw_date($d['created_at']) ?><?= $full ? ' <a href="maengel.php#m' . $d['id'] . '">erledigen</a>' : '' ?></span></li>
+<?php foreach ($defects as $d): ?>      <li><span><?= $h(mb_strimwidth($d['text'], 0, 80, '…')) ?></span><span><?= gw_date($d['created_at']) ?><?= $write ? ' <a href="maengel.php?id=' . $d['id'] . '">erledigen</a>' : '' ?></span></li>
 <?php endforeach ?>
     </ul>
 <?php else: ?>    <p class="muted">Kein offener Mangel.</p>
 <?php endif ?>
+<?php require_once __DIR__ . '/../../../dokumente.php'; $itemDocs = dc_list('d.item_id = ?', [$item['id']]) ?>
+    <h2>Dokumente<?php if (dc_can_edit('geraet', $item['id'])): ?> <a class="add" data-dialog href="../dokumente/bearbeiten.php?neu&amp;geraet=<?= $item['id'] ?>&amp;zurueck=geraet"><?= icon('plus') ?>Hochladen</a><?php endif ?></h2>
+    <?= dc_mini($itemDocs, '../') ?>
   </div>
 <?php elseif ($place && !$flat): $code = gw_code('location', $place) ?>
   <header class="pane-head"><h1><?= $h($locs[$place]['name']) ?></h1></header>

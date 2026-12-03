@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Website 1 – Scheinwerfer</title><style>
+@font-face{font-family:Barlow;src:url(../website/design/fonts/barlow-400.woff2) format("woff2");font-weight:400}
+@font-face{font-family:Barlow;src:url(../website/design/fonts/barlow-600.woff2) format("woff2");font-weight:600}
+@font-face{font-family:"Barlow Condensed";src:url(../website/design/fonts/barlow-condensed-700.woff2) format("woff2");font-weight:700}
+:root{--red:#a72920;--bg:#fff;--fg:#191e28;--muted:#6b7280;--line:#e3e5e8;--bar:#fff;--bar-fg:#191e28;--brand:var(--red)}
+.dark{--bg:#191e28;--fg:#e8eaee;--muted:#9aa1ad;--line:#2c3340;--bar:#11151c;--bar-fg:#e8eaee;--brand:#e8eaee}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg)}
+body{font:400 15px/1.5 Barlow,system-ui,sans-serif;display:flex;flex-direction:column;min-height:100svh}
+a{color:inherit;text-underline-offset:.18em}
+h1,h2,p{margin:0}
+.cond{font-family:"Barlow Condensed",sans-serif;font-weight:700;text-transform:uppercase;line-height:.92}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px;width:100%}
+.top{position:sticky;top:0;z-index:20;background:var(--bar);color:var(--bar-fg);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:22px;height:48px}
+.brand{text-decoration:none;margin-right:10px}
+.brand b{font-size:20px;color:var(--brand)}
+.nav{display:flex;gap:18px;height:100%}
+.nav a{display:flex;align-items:center;text-decoration:none;font-weight:600;font-size:14px}
+.nav a.has::after{content:"";border:4px solid transparent;border-top-color:currentColor;border-bottom:0;margin-left:6px;opacity:.7}
+.theme{margin-left:auto;background:none;border:0;color:inherit;cursor:pointer;padding:4px}
+.theme svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+.theme .sun,.dark .theme .moon{display:none}.dark .theme .sun{display:block}
+footer{position:relative;z-index:5;border-top:1px solid var(--line);font-size:13px;color:var(--muted);background:var(--bg)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:6px 22px;padding:14px 24px}
+footer .wrap span:first-child{margin-right:auto}
+video{display:block;width:100%;height:100%;object-fit:cover;object-position:72.3% 50%}
+.cta{display:inline-block;padding:9px 16px;background:var(--red);color:#fff;font-weight:600;font-size:14px;text-decoration:none;border:0;cursor:pointer;font-family:inherit}
+.cta:hover{background:#bf3328}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.stage{position:relative;flex:1;min-height:520px;overflow:hidden;background:#000;cursor:none;touch-action:pan-y}
+.stage video{position:absolute;inset:0}
+.stage .blur{filter:blur(16px) brightness(.75);transform:scale(1.1)}
+.stage .sharp{-webkit-mask-image:radial-gradient(circle var(--r,170px) at var(--x,70%) var(--y,50%),#000 55%,transparent 100%);mask-image:radial-gradient(circle var(--r,170px) at var(--x,70%) var(--y,50%),#000 55%,transparent 100%)}
+.ring{position:absolute;left:var(--x,70%);top:var(--y,50%);width:calc(var(--r,170px)*2);height:calc(var(--r,170px)*2);margin:calc(var(--r,170px)*-1) 0 0 calc(var(--r,170px)*-1);border-radius:50%;box-shadow:0 0 0 1px rgba(255,255,255,.25),0 0 60px 10px rgba(255,240,200,.12);pointer-events:none}
+.stage .wrap{position:absolute;left:0;right:0;bottom:0;z-index:2;padding-bottom:34px;pointer-events:none}
+.card{max-width:520px;color:#fff;pointer-events:auto;cursor:auto}
+.card h1{font-size:54px;text-shadow:0 2px 18px rgba(0,0,0,.5)}
+.card p{margin:12px 0 18px;font-size:16px;text-shadow:0 1px 10px rgba(0,0,0,.6)}
+.hint{display:inline-flex;align-items:center;gap:8px;margin-left:14px;font-size:13px;opacity:.85}
+.hint i{width:10px;height:10px;border-radius:50%;background:#ffd76a;box-shadow:0 0 10px #ffd76a;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.3}}
+</style></head><body><header class="top"><div class="wrap"><a class="brand" href="#"><b class="cond">FF Mariakirchen</b></a><nav class="nav"><a href="#">Einsätze</a><a href="#" class="has">Feuerwehr</a><a href="#" class="has">Technik</a><a href="#" class="has">Verein</a><a href="#">Bürgerinfo</a><a href="#">Kontakt</a></nav><button class="theme" type="button" aria-label="Tag/Nacht"><svg class="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button></div></header><main class="stage" id="stage"><video class="blur" autoplay muted loop playsinline aria-hidden="true"></video><video class="sharp" autoplay muted loop playsinline aria-hidden="true"></video><span class="ring"></span>
+<div class="wrap"><div class="card"><h1 class="cond">Freiwillige Feuerwehr Mariakirchen</h1><p>Wir sind die Freiwillige Feuerwehr von Mariakirchen im niederbayerischen Kollbachtal. Bei uns rücken Ehrenamtliche aus, wenn es brennt oder jemand technische Hilfe braucht. Als Verein sind wir fest im Dorfleben verankert.</p><a class="cta" href="#">Unsere Fahrzeuge</a><span class="hint"><i></i>Maus bewegen – der Scheinwerfer zeigt den Einsatz</span></div></div></main><footer><div class="wrap"><span>Feuerwehr Mariakirchen · Kreuzstraße 1 · 94424 Mariakirchen</span><a href="#">info@ff-mariakirchen.de</a><a href="#">Instagram</a><a href="#">Impressum</a><a href="#">Datenschutz</a><a href="#">Anmelden</a></div></footer><script>
+const light = matchMedia('(prefers-color-scheme: light)');
+let dark = !light.matches;
+function applyTheme() {
+  document.documentElement.classList.toggle('dark', dark);
+  const file = dark ? 'loop.mp4' : 'loop-day.mp4';
+  document.querySelectorAll('video').forEach(v => { if (!v.src.endsWith(file)) { v.poster = '../website/assets/video/' + (dark ? 'poster.jpg' : 'poster-day.jpg'); v.src = '../website/assets/video/' + file; } });
+}
+applyTheme();
+document.querySelector('.theme').onclick = () => { dark = !dark; applyTheme(); };
+
+const stage = document.getElementById('stage'), [blur, sharp] = stage.querySelectorAll('video');
+let manual = 0, t = 0;
+function at(x, y) { stage.style.setProperty('--x', x + 'px'); stage.style.setProperty('--y', y + 'px'); }
+stage.addEventListener('pointermove', e => { const r = stage.getBoundingClientRect(); at(e.clientX - r.left, e.clientY - r.top); manual = performance.now(); });
+stage.addEventListener('pointerdown', () => stage.style.setProperty('--r', '230px'));
+addEventListener('pointerup', () => stage.style.setProperty('--r', '170px'));
+// Ohne Bewegung wandert der Kegel langsam über die Einsatzstelle
+(function wander() {
+  if (performance.now() - manual > 2500) {
+    t += 0.006;
+    const r = stage.getBoundingClientRect();
+    at(r.width * (0.66 + 0.18 * Math.sin(t * 1.3)), r.height * (0.5 + 0.25 * Math.sin(t * 2.1)));
+  }
+  if (Math.abs(sharp.currentTime - blur.currentTime) > 0.15) sharp.currentTime = blur.currentTime;
+  requestAnimationFrame(wander);
+})();
+</script></body></html>

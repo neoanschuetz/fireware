@@ -1,11 +1,8 @@
 <?php
+// Textseite: der ganze Inhalt ist Markdown aus FIREWARE › Inhalte (Standardtext in logic/inhalte.php)
 $title = 'Mannschaft';
+require_once __DIR__ . '/../../inhalte.php';
+$description ??= ct_description('feuerwehr/mannschaft.php') ?: null;
 require __DIR__ . '/../../header.php';
-?>
-<h2>Kommandanten</h2>
-<p class="todo">Die Vorstellung der Kommandanten folgt.</p>
-
-<h2>Aktive Mannschaft</h2>
-<p class="todo">Die Vorstellung der Mannschaft folgt.</p>
-<p>Den Vorstand des Vereins finden Sie unter <a href="../verein/vorstand.php">Vorstand</a>.</p>
-<?php require __DIR__ . '/../../footer.php'; ?>
+echo ct_page('feuerwehr/mannschaft.php');
+require __DIR__ . '/../../footer.php';

@@ -1,11 +1,12 @@
 <?php
 // Lernvideos: die öffentlichen Links aus FIREWARE (Jugendfeuerwehr › Videos), nach Rubrik
 require __DIR__ . '/../../../jugendfeuerwehr.php';
-$title = 'Videos';
+$title = 'Lernvideos für die Jugendfeuerwehr';
+$description = 'Lernvideos und Links für die Ausbildung in der Jugendfeuerwehr: Gerätekunde, Knoten, Erste Hilfe und mehr – zusammengestellt von der Jugendfeuerwehr Mariakirchen.';
 require __DIR__ . '/../../../header.php';
 try { $groups = jf_by_category(jf_videos(false)); } catch (Throwable) { $groups = null; }
 ?>
-<p>Lernvideos und Links für die Ausbildung in der Jugendfeuerwehr.</p>
+<p>Lernvideos und Links für die Ausbildung in der Jugendfeuerwehr, ausgewählt von unseren Jugendwarten. Passend dazu gibt es fertige <a href="../uebungen/">Übungen für die Jugendfeuerwehr</a> zum Herunterladen.</p>
 <?php if ($groups === null): ?><p class="todo">Die Videos sind gerade nicht erreichbar.</p>
 <?php elseif (!$groups): ?><p class="todo">Noch sind keine Videos eingestellt.</p>
 <?php endif ?>

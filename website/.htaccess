@@ -43,6 +43,16 @@ Options -Indexes
     Require all denied
 </Files>
 
+# PHP-Einstellungen des Servers nicht ausliefern
+<Files ".user.ini">
+    Require all denied
+</Files>
+
+# Zugriff auf .env.local verhindern (gehört nur auf den eigenen Rechner)
+<Files ".env.local">
+    Require all denied
+</Files>
+
 # Zugriff auf .env.example verhindern
 <Files ".env.example">
     Require all denied
@@ -123,6 +133,9 @@ Options -Indexes
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(self), payment=(), usb=()"
 </IfModule>
 
+# Eigene Seite für „nicht gefunden“
+ErrorDocument 404 /logic/pages/404.php
+
 # ================================================
 # Adressen
 # ================================================
@@ -134,6 +147,10 @@ Options -Indexes
     RewriteEngine On
     RewriteBase /
 
+    # MCP-Zugang (/mcp.php): den Kopf „Authorization“ an PHP weiterreichen, bei PHP als CGI/FPM fehlt er sonst
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
     # Die Fahrzeuge waren auf der alten Website eine einzelne Seite
     RewriteRule ^fahrzeuge\.php$ /fahrzeuge/ [R=301,L]
 
@@ -144,7 +161,20 @@ Options -Indexes
 
     # design/, assets/ und die Skripte in logic/ werden direkt ausgeliefert
     RewriteRule ^(design|assets|logic)/ - [L]
-    RewriteRule ^(robots\.txt|sitemap\.xml)$ - [L]
+    RewriteRule ^robots\.txt$ - [L]
+
+    # Fahrzeugseiten stehen nicht als Datei da (gepflegt in FIREWARE): /fahrzeuge/<slug>.php zeigt pages/fahrzeuge/fahrzeug.php
+    RewriteCond %{DOCUMENT_ROOT}/logic/pages/fahrzeuge/$1.php !-f
+    RewriteRule ^fahrzeuge/([a-z0-9-]+)\.php$ logic/pages/fahrzeuge/fahrzeug.php?id=$1 [L,QSA]
+
+    # Jede öffentliche Übung der Jugendfeuerwehr hat eine eigene Adresse: /jugendfeuerwehr/uebungen/<id>-<titel>.php
+    RewriteRule ^jugendfeuerwehr/uebungen/(\d+)-([a-z0-9-]+)\.php$ logic/pages/jugendfeuerwehr/uebungen/uebung.php?id=$1&slug=$1-$2.php [L,QSA]
+
+    # Kalender-Abo der Termine (pages/kalender.php)
+    RewriteRule ^kalender\.ics$ logic/pages/kalender.php [L,QSA]
+
+    # Die Sitemap entsteht bei jedem Abruf (neue Fahrzeuge und Übungen stehen gleich drin)
+    RewriteRule ^sitemap\.xml$ logic/pages/sitemap.php [L]
 
     # Ordner ohne Schrägstrich am Ende: erst die Adresse ergänzen
     RewriteCond %{DOCUMENT_ROOT}/logic/pages/$1 -d

@@ -69,6 +69,11 @@ function jf_exercises(bool $all): array {
     return $list;
 }
 
+// Adresse einer öffentlichen Übung für Suchmaschinen: uebungen/<id>-<titel>.php (pages/jugendfeuerwehr/uebungen/uebung.php)
+function jf_slug(array $e): string {
+    return $e['id'] . '-' . (trim(preg_replace('~[^a-z0-9]+~', '-', strtr(mb_strtolower($e['title']), ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss'])), '-') ?: 'uebung') . '.php';
+}
+
 function jf_videos(bool $all): array {
     return db()->query('SELECT * FROM jf_videos' . ($all ? '' : ' WHERE is_public = 1') . " ORDER BY category = '', category, title")->fetchAll();
 }

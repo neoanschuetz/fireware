@@ -1,5 +1,6 @@
 <?php
-// Lernvideos der Jugendfeuerwehr als Links (YouTube, Mediathek, …): Liste; ?neu legt einen an, ?id=… bearbeitet oder löscht ihn.
+// Lernvideos der Jugendfeuerwehr als Links (YouTube, Mediathek, …) als Explorer (Rubriken | Videos | Datenblatt, ?rubrik= ?sicht= ?sel=);
+// ?neu legt einen an, ?id=… bearbeitet oder löscht ihn (Fenster).
 require __DIR__ . '/../../../auth.php';
 require __DIR__ . '/../../../jugendfeuerwehr.php';
 $user = auth_require('../../login.php', 'uebungen');
@@ -13,6 +14,9 @@ if ($id) {
     if (!$video) { http_response_code(404); exit('Dieses Video gibt es nicht.'); }
 }
 $mode = $video ? 'edit' : (isset($_GET['neu']) ? 'new' : 'list');
+$canWrite = auth_can_write('uebungen');
+// Anlegen, Bearbeiten, Löschen nur mit Schreiben; Lesen sieht die Liste
+if ($mode !== 'list' && !$canWrite) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -34,10 +38,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($f['title'] === '') $error = 'Bitte einen Titel eingeben.';
         elseif (!filter_var($f['url'], FILTER_VALIDATE_URL) || !preg_match('~^https?://~i', $f['url'])) $error = 'Bitte einen gültigen Link eingeben (https://…).';
         else {
-            if ($mode === 'new') $db->prepare('INSERT INTO jf_videos (title, url, category, description, is_public) VALUES (?, ?, ?, ?, ?)')->execute(array_values($f));
+            if ($mode === 'new') { $db->prepare('INSERT INTO jf_videos (title, url, category, description, is_public) VALUES (?, ?, ?, ?, ?)')->execute(array_values($f)); $id = (int) $db->lastInsertId(); }
             else $db->prepare('UPDATE jf_videos SET title = ?, url = ?, category = ?, description = ?, is_public = ? WHERE id = ?')->execute([...array_values($f), $id]);
             $_SESSION['flash'] = "{$f['title']} ist gespeichert.";
-            header('Location: videos.php', true, 303);
+            header("Location: videos.php?sel=$id", true, 303);
             exit;
         }
     }
@@ -47,28 +51,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 $title = ['list' => 'Videos', 'new' => 'Neues Video', 'edit' => 'Video'][$mode];
+$bare = $mode === 'list'; // die Liste ist ein Explorer (fw_explorer), Anlegen und Bearbeiten sind Fenster
 require __DIR__ . '/../../../admin.php';
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 ?>
+<?php if ($mode === 'list'):
+$rows = jf_videos(true);
+// Baum: Alle, je Rubrik (ohne Rubrik zuletzt), dann Öffentlich/Intern. ?rubrik=… (leer = ohne Rubrik), ?sicht=0|1
+$jfTree = function (array $rows, string $page, ?string $cat, ?int $vis): array {
+    $cats = [];
+    foreach ($rows as $r) $cats[$r['category']] = ($cats[$r['category']] ?? 0) + 1;
+    uksort($cats, fn($a, $b) => ($a === '') <=> ($b === '') ?: strcasecmp($a, $b));
+    $items = [['Alle', $page, 'folder', 'count' => count($rows), 'current' => $cat === null && $vis === null]];
+    foreach ($cats as $c => $n) $items[] = [$c !== '' ? $c : 'Ohne Rubrik', $page . '?rubrik=' . rawurlencode($c), 'folder', 'count' => $n, 'current' => $cat === $c];
+    $pub = count(array_filter($rows, fn($r) => $r['is_public']));
+    $items[] = ['Öffentlich', "$page?sicht=1", 'website', 'count' => $pub, 'current' => $vis === 1, 'sep' => true];
+    $items[] = ['Intern', "$page?sicht=0", 'archive', 'count' => count($rows) - $pub, 'current' => $vis === 0];
+    return $items;
+};
+$jfCat = isset($_GET['rubrik']) ? (string) $_GET['rubrik'] : null;
+$jfVis = isset($_GET['sicht']) ? (int) $_GET['sicht'] : null;
+$jfKeep = $jfCat !== null ? 'rubrik=' . rawurlencode($jfCat) . '&' : ($jfVis !== null ? "sicht=$jfVis&" : '');
+$shown = array_values(array_filter($rows, fn($r) => ($jfCat === null || $r['category'] === $jfCat) && ($jfVis === null || (int) $r['is_public'] === $jfVis)));
+$sel = array_values(array_filter($rows, fn($r) => (int) $r['id'] === (int) ($_GET['sel'] ?? 0)))[0] ?? null;
+$tools = $canWrite ? [['plus', 'Neues Video', '?neu']] : [];
+$detail = null;
+if ($sel) {
+    if ($canWrite) $tools[] = ['edit', 'Bearbeiten', "?id={$sel['id']}", false, true];
+    $tools[] = ['website', 'Video öffnen', $sel['url'], true];
+    $detail = ['title' => $sel['title'], 'back' => 'videos.php' . ($jfKeep ? '?' . rtrim($jfKeep, '&') : ''), 'html' => '<dl><dt>Link</dt><dd><a href="' . $h($sel['url']) . '" target="_blank" rel="noopener noreferrer">' . $h(jf_host($sel['url'])) . '</a></dd>'
+        . '<dt>Rubrik</dt><dd>' . $h($sel['category'] ?: '–') . '</dd>'
+        . '<dt>Sichtbar</dt><dd>' . ($sel['is_public'] ? 'öffentlich, auch auf der <a href="../../jugendfeuerwehr/videos/" target="_blank">Website</a>' : 'intern, nur in FIREWARE') . '</dd></dl>'
+        . ($sel['description'] !== '' ? '<p class="note">' . nl2br($h($sel['description'])) . '</p>' : '')];
+}
+$tools[] = ['website', 'Auf der Website', '../../jugendfeuerwehr/videos/', true];
+?>
+<main class="page explorer-page">
+<?= $topNav ?>
 <?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
-<?php if ($flash): ?><p class="done" role="status"><?= $h($flash) ?></p><?php endif ?>
-<?php if ($mode === 'list'): ?>
-<?php $list = jf_videos(true) ?>
-<p>Lernvideos und Links. Öffentliche stehen auch auf der Website unter <a href="../../jugendfeuerwehr/videos/">Jugendfeuerwehr › Videos</a>.</p>
-<p><a class="cta" href="?neu">Neues Video</a></p>
-<?php if ($list): ?>
-<table class="users">
-  <thead><tr><th>Video</th><th>Rubrik</th><th>Quelle</th><th>Sichtbar</th></tr></thead>
-  <tbody>
-<?php foreach ($list as $vid): ?>
-    <tr><td><a href="?id=<?= $vid['id'] ?>"><?= $h($vid['title']) ?></a></td><td><?= $h($vid['category']) ?></td>
-      <td><a href="<?= $h($vid['url']) ?>" target="_blank" rel="noopener noreferrer"><?= $h(jf_host($vid['url'])) ?></a></td>
-      <td><span class="status<?= $vid['is_public'] ? '' : ' intern' ?>"><?= JF_VISIBILITY[$vid['is_public']] ?></span></td></tr>
-<?php endforeach ?>
-  </tbody>
-</table>
-<?php else: ?><p class="muted">Noch keine Videos. Ein Eintrag ist ein Titel mit Link, z. B. zu einem Lehrvideo auf YouTube.</p><?php endif ?>
+<?= fw_explorer([
+    'tools' => $tools,
+    'flash' => $flash,
+    'tree' => ['label' => 'Rubriken', 'items' => $jfTree($rows, 'videos.php', $jfCat, $jfVis)],
+    'list' => ['label' => 'Videos', 'title' => $jfCat !== null ? ($jfCat ?: 'Ohne Rubrik') : ($jfVis === null ? 'Alle Videos' : ($jfVis ? 'Öffentlich' : 'Intern')),
+        'items' => array_map(fn($r) => [$r['title'], "videos.php?{$jfKeep}sel={$r['id']}", 'sub' => $r['category'], 'meta' => jf_host($r['url']) . ($r['is_public'] ? '' : ' · intern'),
+            'selected' => $sel && $sel['id'] === $r['id']], $shown),
+        'empty' => $rows ? 'Hier ist kein Video.' : 'Noch keine Videos. Ein Eintrag ist ein Titel mit Link, z. B. zu einem Lehrvideo auf YouTube.'],
+    'detail' => $detail,
+    'detailEmpty' => 'Video wählen.',
+    'pane' => $sel ? 'detail' : (isset($_GET['baum']) ? 'tree' : 'list'),
+]) ?>
+</main>
 <?php else: ?>
+<?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
 <?php
 $v = fn($k) => $_POST[$k] ?? $video[$k] ?? '';
 $public = (int) ($_POST['public'] ?? $video['is_public'] ?? 0);

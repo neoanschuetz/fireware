@@ -14,6 +14,7 @@ if ($item && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['bearbeiten'])
     exit;
 }
 if (!$full) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+gw_need_write(); // Anlegen und Bearbeiten nur mit Schreiben
 $freeCode = $mode === 'new' && isset($_GET['code']) ? gw_normalize_code((string) $_GET['code']) : null;
 $error = null;
 
@@ -28,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'manufacturer' => trim((string) ($_POST['manufacturer'] ?? '')),
             'serial' => trim((string) ($_POST['serial'] ?? '')),
             'notes' => trim((string) ($_POST['notes'] ?? '')),
+            'ils' => ($_POST['ils'] ?? '') === '1' ? 1 : 0,
         ];
         $newCategory = trim((string) ($_POST['new_category'] ?? ''));
         if ($f['name'] === '') $error = 'Bitte einen Namen eingeben.';
@@ -39,13 +41,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $f['category_id'] = (int) $q->fetchColumn();
             }
             if ($mode === 'new') {
-                $db->prepare('INSERT INTO gw_items (name, category_id, location_id, manufacturer, serial, notes) VALUES (?, ?, ?, ?, ?, ?)')->execute(array_values($f));
+                $db->prepare('INSERT INTO gw_items (name, category_id, location_id, manufacturer, serial, notes, ils) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute(array_values($f));
                 $id = (int) $db->lastInsertId();
                 gw_assign_code('item', $id, $freeCode);
             } else {
-                $db->prepare('UPDATE gw_items SET name = ?, category_id = ?, location_id = ?, manufacturer = ?, serial = ?, notes = ? WHERE id = ?')->execute([...array_values($f), $id]);
+                $db->prepare('UPDATE gw_items SET name = ?, category_id = ?, location_id = ?, manufacturer = ?, serial = ?, notes = ?, ils = ? WHERE id = ?')->execute([...array_values($f), $id]);
             }
             gw_attach_templates($id);
+            ils_sync_item($id); // gerade als alarmierungsrelevant markiert und schon defekt: gleich abmelden
             gw_redirect(gw_explore($f['location_id'], $id), $mode === 'new' ? 'Das Gerät ist angelegt.' : 'Gespeichert.');
         }
     } elseif ($item && $action === 'delete') {
@@ -59,12 +62,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($item && $action === 'retire') {
         $db->prepare("UPDATE gw_items SET status = 'ausgemustert', retired_at = NOW(), location_id = NULL WHERE id = ?")->execute([$id]);
-        gw_redirect('liste.php?archiv&geraet=' . $id, 'Das Gerät ist ausgemustert und bleibt im Archiv.');
+        $ils = ils_item_retired($id);
+        gw_redirect('liste.php?archiv&geraet=' . $id, 'Das Gerät ist ausgemustert und bleibt im Archiv.' . ($ils ? " $ils" : ''));
     } elseif ($item && $action === 'replace' && $item['status'] !== 'ausgemustert') {
         // Tausch bei Defekt: Ersatz bekommt immer einen neuen Code und den Verweis aufs Vorgerät; das alte geht ins Archiv
         $db->beginTransaction();
-        $db->prepare('INSERT INTO gw_items (name, category_id, location_id, manufacturer, serial, notes, predecessor_id) VALUES (?, ?, ?, ?, ?, \'\', ?)')
-            ->execute([$item['name'], $item['category_id'], $item['location_id'], $item['manufacturer'], trim((string) ($_POST['serial'] ?? '')), $id]);
+        $db->prepare('INSERT INTO gw_items (name, category_id, location_id, manufacturer, serial, notes, ils, predecessor_id) VALUES (?, ?, ?, ?, ?, \'\', ?, ?)')
+            ->execute([$item['name'], $item['category_id'], $item['location_id'], $item['manufacturer'], trim((string) ($_POST['serial'] ?? '')), $item['ils'], $id]);
         $new = (int) $db->lastInsertId();
         $code = gw_normalize_code((string) ($_POST['code'] ?? ''));
         gw_assign_code('item', $new, $code !== '' ? $code : null);
@@ -72,6 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $db->prepare('UPDATE gw_defects SET resolved_at = NOW(), resolved_by = ?, resolution = ? WHERE item_id = ? AND resolved_at IS NULL')->execute([$user['id'], 'Gerät ausgetauscht', $id]);
         $db->prepare("UPDATE gw_items SET status = 'ausgemustert', retired_at = NOW(), location_id = NULL WHERE id = ?")->execute([$id]);
         $db->commit();
+        ils_sync_item($id); // war es bei der ILS abgemeldet: Ersatz ist da, wieder anmelden
         gw_redirect(gw_explore($item['location_id'], $new), 'Das Ersatzgerät ist angelegt. Bitte das neue Etikett drucken und aufkleben; das alte Gerät ist ausgemustert.');
     } elseif ($item && $action === 'template-add') {
         $db->prepare('INSERT IGNORE INTO gw_item_templates (item_id, template_id) VALUES (?, ?)')->execute([$id, (int) ($_POST['template'] ?? 0)]);
@@ -110,6 +115,8 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <label>Hersteller<input name="manufacturer" maxlength="120" value="<?= $h($v('manufacturer')) ?>"></label>
   <label>Seriennummer<input name="serial" maxlength="120" value="<?= $h($v('serial')) ?>"></label>
   <label>Notizen<textarea name="notes" rows="3"><?= $h($v('notes')) ?></textarea></label>
+  <label class="check"><input type="checkbox" name="ils" value="1"<?= ($_SERVER['REQUEST_METHOD'] === 'POST' ? ($_POST['ils'] ?? '') === '1' : !empty($item['ils'])) ? ' checked' : '' ?>> Für die ILS alarmierungsrelevant</label>
+  <small>Die Leitstelle alarmiert nach diesem Gerät (z. B. Atemschutz, Stromerzeuger, Wärmebildkamera). Ist es nicht einsatzbereit, erinnert FIREWARE ans Ab- und wieder Anmelden.</small>
   <p class="actions"><button type="submit" class="cta"><?= $mode === 'new' ? 'Anlegen' : 'Speichern' ?></button><a href="<?= $h($item ? gw_explore($item['location_id'], $id) : gw_explore((int) ($_GET['ort'] ?? 0) ?: null)) ?>">Abbrechen</a></p>
 </form>
 <?php if ($mode === 'edit'): ?>

@@ -3,6 +3,7 @@
 // Welche Personen, Filter und Teile jemand sieht, hängt an seinen Rechten (logic/mitglieder.php). Auf dem Handy eine Spalte.
 // ?f=… Filter, ?q=… Suche, ?id=… Person, ?tab=stamm|verein|dienst
 require __DIR__ . '/../../../mitglieder.php';
+require_once __DIR__ . '/../../../dokumente.php';
 $user = mb_page('../../login.php');
 mb_reminders();
 $db = db();
@@ -37,8 +38,9 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 $pane = $person ? 'detail' : (isset($_GET['f']) || $q !== '' || isset($_GET['inhalt']) ? 'list' : 'tree');
 if (isset($_GET['baum'])) $pane = 'tree';
 
-$tools = [['plus', 'Neue Person', 'person.php?neu']];
-if ($person && $tab !== 'dokumente') $tools[] = ['edit', 'Bearbeiten', "person.php?id={$person['id']}&teil=$tab"];
+// Anlegen und Bearbeiten nur mit Schreibrecht auf den jeweiligen Teil der Akte (mb_tab_write)
+$tools = mb_tab_write('neu') ? [['plus', 'Neue Person', 'person.php?neu']] : [];
+if ($person && $tab !== 'dokumente' && mb_tab_write($tab, $person)) $tools[] = ['edit', 'Bearbeiten', "person.php?id={$person['id']}&teil=$tab"];
 $tools[] = ['print', 'Export', 'export.php?' . http_build_query(['f' => $filter, 'q' => $q]), true];
 $respLabels = ['soon' => 'Atemschutz läuft bald ab', 'overdue' => 'Atemschutz abgelaufen', 'unfit' => 'Atemschutz: nicht geeignet'];
 ?>
@@ -89,14 +91,16 @@ $respLabels = ['soon' => 'Atemschutz läuft bald ab', 'overdue' => 'Atemschutz a
   </nav>
   <div class="sheet">
 <?php
-$add = fn(string $kind) => '<a class="add" data-dialog href="eintrag.php?person=' . $person['id'] . '&amp;art=' . $kind . '">' . icon('plus') . 'Hinzufügen</a>';
-$entryList = function (array $list, string $kind) use ($h, $person) {
+$canTab = fn(string $kind) => mb_tab_write(MB_KINDS[$kind][1], $person);
+$add = fn(string $kind) => $canTab($kind) ? '<a class="add" data-dialog href="eintrag.php?person=' . $person['id'] . '&amp;art=' . $kind . '">' . icon('plus') . 'Hinzufügen</a>' : '';
+$entryList = function (array $list, string $kind) use ($h, $person, $canTab) {
     if (!$list) return '<p class="muted">Noch nichts eingetragen.</p>';
     $out = '<ul class="mini">';
     foreach ($list as $i => $e) {
         if ($i === 3) $out .= '</ul><details class="older"><summary>' . (count($list) - 3) . ' ältere</summary><ul class="mini">';
         $when = $e['date_from'] ? mb_date($e['date_from']) . ($e['date_to'] && !in_array($kind, MB_RESPIRATORY, true) ? ' – ' . mb_date($e['date_to']) : '') : '';
-        $out .= '<li><a href="eintrag.php?id=' . $e['id'] . '">' . $h(mb_entry_label($e) ?: MB_KINDS[$kind][0]) . '</a><span>' . $when
+        $label = $h(mb_entry_label($e) ?: MB_KINDS[$kind][0]);
+        $out .= '<li>' . ($canTab($kind) ? '<a href="eintrag.php?id=' . $e['id'] . '">' . $label . '</a>' : '<span>' . $label . '</span>') . '<span>' . $when
             . ($e['place'] !== '' ? ' · ' . $h($e['place']) : '') . ($e['files'] ? ' · ' . $e['files'] . ' Nachweis' . ($e['files'] > 1 ? 'e' : '') : '') . '</span></li>';
     }
     return $out . '</ul>' . (count($list) > 3 ? '</details>' : '');
@@ -131,7 +135,7 @@ $entryList = function (array $list, string $kind) use ($h, $person) {
 <?php endforeach ?>
 <?php elseif ($tab === 'dokumente'): require_once __DIR__ . '/../../../dokumente.php' ?>
 <?php $open = doc_required($person['id']); $docs = doc_person_docs($person['id']) ?>
-    <h2>Offen <a class="add" data-dialog href="../dokumente/unterschreiben.php?person=<?= $person['id'] ?>"><?= icon('plus') ?>Unterschreiben</a></h2>
+    <h2>Offen<?php if (doc_can_sign()): ?> <a class="add" data-dialog href="../dokumente/unterschreiben.php?person=<?= $person['id'] ?>"><?= icon('plus') ?>Unterschreiben</a><?php endif ?></h2>
 <?php if ($open): ?>
     <ul class="mini">
 <?php foreach ($open as $r): ?>      <li class="<?= $r['state'] === 'soon' ? '' : 'overdue' ?>"><span><?= $h($r['template']['name']) ?></span><span><?= $h(doc_state_label($r)) ?> <a data-dialog href="../dokumente/unterschreiben.php?person=<?= $person['id'] ?>&amp;vorlage=<?= $r['template']['id'] ?>">unterschreiben</a></span></li>
@@ -139,14 +143,8 @@ $entryList = function (array $list, string $kind) use ($h, $person) {
     </ul>
 <?php else: ?>    <p class="muted">Nichts offen.</p>
 <?php endif ?>
-    <h2>Unterschrieben</h2>
-<?php if ($docs): ?>
-    <ul class="mini">
-<?php foreach ($docs as $d): ?>      <li<?= $d['voided_at'] ? ' class="void"' : '' ?>><a href="../dokumente/pdf.php?id=<?= $d['id'] ?>" target="_blank"><?= $h($d['title']) ?></a><span><?= mb_date($d['signed_at']) ?><?= $d['voided_at'] ? ' · ungültig' : '' ?></span></li>
-<?php endforeach ?>
-    </ul>
-<?php else: ?>    <p class="muted">Noch keine.</p>
-<?php endif ?>
+    <h2>Dokumente<?php if (dc_can_edit('person', $person['id'])): ?> <a class="add" data-dialog href="../dokumente/bearbeiten.php?neu&amp;person=<?= $person['id'] ?>&amp;zurueck=akte"><?= icon('plus') ?>Hochladen</a><?php endif ?></h2>
+    <?= dc_mini($docs, '../') ?>
 <?php else: $entries = mb_entries($person['id'], 'dienst') ?>
     <dl>
       <dt>Abteilung</dt><dd><?= $h(MB_DIVISIONS[$person['division']] ?? '–') ?></dd>
@@ -164,8 +162,8 @@ $entryList = function (array $list, string $kind) use ($h, $person) {
     <h2>Atemschutz</h2>
     <ul class="mini">
 <?php foreach (MB_RESPIRATORY as $kind): $e = $entries[$kind][0] ?? null ?>
-      <li class="<?= $e && in_array(mb_resp_state($e), ['overdue', 'unfit'], true) ? 'overdue' : '' ?>"><?= $e ? '<a href="eintrag.php?id=' . $e['id'] . '">' . MB_KINDS[$kind][0] . '</a>' : '<span>' . MB_KINDS[$kind][0] . '</span>' ?>
-        <span><?= $e ? $h(mb_resp_label($e)) : '–' ?> <a data-dialog href="eintrag.php?person=<?= $person['id'] ?>&amp;art=<?= $kind ?>">neu</a></span></li>
+      <li class="<?= $e && in_array(mb_resp_state($e), ['overdue', 'unfit'], true) ? 'overdue' : '' ?>"><?= $e && $canTab($kind) ? '<a href="eintrag.php?id=' . $e['id'] . '">' . MB_KINDS[$kind][0] . '</a>' : '<span>' . MB_KINDS[$kind][0] . '</span>' ?>
+        <span><?= $e ? $h(mb_resp_label($e)) : '–' ?><?php if ($canTab($kind)): ?> <a data-dialog href="eintrag.php?person=<?= $person['id'] ?>&amp;art=<?= $kind ?>">neu</a><?php endif ?></span></li>
 <?php endforeach ?>
     </ul>
 <?php endif ?>
@@ -179,11 +177,11 @@ $held = $db->prepare("SELECT i.id, i.name, i.location_id, k.code FROM gw_items i
 $held->execute([$person['id']]);
 $held = $held->fetchAll();
 ?>
-    <h2>Ausrüstung<?php if (in_array($person['division'], ['aktiv', 'jugend'], true)): ?> <a class="add" data-dialog href="../dokumente/ausgabe.php?person=<?= $person['id'] ?>&amp;zurueck=akte"><?= icon('plus') ?>Ausgeben</a><?php endif ?></h2>
+    <h2>Ausrüstung<?php if (in_array($person['division'], ['aktiv', 'jugend'], true) && doc_can_issue()): ?> <a class="add" data-dialog href="../dokumente/ausgabe.php?person=<?= $person['id'] ?>&amp;zurueck=akte"><?= icon('plus') ?>Ausgeben</a><?php endif ?></h2>
 <?php if ($held): ?>
     <ul class="mini">
 <?php foreach ($held as $i): ?>      <li><a href="../geraete/liste.php?geraet=<?= $i['id'] ?>"><?= $h($i['name']) ?></a><span><?= $h($i['code'] ?? '') ?>
-        <a data-dialog href="../dokumente/rueckgabe.php?geraet=<?= $i['id'] ?>&amp;zurueck=akte">zurück</a></span></li>
+        <?php if (doc_can_issue()): ?><a data-dialog href="../dokumente/rueckgabe.php?geraet=<?= $i['id'] ?>&amp;zurueck=akte">zurück</a><?php endif ?></span></li>
 <?php endforeach ?>
     </ul>
 <?php else: ?>    <p class="muted">Kein Gerät aus der Inventur zugewiesen.</p>

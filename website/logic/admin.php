@@ -9,6 +9,83 @@ function fw_prefix(array $pages): array {
     foreach ($pages as $path => $entry) $out["admin/$path"] = is_array($entry) ? [$entry[0], fw_prefix($entry[1])] + $entry : $entry;
     return $out;
 }
+// Die Werkzeugleiste einer Seite (schwebt unten, einklappbar: logic/toolbar.js). $tools: je [Icon, Text, Ziel, neuer Tab?, als Fenster?];
+// Ziele mit ?neu öffnen ohnehin als Fenster (dialog.js). Leere Liste = keine Leiste.
+function fw_toolbar(array $tools): string {
+    if (!$tools) return '';
+    $out = '<div class="toolbar" role="toolbar" aria-label="Werkzeuge">';
+    foreach ($tools as $t) {
+        [$icon, $label, $href] = $t;
+        $out .= '<a href="' . htmlspecialchars($href) . '"' . (!empty($t[3]) ? ' target="_blank"' : '') . (!empty($t[4]) ? ' data-dialog' : '')
+            . ' title="' . htmlspecialchars($label) . '">' . icon($icon) . '<span>' . htmlspecialchars($label) . '</span></a>';
+    }
+    return $out . '</div>';
+}
+// Das „Dateisystem“-Muster jeder Listenseite: links ein Baum (Filter/Gruppen), in der Mitte die Liste, rechts das Datenblatt des
+// gewählten Eintrags, Werkzeugleiste unten (fw_toolbar). Auf dem Handy eine Spalte mit Zurück-Links. Ohne 'tree' zwei Spalten.
+// $o:
+//   tools   => fw_toolbar-Einträge; search => ['action' => 'seite.php', 'name' => 'q', 'value' => …, 'placeholder' => …] (optional)
+//   flash   => Meldung über dem Explorer
+//   tree    => ['label' => 'Filter', 'items' => [['label', 'href', 'icon', 'count' => …, 'current' => bool, 'sep' => bool, 'children' => [...]], …]]
+//   list    => ['label' => 'Einsätze', 'title' => Überschrift, 'back' => href zum Baum, 'items' => [['label', 'href', 'icon' (oder 'icon' => …), 'sub' => …,
+//              'meta' => rechts klein, 'dot' => 'mangel'|'defekt'|…, 'dotTitle' => …, 'selected' => bool, 'class' => …, 'html' => statt label], …], 'empty' => Text]
+//   detail  => ['label' => 'Datenblatt', 'title' => …, 'back' => href zur Liste, 'html' => Inhalt] oder null; detailEmpty => Text
+//   pane    => welche Spalte auf dem Handy zu sehen ist: tree|list|detail (ohne Angabe: detail, wenn gewählt, sonst list)
+// Alle Texte außer 'html' werden hier maskiert.
+function fw_explorer(array $o): string {
+    $e = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES);
+    $tree = $o['tree'] ?? null;
+    $detail = $o['detail'] ?? null;
+    $pane = $o['pane'] ?? ($detail ? 'detail' : 'list');
+    $out = '';
+    $tools = $o['tools'] ?? [];
+    if ($tools || isset($o['search'])) {
+        $bar = fw_toolbar($tools ?: [['back', 'Zurück', 'javascript:history.back()']]);
+        if (isset($o['search'])) {
+            $s = $o['search'];
+            $find = '<form class="find" action="' . $e($s['action']) . '" role="search">' . icon('search') . '<input name="' . $e($s['name'] ?? 'q') . '" type="search" value="'
+                . $e($s['value'] ?? '') . '" placeholder="' . $e($s['placeholder'] ?? 'Suchen') . '" aria-label="' . $e($s['placeholder'] ?? 'Suchen') . '">'
+                . implode('', array_map(fn($k, $v) => '<input type="hidden" name="' . $e($k) . '" value="' . $e($v) . '">', array_keys($s['keep'] ?? []), $s['keep'] ?? [])) . '</form>';
+            $bar = $tools ? substr($bar, 0, -6) . $find . '</div>' : '<div class="toolbar" role="toolbar" aria-label="Werkzeuge">' . $find . '</div>';
+        }
+        $out .= $bar;
+    }
+    if (!empty($o['flash'])) $out .= '<p class="done" role="status">' . $e($o['flash']) . '</p>';
+    $out .= '<div class="explorer' . ($tree ? '' : ' two') . '" data-pane="' . $e($tree ? $pane : ($pane === 'tree' ? 'list' : $pane)) . '">';
+    if ($tree) {
+        $items = function (array $list) use (&$items, $e) {
+            $html = '';
+            foreach ($list as $it) {
+                $html .= '<li' . (!empty($it['sep']) ? ' class="sep"' : '') . '><a href="' . $e($it[1]) . '"' . (!empty($it['current']) ? ' aria-current="page"' : '') . '>'
+                    . icon($it[2] ?? 'folder') . '<span>' . $e($it[0]) . '</span>' . (isset($it['count']) ? '<small>' . $e($it['count']) . '</small>' : '') . '</a>'
+                    . (!empty($it['children']) ? '<ul>' . $items($it['children']) . '</ul>' : '') . '</li>';
+            }
+            return $html;
+        };
+        $out .= '<nav class="pane tree-pane" aria-label="' . $e($tree['label'] ?? 'Filter') . '"><ul>' . $items($tree['items']) . '</ul></nav>';
+    }
+    $l = $o['list'];
+    $out .= '<section class="pane list-pane" aria-label="' . $e($l['label'] ?? 'Liste') . '"><header class="pane-head">'
+        . ($tree ? '<a class="back" href="' . $e($l['back'] ?? '?baum') . '">' . icon('back') . '<span>' . $e($tree['label'] ?? 'Filter') . '</span></a>' : '')
+        . '<h1>' . $e($l['title']) . '</h1></header><ul class="entries">';
+    foreach ($l['items'] as $it) {
+        $out .= '<li class="' . trim((!empty($it['selected']) ? 'selected ' : '') . ($it['class'] ?? '')) . '"><a href="' . $e($it[1]) . '">'
+            . (!empty($it['dot']) ? '<i class="dot ' . $e($it['dot']) . '" title="' . $e($it['dotTitle'] ?? '') . '"></i>' : '')
+            . (isset($it['icon']) ? icon($it['icon']) : (isset($it[2]) ? icon($it[2]) : '')) // Icon als 'icon' oder an dritter Stelle
+            . '<span>' . ($it['html'] ?? $e($it[0])) . (isset($it['sub']) && $it['sub'] !== '' ? ' <small>' . $e($it['sub']) . '</small>' : '') . '</span>'
+            . (isset($it['meta']) ? '<small>' . $e($it['meta']) . '</small>' : '') . '</a></li>';
+    }
+    $out .= '</ul>' . (!$l['items'] ? '<p class="muted empty">' . $e($l['empty'] ?? 'Hier ist noch nichts.') . '</p>' : '') . '</section>';
+    $out .= '<section class="pane detail-pane" aria-label="' . $e($detail['label'] ?? 'Datenblatt') . '">';
+    if ($detail) {
+        $out .= '<header class="pane-head"><a class="back" href="' . $e($detail['back'] ?? '?inhalt') . '">' . icon('back') . '<span>Liste</span></a><h1>' . $e($detail['title']) . '</h1></header>'
+            . '<div class="sheet">' . $detail['html'] . '</div>';
+    } else {
+        $out .= '<p class="muted empty">' . $e($o['detailEmpty'] ?? 'Eintrag wählen.') . '</p>';
+    }
+    return $out . '</section></div>';
+}
+
 function fw_paths(array $pages): array {
     $all = [];
     foreach ($pages as $path => $entry) $all = array_merge($all, [$path], is_array($entry) ? fw_paths($entry[1]) : []);
@@ -16,12 +93,14 @@ function fw_paths(array $pages): array {
 }
 $inAdmin = ltrim(str_replace('\\', '/', substr(realpath($_SERVER['SCRIPT_FILENAME']), strlen(realpath(__DIR__ . '/pages/admin')))), '/');
 $nav = [];
-$fwApps = array_filter(require __DIR__ . '/apps.php', fn($a) => auth_can($a['can']));
+// Eine Anwendung erscheint nur, wenn ihr Recht passt und ihr mindestens ein Unterpunkt bleibt (Lese-Rollen sehen manche gar nicht)
+$fwApps = array_filter(require __DIR__ . '/apps.php', fn($a) => auth_can($a['can']) && $a['pages']());
 foreach ($fwApps as $fwApp) $nav[$fwApp['name']] = fw_prefix($fwApp['pages']());
 // Seite ohne eigenen Unterpunkt: dem zugeordneten, falls man den sehen darf, sonst dem ersten der Anwendung, in deren Ordner sie liegt
 $navPaths = fw_paths(array_merge(...array_values($nav)));
 if (!in_array("admin/$inAdmin", $navPaths, true)) foreach ($fwApps as $fwApp) {
-    if (!isset($fwApp['href']) || !str_starts_with($inAdmin, $fwApp['href'])) continue;
+    // Zur Anwendung gehört die Seite, wenn navAs sie nennt oder sie in deren Ordner liegt (eine Anwendung kann mehrere Ordner haben)
+    if (!isset($fwApp['navAs'][$inAdmin]) && (!isset($fwApp['href']) || !str_starts_with($inAdmin, $fwApp['href']))) continue;
     $to = 'admin/' . ($fwApp['navAs'][$inAdmin] ?? '');
     $navAs = in_array($to, $navPaths, true) ? $to : array_key_first($nav[$fwApp['name']]);
 }
@@ -31,6 +110,8 @@ $app = str_repeat('../', substr_count($inAdmin, '/'));
 $head = '<link rel="manifest" href="' . $app . 'manifest.php"><meta name="theme-color" content="#191e28">'
     . '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
     . '<meta name="apple-mobile-web-app-title" content="FIREWARE"><link rel="apple-touch-icon" href="' . $app . '../assets/app/icon-180.png">'
-    . '<script src="' . $app . '../logic/dialog.js" defer></script><script src="' . $app . '../logic/dokumente.js" defer></script>'
+    . '<script src="' . $app . '../logic/dialog.js" defer></script><script src="' . $app . '../logic/dokumente.js" defer></script><script src="' . $app . '../logic/toolbar.js" defer></script>'
     . '<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("' . $app . 'sw.php").catch(() => {});</script>';
+// Läuft die Anmeldung ohne zweiten Faktor (TWO_FACTOR=aus, nur zum Testen), erinnert ein Hinweis Admins daran – nur hier, nicht öffentlich
+$navExtra = auth_can_write('benutzer') && !auth_two_factor() ? '<p class="testmode" role="status">Testbetrieb: Anmeldung ohne zweiten Faktor</p>' : '';
 require __DIR__ . '/header.php';

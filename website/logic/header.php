@@ -1,5 +1,6 @@
 <?php
-// Gemeinsamer Seitenkopf. Unterseiten setzen vorher $title (optional $outline für die Umriss-Überschrift);
+// Gemeinsamer Seitenkopf. Unterseiten setzen vorher $title (optional $outline für die Umriss-Überschrift; für Suchmaschinen
+// optional $description, $canonical, $ogImage, $jsonld = Liste schema.org-Objekte);
 // die Startseite setzt nichts und baut ihren Kopf selbst. Mit $bare = true bekommt eine Seite nur den Titel und baut den Rest selbst.
 // Die Kopfzeile ist überall dieselbe; eine Seite kann vorher ihren Inhalt tauschen (so macht es die Verwaltung, siehe admin.php):
 // $nav (die Menüs), $brand (['href' => Pfad, 'sub' => Zusatz neben dem Namen]) und $account (angemeldeter Benutzer, rechts als Menü).
@@ -8,11 +9,15 @@ date_default_timezone_set('Europe/Berlin'); // für "heute" bei den Terminen
 // Pfad der aufgerufenen Seite ab pages/, z. B. "verein/vorstand.php": das ist zugleich ihre Adresse
 $rel = ltrim(str_replace('\\', '/', substr(realpath($_SERVER['SCRIPT_FILENAME']), strlen(realpath($root)))), '/');
 // Alle Links sind relativ, damit die Website in jedem Ordner läuft
-$base = str_repeat('../', substr_count($rel, '/'));
+// Die Fehlerseite (404.php) kann unter jeder Adresse erscheinen: dort zählt der Stamm der Domain
+$base = isset($errorPage) ? '/' : str_repeat('../', substr_count($rel, '/'));
 $section = (string) strstr($rel, '/', true);
 // Die Seite ohne index.php, so wie sie im Menü steht: "verein/", "fahrzeuge/tsf-w.php"
 $here = preg_replace('~index\.php$~', '', $rel);
-$vehicles = require __DIR__ . '/vehicles.php';
+// Fahrzeugseiten laufen alle über fahrzeuge/fahrzeug.php (vehicle.php setzt $id): im Menü zählt ihre eigene Adresse
+if ($rel === 'fahrzeuge/fahrzeug.php' && isset($id)) $here = "fahrzeuge/$id.php";
+// Nur Fahrzeuge, die auf die Website sollen (gepflegt in FIREWARE › Fahrzeuge)
+$vehicles = array_filter(require __DIR__ . '/vehicles.php', fn($v) => $v['public']);
 require_once __DIR__ . '/icons.php';
 $h = 'htmlspecialchars';
 
@@ -66,12 +71,11 @@ function day(string $date, bool $year = false): string {
     return $d . '. ' . ['', 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][$m] . ($year ? " $y" : '');
 }
 
-// Ein Fahrzeugbild in zwei Größen; Breite und Höhe stehen im HTML, damit beim Laden nichts springt
-function photo(string $base, string $id, string $slug, string $alt, string $sizes, bool $lazy = true): string {
-    $path = "assets/fahrzeuge/$id/$slug";
-    [$w, $h] = getimagesize(dirname(__DIR__) . "/$path.jpg");
-    return '<img src="' . $base . $path . '-720.jpg" srcset="' . $base . $path . '-720.jpg 720w, ' . $base . $path . '.jpg ' . $w . 'w" sizes="' . $sizes
-        . '" width="' . $w . '" height="' . $h . '" alt="' . htmlspecialchars($alt) . '"' . ($h > $w ? ' class="tall"' : '') . ($lazy ? ' loading="lazy"' : '') . '>';
+// Ein Bild aus der Galerie (logic/galerie.php) in zwei Größen; Breite und Höhe stehen im HTML, damit beim Laden nichts springt
+function photo(string $base, string $name, ?string $alt, string $sizes, bool $lazy = true): string {
+    require_once __DIR__ . '/galerie.php';
+    $img = gl_image($name);
+    return $img ? gl_img($img, $base, $sizes, $alt, $lazy, $img['height'] > $img['width'] ? 'tall' : '') : '';
 }
 
 function fleet(array $vehicles, string $base, bool $retired): void {
@@ -79,7 +83,7 @@ function fleet(array $vehicles, string $base, bool $retired): void {
     foreach ($vehicles as $id => $v) {
         if ($v['retired'] !== $retired) continue;
         // Das Bild ist hier Schmuck (alt leer): der Link im Titel deckt die ganze Kachel ab
-        echo '<li>' . ($v['images'] ? photo($base, $id, array_key_first($v['images']), '', '(max-width:820px) 100vw, 31vw') : '')
+        echo '<li>' . ($v['images'] ? photo($base, array_key_first($v['images']), '', '(max-width:820px) 100vw, 31vw') : '')
             . '<h3><a href="' . $base . 'fahrzeuge/' . $id . '.php"><span class="lettering' . ($retired ? ' outline' : '') . '">' . htmlspecialchars($v['short']) . '</span> '
             . htmlspecialchars($v['kind']) . '</a></h3><p>' . htmlspecialchars(implode(' · ', array_filter([$v['callsign'], $v['name']]))) . '</p></li>';
     }
@@ -90,7 +94,7 @@ ob_start();
 ?>
 <nav class="top" aria-label="Hauptmenü">
 <?php $brand ??= ['href' => '', 'sub' => null] ?>
-  <a class="brand" href="<?= $base . $brand['href'] ?: './' ?>"<?= $here === $brand['href'] && !isset($account) ? ' aria-current="page"' : '' ?>><span class="lettering">FF Mariakirchen</span><?= $brand['sub'] ? ' ' . $h($brand['sub']) : '' ?></a>
+  <a class="brand" href="<?= $base . $brand['href'] ?: './' ?>"<?= $here === $brand['href'] && !isset($account) ? ' aria-current="page"' : '' ?>><?php /* Logo wie der Schriftzug der Startseite: textLength hält beide Zeilen auf 425 (FEUERWEHR bei Schriftgröße 100), der viewBox lässt rundum Luft */ ?><svg class="logo" viewBox="-6 -6 437 112" role="img" aria-label="Feuerwehr Mariakirchen"><text x="0" y="70" font-size="100" textLength="425" lengthAdjust="spacingAndGlyphs">FEUERWEHR</text><text x="1" y="100" font-size="30" textLength="423" lengthAdjust="spacing">MARIAKIRCHEN · SEIT 1876</text></svg><?= $brand['sub'] ? ' ' . $h($brand['sub']) : '' ?></a>
   <button type="button" class="burger" aria-expanded="false" aria-label="Menü"><span></span></button>
   <div class="items">
 <?php foreach ($nav as $name => $pages): ?>
@@ -120,7 +124,7 @@ ob_start();
   </div>
 </nav>
 <?php
-$topNav = ob_get_clean();
+$topNav = ob_get_clean() . ($navExtra ?? ''); // $navExtra: Zusatz unter der Kopfzeile (FIREWARE-Hinweise)
 ?>
 <!doctype html>
 <html lang="de">
@@ -128,7 +132,29 @@ $topNav = ob_get_clean();
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= isset($title) ? $h($title) . ' – ' : '' ?>Feuerwehr Mariakirchen</title>
-<meta name="description" content="Freiwillige Feuerwehr Mariakirchen e.V. - seit 1876 im Dienst der Gemeinschaft.">
+<meta name="description" content="<?= $h($description ?? 'Freiwillige Feuerwehr Mariakirchen e.V. im niederbayerischen Kollbachtal – seit 1876 im Dienst der Gemeinschaft.') ?>">
+<?php if (!isset($account) && empty($errorPage)): // Öffentliche Seiten: feste Adresse für Suchmaschinen, Vorschau beim Teilen, strukturierte Daten
+    $siteUrl = rtrim((string) ((require __DIR__ . '/config.php')['url'] ?? ''), '/') ?: (((($_SERVER['HTTPS'] ?? 'off') !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    $pageUrl = $canonical ?? $siteUrl . '/' . $here; ?>
+<?php if ((require __DIR__ . '/config.php')['noindex']): ?><meta name="robots" content="noindex, nofollow">
+<?php endif ?>
+<link rel="canonical" href="<?= $h($pageUrl) ?>">
+<meta property="og:type" content="<?= $here === '' ? 'website' : 'article' ?>">
+<meta property="og:site_name" content="Feuerwehr Mariakirchen">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="<?= $h(isset($title) ? $title : 'Freiwillige Feuerwehr Mariakirchen') ?>">
+<meta property="og:description" content="<?= $h($description ?? 'Freiwillige Feuerwehr Mariakirchen e.V. im niederbayerischen Kollbachtal – seit 1876 im Dienst der Gemeinschaft.') ?>">
+<meta property="og:url" content="<?= $h($pageUrl) ?>">
+<?php if (!empty($ogImage)): ?><meta property="og:image" content="<?= $h($siteUrl . '/' . ltrim($ogImage, '/')) ?>">
+<?php endif ?>
+<?php foreach (array_merge($here === '' ? [[
+    '@context' => 'https://schema.org', '@type' => 'FireStation', 'name' => 'Freiwillige Feuerwehr Mariakirchen', 'url' => $siteUrl . '/',
+    'email' => 'info@ff-mariakirchen.de', 'foundingDate' => '1876', 'sameAs' => ['https://www.instagram.com/feuerwehr.mariakirchen'],
+    'address' => ['@type' => 'PostalAddress', 'streetAddress' => 'Kreuzstraße 1', 'postalCode' => '94424', 'addressLocality' => 'Mariakirchen', 'addressRegion' => 'Bayern', 'addressCountry' => 'DE'],
+]] : [], $jsonld ?? []) as $ld): ?>
+<script type="application/ld+json"><?= json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
+<?php endforeach ?>
+<?php endif ?>
 <link rel="stylesheet" href="<?= $base ?>design/style.css">
 <?= $head ?? '' ?>
 <script>
@@ -137,13 +163,7 @@ const light = matchMedia('(prefers-color-scheme: light)');
 let choice;
 try { choice = localStorage.theme; } catch {} // Speicher kann im Browser gesperrt sein
 function applyTheme() {
-  const day = (choice || (light.matches ? 'day' : 'night')) === 'day', video = document.querySelector('video');
-  document.documentElement.classList.toggle('day', day);
-  if (!video) return; // nur die Startseite hat das Einsatzvideo
-  const src = '<?= $base ?>assets/video/' + (day ? 'loop-day.mp4' : 'loop.mp4');
-  // Wer im System "Bewegung reduzieren" gesetzt hat, bekommt nur das Standbild
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) video.autoplay = false;
-  if (!video.src.endsWith(src)) { video.poster = '<?= $base ?>assets/video/' + (day ? 'poster-day.jpg' : 'poster.jpg'); video.src = src; }
+  document.documentElement.classList.toggle('day', (choice || (light.matches ? 'day' : 'night')) === 'day');
 }
 applyTheme(); // sofort, damit die Seite nicht erst dunkel aufblitzt
 light.addEventListener('change', applyTheme);
@@ -175,7 +195,8 @@ addEventListener('keydown', e => {
 });
 </script>
 </head>
-<body>
+<?php /* FIREWARE (angemeldet, $account aus admin.php) ist dichter gesetzt: style.css unter .fw */ ?>
+<body<?= isset($account) ? ' class="fw"' : '' ?>>
 <?php if (isset($title) && empty($bare)): ?>
 <main class="page<?= $section === 'fahrzeuge' ? ' red' : '' ?>">
   <?= $topNav ?>

@@ -5,30 +5,47 @@
 // Legt Testkonten an (Passwort für alle: Test-Passwort-2026!), Standorte, Fahrzeuge mit Fächern, Geräte, Prüfvorlagen,
 // Prüfungen in allen Ständen (fällig, überfällig, Entwurf, freigegeben) und Mängel. Beladung beispielhaft, nicht echt.
 // Kartei: erfundene Personen in allen Abteilungen mit Lehrgängen, Atemschutz-Fristen in allen Zuständen, Ehrungen, ausgegebener Ausrüstung.
+// Kasse: Barkasse und Girokonto mit Buchungen und Belegen über zwei Jahre, Zahlungsdaten mit Mandaten, Beiträge, eine Lastschrift.
+// Termine: Monatsübungen, Jugend, Verein, intern und vergangen. Fahrzeuge: TSF-W und MTW mit ihrem Standort verknüpft, HU-Termine, erfundene Einsätze und Fahrten (die Fahrzeuge selbst kommen aus schema.sql).
 if (PHP_SAPI !== 'cli') exit;
+// Nur auf dem eigenen Rechner: dort gibt es logic/.env.local. Auf dem Server würde --neu alle Daten löschen.
+if (!is_file(__DIR__ . '/../.env.local')) exit("Abbruch: Testdaten nur lokal (logic/.env.local fehlt).\n");
 $_SERVER['SCRIPT_FILENAME'] = __DIR__ . '/../pages/admin/geraete/index.php';
 $_SERVER['HTTP_HOST'] = 'localhost:8017';
 require __DIR__ . '/../geraete.php';
 require __DIR__ . '/../dokumente.php';
+require __DIR__ . '/../kasse.php';
 $db = db();
 
 if (in_array('--neu', $argv, true)) {
-    foreach (['gw_inventory_items', 'gw_inventories', 'gw_defects', 'gw_inspections', 'gw_item_templates', 'gw_templates', 'gw_codes'] as $t) $db->exec("DELETE FROM $t");
+    foreach (['ils_cases', 'gw_inventory_items', 'gw_inventories', 'gw_defects', 'gw_inspections', 'gw_item_templates', 'gw_templates', 'gw_codes'] as $t) $db->exec("DELETE FROM $t");
     $db->exec('UPDATE gw_items SET predecessor_id = NULL');
     $db->exec('DELETE FROM gw_items');
     $db->exec('DELETE FROM gw_categories');
     $db->exec('UPDATE gw_locations SET parent_id = NULL');
     $db->exec('DELETE FROM gw_locations');
+    $db->exec('DELETE FROM fz_trips');
+    $db->exec('DELETE FROM ez_incidents');
+    $db->exec('DELETE FROM tm_dates');
+    $db->exec("DELETE FROM role_access WHERE kind = 'termin'");
+    foreach (['ks_fees', 'ks_sepa_runs', 'ks_members'] as $t) $db->exec("DELETE FROM $t");
+    $db->exec('DELETE FROM documents');
+    $db->exec('DELETE FROM ks_bookings');
+    $db->exec('DELETE FROM ks_accounts');
     $db->exec('DELETE FROM mb_people');
     $db->exec("DELETE FROM users WHERE email LIKE '%@test.local'");
 } elseif ($db->query('SELECT COUNT(*) FROM gw_items')->fetchColumn() > 0) {
     exit("Die Inventur hat schon Daten. Mit --neu wird vorher alles gelöscht.\n");
 }
 
+// Testrolle, die alles nur lesen darf (zum Prüfen der Lese-/Schreibrechte), Nummer 50, damit sie keiner echten Rolle in die Quere kommt
+$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie')
+    AS n ON DUPLICATE KEY UPDATE permissions = n.permissions, read_permissions = n.read_permissions");
+
 // Testkonten
 $users = [];
 $q = $db->prepare('INSERT INTO users (email, name, password_hash, role_id) VALUES (?, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE name = n.name, password_hash = n.password_hash, role_id = n.role_id');
-foreach ([['geraetewart', 'Georg Wagner', 8], ['kommandant', 'Konrad Huber', 2], ['stellvertreter', 'Stefan Maier', 3], ['kamerad', 'Karla Bauer', 9], ['vorstand', 'Veronika Schmid', 4], ['jugendwart', 'Julia Lang', 7], ['admin', 'Anton Admin', 1]] as [$k, $name, $role]) {
+foreach ([['geraetewart', 'Georg Wagner', 8], ['kommandant', 'Konrad Huber', 2], ['stellvertreter', 'Stefan Maier', 3], ['kamerad', 'Karla Bauer', 9], ['vorstand', 'Veronika Schmid', 4], ['jugendwart', 'Julia Lang', 7], ['admin', 'Anton Admin', 1], ['kassier', 'Katrin Kastner', 5], ['leser', 'Lena Leser', 50]] as [$k, $name, $role]) {
     $q->execute(["$k@test.local", $name, password_hash('Test-Passwort-2026!', PASSWORD_DEFAULT), $role]);
     $users[$k] = (int) $db->query("SELECT id FROM users WHERE email = '$k@test.local'")->fetchColumn();
 }
@@ -142,6 +159,9 @@ $insp($items['C-Druckschlauch 15 m'][2], 'Schläuche', $d(-2), 'mangel', 'geprue
 $insp($items['Verteiler B-CBC'][0], 'Armaturen', $d(-1), 'bestanden', 'entwurf');
 $insp($items['B-Druckschlauch 20 m'][0], 'Schläuche', $d(-120), 'bestanden', 'freigegeben', 'Prüfdatum war falsch eingetragen (Tippfehler im Jahr).', $nr1, 2);
 
+// Für die Leitstelle alarmierungsrelevant (logic/ils.php)
+foreach (['Atemschutzgerät PA', 'Atemschutzgerät (Reserve)', 'Stromerzeuger 5 kVA'] as $n) foreach ($items[$n] ?? [] as $id) $db->prepare('UPDATE gw_items SET ils = 1 WHERE id = ?')->execute([$id]);
+
 // Mängel
 $defect = function (int $item, string $who, string $text, int $unready, ?int $resolvedDaysAgo = null) use ($db, $users) {
     $db->prepare('INSERT INTO gw_defects (item_id, reported_by, text, unready, created_at, resolved_at, resolved_by, resolution) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -154,6 +174,10 @@ $defect($items['C-Druckschlauch 15 m'][2], 'geraetewart', 'Prüfung: Scheuerstel
 $defect($items['Handscheinwerfer'][1], 'kamerad', 'Akku hält nur noch wenige Minuten.', 0);
 $defect($items['Leitungsroller 50 m'][0], 'kamerad', 'Kabel am Stecker eingerissen, bitte nicht mehr benutzen!', 1);
 $defect($items['C-Hohlstrahlrohr'][0], 'kamerad', 'Kupplung tropft beim Übungsdienst.', 0, 20);
+// ILS: ein Atemschutzgerät noch abzumelden, der Stromerzeuger schon abgemeldet
+$defect($items['Atemschutzgerät PA'][0], 'geraetewart', 'Lungenautomat bläst ab, zur Atemschutzwerkstatt.', 1);
+$defect($items['Stromerzeuger 5 kVA'][0], 'kamerad', 'Springt nicht an, Vergaser verharzt.', 1);
+$db->prepare('UPDATE ils_cases SET off_at = NOW() - INTERVAL 2 DAY, off_by = ? WHERE item_id = ?')->execute([$users['kommandant'], $items['Stromerzeuger 5 kVA'][0]]);
 
 // Ein Gerätetausch mit Vorgänger im Archiv
 $old = $items['Atemschutzmaske'][count($items['Atemschutzmaske']) - 1];
@@ -328,7 +352,133 @@ $declare($pid[18], 'Einverständnis Erziehungsberechtigte', 90, 'Petra Zeller');
 $declare($pid[19], 'Einverständnis Erziehungsberechtigte', 400, 'Markus Hofbauer');
 $declare($pid[20], 'Einverständnis Erziehungsberechtigte', 355, 'Sandra Aigner');
 
+// Fahrzeuge: mit ihrem Standort verknüpfen, HU einmal bald fällig, Einsätze und Fahrten der letzten Monate
+$veh = $db->query("SELECT short, id FROM fz_vehicles")->fetchAll(PDO::FETCH_KEY_PAIR);
+$link = $db->prepare('UPDATE fz_vehicles SET location_id = (SELECT id FROM gw_locations WHERE name = ? AND parent_id IS NULL LIMIT 1), hu_due = ?, hu_reminded = NULL, plate = ?, built = ? WHERE id = ?');
+if (isset($veh['TSF-W'])) $link->execute(['TSF-W', date('Y-m-d', strtotime('+20 days')), 'PAN-FM 461', 2019, $veh['TSF-W']]);
+if (isset($veh['MTW'])) $link->execute(['MTW', date('Y-m-d', strtotime('+230 days')), 'PAN-FM 141', 2014, $veh['MTW']]);
+$drivers = $db->query("SELECT id FROM mb_people WHERE division = 'aktiv' AND service_until IS NULL ORDER BY id LIMIT 6")->fetchAll(PDO::FETCH_COLUMN);
+$insI = $db->prepare('INSERT INTO ez_incidents (date, time, keyword, place, text, is_public) VALUES (?, ?, ?, ?, ?, ?)');
+$insV = $db->prepare('INSERT INTO ez_incident_vehicles (incident_id, vehicle_id) VALUES (?, ?)');
+$insT = $db->prepare('INSERT INTO fz_trips (vehicle_id, date, driver_id, purpose, reason, km_start, km_end, incident_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+// Fahrten nach Datum, damit die km-Stände steigen
+$trips = [];
+foreach ([
+    [160, '02:14', 'Brand Kamin', 'Mariakirchen, Kirchweg', 'Kaminbrand, mit dem Kaminkehrer abgearbeitet.', 1, ['TSF-W' => 6, 'MTW' => 6]],
+    [118, '17:40', 'VU, Öl auf Fahrbahn', 'Kreisstraße PAN 23', '', 1, ['TSF-W' => 9]],
+    [75, '13:05', 'Baum auf Fahrbahn', 'Kollbachtal, Höhe Mühle', 'Sturmschaden, Baum mit der Motorsäge beseitigt.', 1, ['TSF-W' => 11]],
+    [41, '21:52', 'Brandmeldeanlage', 'Gewerbegebiet Arnstorf', '', 0, ['TSF-W' => 18, 'MTW' => 18]],
+    [12, '07:30', 'Unterstützung Rettungsdienst', 'Mariakirchen', 'Tragehilfe.', 0, ['MTW' => 4]],
+] as [$ago, $time, $keyword, $place, $text, $public, $cars]) {
+    $insI->execute([date('Y-m-d', strtotime("-$ago days")), $time, $keyword, $place, $text, $public]);
+    $iid = (int) $db->lastInsertId();
+    // Zwei Bilder aus der Galerie beim Kaminbrand (für Website und Einsatzbericht)
+    if ($keyword === 'Brand Kamin') foreach (['tsf-w-nacht', 'mtw-heck-offen'] as $sort => $img) $db->prepare('INSERT IGNORE INTO ez_images (incident_id, image, sort) SELECT ?, name, ? FROM gl_images WHERE name = ?')->execute([$iid, $sort, $img]);
+    foreach ($cars as $v => $dist) { if (isset($veh[$v])) $insV->execute([$iid, $veh[$v]]); $trips[] = [$ago, $v, 'einsatz', "$keyword, $place", $dist, $iid]; }
+}
+array_push($trips, [140, 'TSF-W', 'uebung', 'Übungsabend Wasserförderung am Kollbach', 5, null], [96, 'MTW', 'sonstiges', 'Jugendfeuerwehr zum Wissenstest nach Eggenfelden', 38, null],
+    [60, 'TSF-W', 'werkstatt', 'Inspektion und Bremsenprüfung, Werkstatt Huber', 22, null], [33, 'TSF-W', 'uebung', 'Leistungsprüfung THL, Probe am Gerätehaus', 2, null],
+    [20, 'MTW', 'werkstatt', 'Reifenwechsel Winterreifen', 14, null], [5, 'TSF-W', 'uebung', 'Übungsabend Gerätekunde', 3, null]);
+usort($trips, fn($a, $b) => $b[0] <=> $a[0]);
+$km = ['TSF-W' => 18240, 'MTW' => 61210];
+foreach ($trips as $i => [$ago, $v, $purpose, $reason, $dist, $iid]) {
+    if (!isset($veh[$v]) || !$drivers) continue;
+    $insT->execute([$veh[$v], date('Y-m-d', strtotime("-$ago days")), $drivers[$i % count($drivers)], $purpose, $reason, $km[$v], $km[$v] += $dist, $iid, $users['geraetewart'] ?? null]);
+}
+
+// Termine: Monatsübung am ersten Freitag, Jugend alle zwei Wochen, Vereinstermine, eine interne Besprechung, zwei vergangene
+$insD = $db->prepare('INSERT INTO tm_dates (date, time, title, place, note, kind, is_public) VALUES (?, ?, ?, ?, ?, ?, ?)');
+for ($m = -1; $m <= 5; $m++) $insD->execute([date('Y-m-d', strtotime('first friday of ' . date('Y-m', strtotime("first day of $m months")))), '19:00', 'Monatsübung', 'Gerätehaus', $m === 1 ? 'Thema: Technische Hilfeleistung' : '', 'feuerwehr', 1]);
+for ($w = 0; $w < 8; $w++) $insD->execute([date('Y-m-d', strtotime('next tuesday +' . (2 * $w) . ' weeks')), '18:00', 'Gruppenstunde', 'Gerätehaus', '', 'jugend', 1]);
+$insD->execute([date('Y-m-d', strtotime('+9 days')), '20:00', 'Führungsbesprechung', 'Gerätehaus', 'Einsatzplanung Winter', 'feuerwehr', 0]);
+$insD->execute([date('Y-m-d', strtotime('second saturday of next month')), '19:30', 'Weihnachtsfeier', 'Gasthaus Huber', '', 'verein', 1]);
+$insD->execute([date('Y-m-d', strtotime('+70 days')), '19:30', 'Jahreshauptversammlung mit Neuwahlen', 'Gasthaus Huber', 'Anträge bis eine Woche vorher an den Vorstand.', 'verein', 1]);
+$insD->execute([date('Y-m-d', strtotime('-20 days')), '14:00', 'Leistungsprüfung THL', 'Gerätehaus', '', 'feuerwehr', 1]);
+
+// Hochgeladene Dokumente: kleine PDFs als Platzhalter (Fahrzeugschein, Prüfbericht läuft bald ab, Versicherung allgemein, Nachweis)
+$pdfFile = function (string $title) {
+    $p = new Pdf(); $p->addPage(); $p->text(20, 30, $title, 16, true); $p->text(20, 40, 'Testdokument (Platzhalter)', 10);
+    ob_start(); @$p->output('x.pdf'); $tmp = tempnam(sys_get_temp_dir(), 'ffm'); file_put_contents($tmp, ob_get_clean()); return $tmp;
+};
+$upload = function (string $title, string $file, array $f) use ($pdfFile) {
+    $tmp = $pdfFile($title);
+    dc_upload(['name' => $file, 'tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK], $f + ['title' => $title, 'uploaded' => false]);
+    @unlink($tmp);
+};
+if (isset($veh['TSF-W'])) {
+    $upload('Fahrzeugschein TSF-W', 'Fahrzeugschein-TSF-W.pdf', ['category_id' => 5, 'vehicle_id' => $veh['TSF-W']]);
+    $upload('Prüfbericht Lichtmast', 'Pruefbericht-Lichtmast.pdf', ['category_id' => 6, 'vehicle_id' => $veh['TSF-W'], 'valid_until' => date('Y-m-d', strtotime('+18 days'))]);
+}
+if (isset($veh['MTW'])) $upload('Fahrzeugschein MTW', 'Fahrzeugschein-MTW.pdf', ['category_id' => 5, 'vehicle_id' => $veh['MTW']]);
+$upload('Versicherungsschein Feuerwehr', 'Versicherung-2026.pdf', ['category_id' => 7, 'valid_until' => date('Y-12-31')]);
+$upload('Mietvertrag Gerätehaus-Lager', 'Mietvertrag-Lager.pdf', ['category_id' => 8, 'valid_until' => date('Y-m-d', strtotime('-5 days')), 'note' => 'Verlängerung mit der Gemeinde klären.']);
+$entry = $db->query("SELECT id, person_id FROM mb_entries WHERE kind = 'course' LIMIT 1")->fetch();
+if ($entry) $upload('Lehrgangsurkunde', 'Urkunde-Lehrgang.pdf', ['category_id' => DC_PROOF, 'person_id' => $entry['person_id'], 'entry_id' => $entry['id']]);
+
+// Kasse: zwei Konten ab Vorjahr, Gläubiger-ID der Bundesbank für Tests, Zahlungsdaten (die Hälfte per Lastschrift), Beiträge beider Jahre
+$y0 = (int) date('Y') - 1;
+$y1 = (int) date('Y');
+$db->prepare("INSERT INTO ks_accounts (name, kind, iban, bic, start_date, start_balance, sort) VALUES ('Barkasse', 'bar', '', '', ?, 31240, 1), ('Girokonto Raiffeisenbank', 'bank', 'DE89370400440532013000', 'COBADEFFXXX', ?, 487315, 2)")
+    ->execute(["$y0-01-01", "$y0-01-01"]);
+$bar = (int) $db->query("SELECT id FROM ks_accounts WHERE kind = 'bar'")->fetchColumn();
+$giro = (int) $db->query("SELECT id FROM ks_accounts WHERE kind = 'bank'")->fetchColumn();
+foreach (['ks_creditor_id' => 'DE98ZZZ09999999999', 'ks_creditor_account' => $giro, 'ks_closed' => ''] as $k => $v) ks_setting_save($k, $v);
+$ibanFor = function (int $n): string {
+    $bban = '74061813' . str_pad((string) (1000000 + $n * 7919), 10, '0', STR_PAD_LEFT);
+    $num = '';
+    foreach (str_split($bban . 'DE00') as $ch) $num .= ctype_alpha($ch) ? (string) (ord($ch) - 55) : $ch;
+    $mod = 0;
+    foreach (str_split($num, 7) as $part) $mod = (int) ((string) $mod . $part) % 97;
+    return 'DE' . str_pad((string) (98 - $mod), 2, '0', STR_PAD_LEFT) . $bban;
+};
+$members = $db->query("SELECT id, first_name, last_name, club_kind, club_since FROM mb_people WHERE club_kind <> '' AND club_until IS NULL ORDER BY id")->fetchAll();
+$insM = $db->prepare('INSERT INTO ks_members (person_id, method, holder, iban, mandate_ref, mandate_date, fee, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+foreach ($members as $i => $m) {
+    if ($m['club_kind'] === 'ehren') continue;
+    $method = $i % 5 === 4 ? 'bar' : ($i % 2 ? 'ueberweisung' : 'lastschrift');
+    // Einer ohne Mandatsdatum, damit „Mandat unvollständig“ zu sehen ist
+    $insM->execute([$m['id'], $method, $i === 2 ? "Eltern {$m['last_name']}" : '', $method === 'lastschrift' || $i % 3 === 0 ? $ibanFor($i) : '',
+        $method === 'lastschrift' ? ks_mandate_ref((int) $m['id']) : '', $method === 'lastschrift' && $i !== 6 ? "$y0-0" . (1 + $i % 9) . '-1' . ($i % 9) : null,
+        $i === 8 ? 3000 : null, $i === 8 ? 'zahlt freiwillig mehr' : '']);
+}
+ks_fee_run($y0);
+ks_fee_run($y1);
+// Vorjahr: Lastschrift im März, die übrigen bar oder per Überweisung bezahlt, einer erlassen
+$cand = ks_sepa_candidates($y0);
+if ($cand['ok']) ks_sepa_run($y0, "$y0-03-15", $cand['ok']);
+foreach ($db->query("SELECT * FROM ks_fees WHERE year = $y0 AND status = 'offen'")->fetchAll() as $k => $f) {
+    $f += $db->query('SELECT first_name, last_name FROM mb_people WHERE id = ' . (int) $f['person_id'])->fetch();
+    if ($k === 0) { $db->exec("UPDATE ks_fees SET status = 'erlassen', note = 'Vorstandsbeschluss: Härtefall' WHERE id = {$f['id']}"); continue; }
+    ks_fee_pay($f, ['id' => $k % 2 ? $bar : $giro], "$y0-0" . (4 + $k % 5) . '-' . (10 + $k));
+}
+// Laufendes Jahr: zwei bar bezahlt, der Rest offen (Lastschrift steht noch aus)
+foreach ($db->query("SELECT f.* FROM ks_fees f JOIN ks_members m ON m.person_id = f.person_id WHERE f.year = $y1 AND m.method = 'bar' LIMIT 2")->fetchAll() as $f) {
+    $f += $db->query('SELECT first_name, last_name FROM mb_people WHERE id = ' . (int) $f['person_id'])->fetch();
+    ks_fee_pay($f, ['id' => $bar], date('Y-m-d', strtotime('-20 days')));
+}
+$book = function (int $acc, string $date, int $cents, int $cat, string $who, string $text, ?string $receipt = null) use ($upload, $y1) {
+    if ($date > date('Y-m-d') && substr($date, 0, 4) == $y1) return;
+    $id = ks_book(['account_id' => $acc, 'date' => $date, 'amount' => $cents, 'category_id' => $cat, 'counterparty' => $who, 'text' => $text]);
+    if ($receipt) $upload("Beleg $who", $receipt, ['category_id' => 9, 'booking_id' => $id]);
+};
+foreach ([$y0, $y1] as $y) {
+    for ($mo = 1; $mo <= 12; $mo++) $book($giro, sprintf('%d-%02d-28', $y, $mo), -790, 8, 'Raiffeisenbank', "Kontoführung $mo/$y");
+    $book($giro, "$y-01-15", -48600, 7, 'Versicherungskammer Bayern', "Vereinshaftpflicht $y", 'Versicherung.pdf');
+    $book($giro, "$y-02-03", -6500, 7, 'Kreisfeuerwehrverband', "Mitgliedsbeitrag KFV $y", 'Rechnung-KFV.pdf');
+    $book($giro, "$y-03-20", 150000, 3, 'Gemeinde Mariakirchen', "Zuschuss Vereinsarbeit $y");
+    $book($bar, "$y-05-04", 18750, 2, 'Sammlung Florianstag', 'Spendenbox Florianstag');
+    $book($bar, "$y-05-04", -21480, 4, 'Metzgerei Wimmer', 'Brotzeit Florianstag', 'Quittung-Metzgerei.jpg');
+    $book($bar, "$y-07-13", 412500, 10, 'Sommerfest', 'Kasse Sommerfest (Getränke, Essen)');
+    $book($giro, "$y-07-08", -168340, 11, 'Getränke Huber', 'Getränke Sommerfest', 'Rechnung-Huber.pdf');
+    $book($bar, "$y-07-13", -32000, 11, 'Musikverein', 'Musik Sommerfest');
+    $book($giro, "$y-09-30", 2500, 9, 'Raiffeisenbank', 'Zinsen');
+    $book($giro, "$y-10-11", 25000, 2, 'Max Mustermann', 'Spende Jugendfeuerwehr');
+    $book($bar, "$y-11-30", -8950, 5, 'Blumen Lindner', 'Geschenk 60. Geburtstag', 'Quittung-Blumen.jpg');
+    $book($giro, "$y-12-05", -74900, 6, 'Feuerwehrbedarf Süd', 'Ehrenamtsjacken Vorstand');
+    if ("$y-07-15" <= date('Y-m-d')) ks_transfer(['id' => $bar], ['id' => $giro], "$y-07-15", 350000, 'Bareinzahlung Sommerfest');
+}
+
 $count = fn($t) => $db->query("SELECT COUNT(*) FROM $t")->fetchColumn();
-echo "Testdaten angelegt: {$count('gw_locations')} Standorte, {$count('gw_items')} Geräte, {$count('gw_templates')} Prüfvorlagen, {$count('gw_inspections')} Protokolle, {$count('gw_defects')} Mängel, 6 freie Codes, {$count('mb_people')} Personen in der Kartei, {$count('documents')} unterschriebene Dokumente.\n";
-echo "Testkonten (Passwort Test-Passwort-2026!): geraetewart@, kommandant@, stellvertreter@, kamerad@, vorstand@, jugendwart@, admin@test.local\n";
+echo "Testdaten angelegt: {$count('gw_locations')} Standorte, {$count('gw_items')} Geräte, {$count('gw_templates')} Prüfvorlagen, {$count('gw_inspections')} Protokolle, {$count('gw_defects')} Mängel, 6 freie Codes, {$count('mb_people')} Personen in der Kartei, {$count('documents')} Dokumente, {$count('ez_incidents')} Einsätze, {$count('fz_trips')} Fahrten, {$count('tm_dates')} Termine, {$count('ks_bookings')} Buchungen, {$count('ks_fees')} Beiträge.\n";
+echo "Testkonten (Passwort Test-Passwort-2026!): geraetewart@, kommandant@, stellvertreter@, kamerad@, vorstand@, jugendwart@, admin@, kassier@, leser@test.local (nur lesen)\n";
 echo "Der Code für den zweiten Schritt steht lokal in logic/data/mail.log.\n";

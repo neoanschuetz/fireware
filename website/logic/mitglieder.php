@@ -46,6 +46,7 @@ const MB_FILTER_SQL = [
 function mb_page(string $login): array {
     $user = auth_require($login);
     if (!auth_can(MB_ANY)) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+    auth_require_write(MB_ANY);
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) {
         http_response_code(400);
         exit('Die Seite war zu lange offen. Bitte zurückgehen, neu laden und noch einmal versuchen.');
@@ -60,6 +61,20 @@ function mb_system(?bool $on = null): bool {
 }
 function mb_club(): bool { return mb_system() || auth_can('mitglieder'); }
 function mb_service(): bool { return mb_system() || auth_can('personal'); }
+// Ändern: Vereinsteil braucht Schreiben auf „mitglieder“, Dienstteil auf „personal“, Jugendwart auf „uebungen“
+function mb_club_write(): bool { return mb_system() || auth_can_write('mitglieder'); }
+function mb_service_write(): bool { return mb_system() || auth_can_write('personal'); }
+function mb_youth_write(): bool { return mb_youth() && auth_can_write('uebungen'); }
+// Darf man diesen Teil der Akte (stamm|verein|dienst, 'neu' = Person anlegen) ändern? Jugend (Kinder, Jugend) auch mit Schreiben auf „uebungen“
+function mb_tab_write(string $tab, ?array $person = null): bool {
+    $youth = auth_can_write('uebungen') && (!$person || in_array($person['division'] ?? '', ['kinder', 'jugend'], true));
+    return match ($tab) {
+        'verein' => mb_club_write(),
+        'dienst' => mb_service_write() || $youth,
+        default => mb_club_write() || mb_service_write() || $youth,
+    };
+}
+function mb_deny_write(): never { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 function mb_youth(): bool { return !mb_club() && !mb_service() && auth_can('uebungen'); }
 
 // Welche Personen der Angemeldete überhaupt sieht (SQL-Bedingung auf mb_people p)
@@ -125,7 +140,7 @@ function mb_catalog(?string $kind = null): array {
 
 // Einträge einer Person, neueste zuerst; mit $tab nur die dieses Teils der Akte
 function mb_entries(int $person, ?string $tab = null): array {
-    $q = db()->prepare('SELECT e.*, c.name AS catalog, c.short, (SELECT COUNT(*) FROM mb_files f WHERE f.entry_id = e.id) AS files
+    $q = db()->prepare('SELECT e.*, c.name AS catalog, c.short, (SELECT COUNT(*) FROM documents f WHERE f.entry_id = e.id) AS files
         FROM mb_entries e LEFT JOIN mb_catalog c ON c.id = e.catalog_id WHERE e.person_id = ? ORDER BY e.date_from IS NULL, e.date_from DESC, e.id DESC');
     $q->execute([$person]);
     $out = [];
@@ -184,41 +199,34 @@ function mb_resp_flags(): array {
 
 // ---------- Nachweise ----------
 
-const MB_FILE_TYPES = ['pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'];
-
-function mb_dir(): string { return __DIR__ . '/data/nachweise'; }
-
+// Nachweise zu Akteneinträgen sind Dokumente der Ablage (Kategorie Nachweis, logic/dokumente.php) mit person_id und entry_id
 function mb_add_files(int $entry, array $files): array {
+    require_once __DIR__ . '/dokumente.php';
+    $person = (int) db()->query('SELECT person_id FROM mb_entries WHERE id = ' . $entry)->fetchColumn();
     $errors = [];
     foreach ((array) ($files['name'] ?? []) as $i => $name) {
         if ($files['error'][$i] === UPLOAD_ERR_NO_FILE) continue;
-        if ($files['error'][$i] !== UPLOAD_ERR_OK) { $errors[] = "„{$name}“ ist zu groß oder kam nicht vollständig an."; continue; }
-        $name = trim(class_exists('Normalizer') ? (Normalizer::normalize(basename($name)) ?: basename($name)) : basename($name));
-        if (!isset(MB_FILE_TYPES[strtolower(pathinfo($name, PATHINFO_EXTENSION))])) { $errors[] = "„{$name}“: bitte PDF oder Bild."; continue; }
-        if (!is_dir(mb_dir())) mkdir(mb_dir(), 0770, true);
-        $disk = bin2hex(random_bytes(16));
-        if (!move_uploaded_file($files['tmp_name'][$i], mb_dir() . "/$disk")) { $errors[] = "„{$name}“ ließ sich nicht speichern."; continue; }
-        db()->prepare('INSERT INTO mb_files (entry_id, name, disk_name, size) VALUES (?, ?, ?, ?)')->execute([$entry, mb_substr($name, 0, 200), $disk, filesize(mb_dir() . "/$disk")]);
+        $r = dc_upload(['name' => $name, 'tmp_name' => $files['tmp_name'][$i], 'error' => $files['error'][$i]], ['category_id' => DC_PROOF, 'person_id' => $person, 'entry_id' => $entry]);
+        if (is_string($r)) $errors[] = $r;
     }
     return $errors;
 }
 
 function mb_files(int $entry): array {
-    $q = db()->prepare('SELECT * FROM mb_files WHERE entry_id = ? ORDER BY name');
+    $q = db()->prepare('SELECT id, file_name AS name, disk_name, size FROM documents WHERE entry_id = ? ORDER BY file_name');
     $q->execute([$entry]);
     return $q->fetchAll();
 }
 
 function mb_delete_files(array $files): void {
-    foreach ($files as $f) {
-        db()->prepare('DELETE FROM mb_files WHERE id = ?')->execute([$f['id']]);
-        @unlink(mb_dir() . '/' . basename($f['disk_name']));
-    }
+    require_once __DIR__ . '/dokumente.php';
+    foreach ($files as $f) dc_delete($f);
 }
 
 // Person mit allen Einträgen und Nachweisen endgültig löschen
 function mb_delete_person(int $id): void {
-    $q = db()->prepare('SELECT f.* FROM mb_files f JOIN mb_entries e ON e.id = f.entry_id WHERE e.person_id = ?');
+    // Hochgeladene Dateien der Person mit löschen (die Zeilen fallen mit der Person, die Dateien nicht von selbst)
+    $q = db()->prepare("SELECT id, disk_name FROM documents WHERE person_id = ? AND disk_name IS NOT NULL");
     $q->execute([$id]);
     mb_delete_files($q->fetchAll());
     db()->prepare('DELETE FROM mb_people WHERE id = ?')->execute([$id]);

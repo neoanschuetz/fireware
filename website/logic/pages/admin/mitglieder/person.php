@@ -10,6 +10,7 @@ $mode = $person ? 'edit' : 'new';
 $tabs = array_diff_key(mb_tabs($person), ["dokumente" => 1]);
 $part = $mode === 'new' ? 'neu' : (isset($tabs[$_GET['teil'] ?? '']) ? $_GET['teil'] : 'stamm');
 $divisions = mb_service() ? MB_DIVISIONS : array_intersect_key(MB_DIVISIONS, array_flip(['kinder', 'jugend', 'aktiv']));
+if (!mb_tab_write($part === 'neu' ? 'neu' : $part, $person)) mb_deny_write();
 $back = fn(int $id, string $tab = 'stamm') => "liste.php?id=$id" . ($tab !== 'stamm' ? "&tab=$tab" : '');
 $error = null;
 
@@ -33,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $f += ['first_name' => $text('first_name', 80), 'last_name' => $text('last_name', 80), 'birth_date' => $date('birth_date'), 'street' => $text('street'),
             'zip' => $text('zip', 10), 'city' => $text('city', 80), 'phone' => $text('phone', 40), 'mobile' => $text('mobile', 40), 'email' => $text('email', 254),
             'notes' => trim((string) ($_POST['notes'] ?? ''))];
-        if (auth_can('benutzer')) $f['user_id'] = (int) ($_POST['user_id'] ?? 0) ?: null;
+        if (auth_can_write('benutzer')) $f['user_id'] = (int) ($_POST['user_id'] ?? 0) ?: null;
         if ($f['first_name'] === '' || $f['last_name'] === '') $error = 'Bitte Vor- und Nachnamen eingeben.';
         elseif ($f['email'] !== '' && !filter_var($f['email'], FILTER_VALIDATE_EMAIL)) $error = 'Die E-Mail-Adresse stimmt nicht.';
     }
@@ -91,7 +92,7 @@ $select = function (string $name, array $options, string $empty) use ($v, $h) {
   <div class="pair"><label>Telefon<input name="phone" type="tel" maxlength="40" value="<?= $h($v('phone')) ?>"></label>
     <label>Mobil<input name="mobile" type="tel" maxlength="40" value="<?= $h($v('mobile')) ?>"></label></div>
   <label>E-Mail<input name="email" type="email" maxlength="254" value="<?= $h($v('email')) ?>"></label>
-<?php if (auth_can('benutzer')): $accounts = $db->query("SELECT id, email FROM users ORDER BY email")->fetchAll(PDO::FETCH_KEY_PAIR) ?>
+<?php if (auth_can_write('benutzer')): $accounts = $db->query("SELECT id, email FROM users ORDER BY email")->fetchAll(PDO::FETCH_KEY_PAIR) ?>
   <label>FIREWARE-Konto<?= $select('user_id', $accounts, 'keines') ?><small>Optional. Verknüpft die Person mit ihrem Login.</small></label>
 <?php endif ?>
   <label>Notiz<textarea name="notes" rows="3"><?= $h($v('notes')) ?></textarea></label>

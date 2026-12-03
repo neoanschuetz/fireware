@@ -1,8 +1,13 @@
 # Zugangsdaten stehen nur in .env (bleibt auf dem Server); config.php liest sie von dort. Vorlagen: .env.example
+# .env.local: lokale Werte (eigene Datenbank, Mail ins Log), gelten vor .env; nie hochladen
 .env
+.env.local
 
 # Hochgeladenes und Laufzeitdaten (Mail-Log mit Anmeldecodes, Fotos, Nachweise, Übungsdateien)
 website/logic/data/
+# In FIREWARE hochgeladene Bilder der Galerie (heißen bild-…); die mitgelieferten Fahrzeugfotos dort bleiben in Git
+website/assets/galerie/bild-*
 
 # Systemdateien
 .DS_Store
+grunddaten.sql

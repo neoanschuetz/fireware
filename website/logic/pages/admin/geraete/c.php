@@ -8,7 +8,7 @@ $q->execute([$code]);
 $hit = $q->fetch();
 if ($hit && $hit['target'] === 'item') gw_redirect('geraet.php?id=' . $hit['target_id']);
 if ($hit && $hit['target'] === 'location') gw_redirect(gw_explore((int) $hit['target_id']));
-if ($hit && gw_full()) gw_redirect('geraet.php?neu&code=' . $code);
+if ($hit && gw_full(true)) gw_redirect('geraet.php?neu&code=' . $code);
 http_response_code($hit ? 200 : 404);
 $title = $hit ? 'Freier Code' : 'Unbekannter Code';
 require __DIR__ . '/../../../admin.php';

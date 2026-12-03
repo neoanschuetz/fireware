@@ -3,6 +3,7 @@
 // Jede Seite der App bindet nur diese Datei ein und ruft gw_page() auf.
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/qr.php';
+require_once __DIR__ . '/ils.php';
 require_once __DIR__ . '/mail.php';
 date_default_timezone_set('Europe/Berlin');
 
@@ -21,7 +22,13 @@ function gw_page(string $permission = 'maengel'): array {
     return $user;
 }
 
-function gw_full(): bool { return auth_can('geraete'); }
+// Volle Inventur: ansehen mit Lesen, ändern nur mit Schreiben (gw_full(true))
+function gw_full(bool $write = false): bool { return $write ? auth_can_write('geraete') : auth_can('geraete'); }
+
+// Formular-/Fensterseiten zum Ändern: wer nur lesen darf, bekommt sie gar nicht erst (auch nicht per GET)
+function gw_need_write(string|array $permission = 'geraete'): void {
+    if (!auth_can_write($permission)) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
+}
 
 // Relativer Weg von der aufgerufenen Seite zum Stamm der Website, z. B. "../../"
 function gw_root_rel(): string {
@@ -72,6 +79,11 @@ function gw_settings(): array {
         'defect_roles' => [8],       // Mängelmeldungen gehen an diese Funktionen
         'approver_roles' => [2, 3],  // diese Funktionen schlägt die App als Freigeber vor
         'last_reminder_run' => '',
+        'cron_key' => '',            // Schlüssel für den Aufruf von außen (pages/cron.php), leer = aus
+        'cron_last' => '',
+        'ils_roles' => [2, 3],       // Ausfälle alarmierungsrelevanter Geräte und Fahrzeuge (Abmelden bei der ILS) gehen an diese Funktionen
+        'ils_portal' => 'https://eus-ils.de',  // EUS-Portal der ILS Passau, Rubrik „Fahrzeuge/Geräte“
+        'ils_phone' => '0851 98850-114',       // Einsatzzentrale, für Fahrzeuge länger als 24 Stunden außer Dienst
     ];
     foreach (db()->query('SELECT name, value FROM gw_settings')->fetchAll(PDO::FETCH_KEY_PAIR) as $k => $v) {
         if (array_key_exists($k, $s)) $s[$k] = is_array($s[$k]) ? array_map('intval', array_filter(explode(',', $v), 'strlen')) : (is_int($s[$k]) ? (int) $v : $v);
@@ -218,6 +230,7 @@ function gw_refresh_status(int $item): void {
     $d = $q->fetch();
     $status = !$d['n'] ? 'ok' : ($d['unready'] ? 'defekt' : 'mangel');
     db()->prepare('UPDATE gw_items SET status = ? WHERE id = ? AND status <> \'ausgemustert\'')->execute([$status, $item]);
+    ils_sync_item($item);
 }
 
 function gw_users_with(string $permission): array {

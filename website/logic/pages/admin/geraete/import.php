@@ -11,6 +11,7 @@ if (isset($_GET['anleitung'])) {
     readfile($guide);
     exit;
 }
+gw_need_write(); // ein Fahrzeug importieren legt an: nur mit Schreiben
 
 // Prüft die Datei; gibt [Fehlerliste, Zusammenfassung] zurück
 function check(mixed $d): array {

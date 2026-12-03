@@ -13,15 +13,17 @@ if (gw_full()) {
     foreach (gw_due(gw_settings()['soon_days']) as $d) $due[gw_due_state($d['next_due'])]++;
     [$defects, $unreadyDefects] = array_map('intval', $db->query('SELECT COUNT(*), COALESCE(SUM(unready), 0) FROM gw_defects WHERE resolved_at IS NULL')->fetch(PDO::FETCH_NUM));
     [$items, $unready] = array_map('intval', $db->query("SELECT COUNT(*), COALESCE(SUM(status = 'defekt'), 0) FROM gw_items WHERE status <> 'ausgemustert'")->fetch(PDO::FETCH_NUM));
+    $ilsTodo = ils_todo();
     $lastInventory = $db->query('SELECT location_id, started_at FROM gw_inventories ORDER BY started_at DESC LIMIT 1')->fetch();
     // Zahl, Bezeichnung, Ziel, Hervorheben (rot) wenn etwas zu tun ist
     $figures = [
-        [$tasks, $tasks === 1 ? 'Prüfung für dich zu bestätigen' : 'Prüfungen für dich zu bestätigen', 'faellig.php#bestaetigen', $tasks > 0],
-        [$due['overdue'], 'Prüfungen überfällig', 'faellig.php#overdue', $due['overdue'] > 0],
-        [$due['soon'], 'Prüfungen in den nächsten ' . gw_settings()['soon_days'] . ' Tagen', 'faellig.php#soon', false],
-        [$due['never'], 'Prüfungen noch nie gemacht', 'faellig.php#never', false],
+        [$tasks, $tasks === 1 ? 'Prüfung für dich zu bestätigen' : 'Prüfungen für dich zu bestätigen', 'faellig.php?gruppe=bestaetigen', $tasks > 0],
+        [$due['overdue'], 'Prüfungen überfällig', 'faellig.php?gruppe=overdue', $due['overdue'] > 0],
+        [$due['soon'], 'Prüfungen in den nächsten ' . gw_settings()['soon_days'] . ' Tagen', 'faellig.php?gruppe=soon', false],
+        [$due['never'], 'Prüfungen noch nie gemacht', 'faellig.php?gruppe=never', false],
         [$unready, 'Geräte nicht einsatzbereit', 'liste.php?status=defekt', $unready > 0],
         [$defects, $defects === 1 ? 'offener Mangel' : 'offene Mängel', 'maengel.php', false],
+        [$ilsTodo, $ilsTodo === 1 ? 'Meldung an die ILS offen' : 'Meldungen an die ILS offen', 'ils.php', $ilsTodo > 0],
         [$items, 'Geräte im Bestand', 'liste.php', false],
     ];
 } else {

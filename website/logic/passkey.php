@@ -85,6 +85,7 @@ function passkey_login(array $in): ?string {
     // Ein Zähler, der nicht weiterläuft, deutet auf einen kopierten Schlüssel (Geräte ohne Zähler melden immer 0)
     if ($check['count'] > 0 && $check['count'] <= $key['sign_count']) return $fail;
     db()->prepare('UPDATE passkeys SET sign_count = ?, last_used = NOW() WHERE id = ?')->execute([$check['count'], $key['id']]);
+    $_SESSION['keep_wanted'] = !empty($in['keep']); // „angemeldet bleiben“ auf der Anmeldeseite
     auth_start($key['user_id']);
     return null;
 }

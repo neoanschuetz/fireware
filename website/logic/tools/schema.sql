@@ -1,19 +1,26 @@
 -- Datenbank von FIREWARE (Verwaltungsbereich). Einspielen (als root, legt Tabellen an): mysql <datenbank> < logic/tools/schema.sql
 -- Die Datei lässt sich erneut einspielen, ohne Daten zu verlieren.
--- Die Rollen sind fest vorgegeben; Benutzer werden im Verwaltungsbereich angelegt (den ersten Admin: logic/tools/benutzer.php).
+-- Rollen und Benutzer pflegt der Admin in FIREWARE (Admin ▸ Rollen / Benutzer); den ersten Admin: logic/tools/benutzer.php.
+-- Die Rollen unten sind nur der Anfangsstand: erneutes Einspielen ändert vorhandene Rollen nicht.
 
 CREATE TABLE IF NOT EXISTS roles (
     id          TINYINT UNSIGNED PRIMARY KEY,
     name        VARCHAR(60) NOT NULL UNIQUE,
-    -- Was die Rolle im Verwaltungsbereich darf; neue Bereiche hier ergänzen, abfragen mit auth_can().
+    -- Was die Rolle im Verwaltungsbereich darf; neue Rechte in beiden SETs und in AUTH_RIGHTS (logic/auth.php) ergänzen,
+    -- abfragen mit auth_can() (lesen) bzw. auth_can_write() (schreiben).
     -- geraete: Inventur vollständig (Geräte, Standorte, Prüfungen, Inventur, Einstellungen); maengel: Geräte ansehen und Mängel melden
     -- mitglieder: Kartei mit Stammdaten und Verein; personal: Kartei mit Stammdaten und Dienstakte (uebungen sieht dort nur die Jugend)
     -- dokumente: Vorlagen für Unterschriften verwalten, offene und unterschriebene Dokumente aller Personen
-    permissions SET('benutzer', 'einsaetze', 'termine', 'inhalte', 'uebungen', 'fahrzeuge', 'kasse', 'geraete', 'maengel', 'mitglieder', 'personal', 'dokumente') NOT NULL DEFAULT ''
+    -- galerie: Bilder hochladen und in Textseiten, Fahrzeugen und Einsätzen verwenden
+    -- kasse: Kassenbuch, Mitgliedsbeiträge mit Zahlungsdaten (IBAN), SEPA-Lastschrift, Jahresabschluss
+    -- mcp: Schlüssel für den MCP-Zugang (pages/mcp.php) anlegen und benutzen; nur als Schreibrecht sinnvoll
+    -- permissions: darf lesen und schreiben; read_permissions: darf nur lesen (ansehen, exportieren). Ein Recht steht höchstens in einer der beiden.
+    permissions      SET('benutzer', 'einsaetze', 'termine', 'inhalte', 'uebungen', 'fahrzeuge', 'kasse', 'geraete', 'maengel', 'mitglieder', 'personal', 'dokumente', 'galerie', 'mcp') NOT NULL DEFAULT '',
+    read_permissions SET('benutzer', 'einsaetze', 'termine', 'inhalte', 'uebungen', 'fahrzeuge', 'kasse', 'geraete', 'maengel', 'mitglieder', 'personal', 'dokumente', 'galerie', 'mcp') NOT NULL DEFAULT ''
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO roles (id, name, permissions) VALUES
-    (1, 'Admin',                  'benutzer,einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente'),
+INSERT IGNORE INTO roles (id, name, permissions) VALUES
+    (1, 'Admin',                  'benutzer,einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,mcp'),
     (2, 'Kommandant',             'einsaetze,termine,inhalte,uebungen,fahrzeuge,geraete,maengel,personal,dokumente'),
     (3, 'Stellv. Kommandant',     'einsaetze,termine,inhalte,uebungen,fahrzeuge,geraete,maengel,personal'),
     (4, 'Vorstand',               'termine,inhalte,maengel,mitglieder,dokumente'),
@@ -21,8 +28,18 @@ INSERT INTO roles (id, name, permissions) VALUES
     (6, 'Schriftführer',          'termine,inhalte,maengel,mitglieder'),
     (7, 'Jugendwart',             'termine,uebungen,maengel'),
     (8, 'Gerätewart',             'fahrzeuge,geraete,maengel'),
-    (9, 'Kamerad',                'maengel')
-ON DUPLICATE KEY UPDATE name = VALUES(name), permissions = VALUES(permissions);
+    (9, 'Kamerad',                'maengel');
+
+-- Zugriff auf einzelne Dinge nach Rolle, für alle Anwendungen gleich (auth.php: access_allowed, access_roles, access_save).
+-- kind sagt, was gemeint ist (z. B. 'album' = gl_albums.id). Keine Zeile = alle, die das Recht der Anwendung haben; der Admin sieht immer alles.
+-- Ausnahme 'termin' (tm_dates.id): bestimmt, in wessen Kalender-Abo der Termin steht; keine Zeile = alle, auch der Admin nur mit seiner Rolle.
+CREATE TABLE IF NOT EXISTS role_access (
+    kind      VARCHAR(20) NOT NULL,
+    target_id INT UNSIGNED NOT NULL,
+    role_id   TINYINT UNSIGNED NOT NULL,
+    PRIMARY KEY (kind, target_id, role_id),
+    CONSTRAINT role_access_role FOREIGN KEY (role_id) REFERENCES roles (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS users (
     id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -43,6 +60,18 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     ip_hash      CHAR(64) NOT NULL,
     attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX (ip_hash, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- „30 Tage angemeldet bleiben“: je Gerät ein Schlüssel im Cookie ffm_keep (selector:validator); hier nur der Hash des validator
+CREATE TABLE IF NOT EXISTS auth_remember (
+    selector       CHAR(24) PRIMARY KEY,
+    validator_hash CHAR(64) NOT NULL,
+    user_id        INT UNSIGNED NOT NULL,
+    expires_at     DATETIME NOT NULL,
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    user_agent     VARCHAR(160) NOT NULL DEFAULT '',
+    KEY auth_remember_user (user_id),
+    CONSTRAINT auth_remember_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Passkeys: öffentlicher Schlüssel je Gerät des Benutzers
@@ -153,16 +182,6 @@ CREATE TABLE IF NOT EXISTS mb_entries (
     CONSTRAINT mb_entries_catalog FOREIGN KEY (catalog_id) REFERENCES mb_catalog (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Nachweise zu Einträgen, abgelegt unter logic/data/nachweise/<disk_name> (von außen gesperrt)
-CREATE TABLE IF NOT EXISTS mb_files (
-    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    entry_id    INT UNSIGNED NOT NULL,
-    name        VARCHAR(200) NOT NULL,
-    disk_name   CHAR(32) NOT NULL UNIQUE,
-    size        INT UNSIGNED NOT NULL,
-    CONSTRAINT mb_files_entry FOREIGN KEY (entry_id) REFERENCES mb_entries (id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 INSERT IGNORE INTO mb_catalog (kind, name, short, sort) VALUES
     ('rank', 'Feuerwehranwärter', 'FA', 1), ('rank', 'Feuerwehrmann/-frau', 'FM', 2), ('rank', 'Oberfeuerwehrmann/-frau', 'OFM', 3),
     ('rank', 'Hauptfeuerwehrmann/-frau', 'HFM', 4), ('rank', 'Löschmeister/in', 'LM', 5), ('rank', 'Oberlöschmeister/in', 'OLM', 6),
@@ -188,6 +207,8 @@ CREATE TABLE IF NOT EXISTS gw_items (
     serial         VARCHAR(120) NOT NULL DEFAULT '',
     notes          TEXT NOT NULL,
     status         ENUM('ok', 'mangel', 'defekt', 'ausgemustert') NOT NULL DEFAULT 'ok',
+    -- alarmierungsrelevant: die ILS plant mit diesem Gerät, ein Ausfall muss dort gemeldet werden (logic/ils.php)
+    ils            TINYINT(1) NOT NULL DEFAULT 0,
     predecessor_id INT UNSIGNED NULL,
     holder_id      INT UNSIGNED NULL,
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -344,35 +365,6 @@ CREATE TABLE IF NOT EXISTS doc_template_categories (
     CONSTRAINT doc_tc_category FOREIGN KEY (category_id) REFERENCES gw_categories (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Ein unterschriebenes Dokument ist unveränderlich: Text, Daten und Unterschriften (Striche als JSON, Koordinaten 0..1) so,
--- wie unterschrieben wurde. checksum = SHA-256 darüber. data ist JSON als TEXT: eine JSON-Spalte würde die Reihenfolge ändern. Für ungültig erklärt bleibt es mit Grund im Archiv.
-CREATE TABLE IF NOT EXISTS documents (
-    id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    number           VARCHAR(20) NOT NULL UNIQUE,
-    template_id      INT UNSIGNED NULL,
-    template_version SMALLINT UNSIGNED NOT NULL,
-    kind             ENUM('issue', 'return', 'declaration', 'guardian') NOT NULL,
-    person_id        INT UNSIGNED NOT NULL,
-    item_id          INT UNSIGNED NULL,
-    title            VARCHAR(160) NOT NULL,
-    body             TEXT NOT NULL,
-    data             TEXT NOT NULL,
-    signer_name      VARCHAR(160) NOT NULL,
-    signature        MEDIUMTEXT NOT NULL,
-    second_name      VARCHAR(160) NULL,
-    second_signature MEDIUMTEXT NULL,
-    user_id          INT UNSIGNED NULL,
-    signed_at        DATETIME NOT NULL,
-    checksum         CHAR(64) NOT NULL,
-    voided_at        DATETIME NULL,
-    void_reason      VARCHAR(255) NULL,
-    KEY documents_person (person_id, template_id),
-    CONSTRAINT documents_template FOREIGN KEY (template_id) REFERENCES doc_templates (id) ON DELETE SET NULL,
-    CONSTRAINT documents_person FOREIGN KEY (person_id) REFERENCES mb_people (id) ON DELETE CASCADE,
-    CONSTRAINT documents_item FOREIGN KEY (item_id) REFERENCES gw_items (id) ON DELETE SET NULL,
-    CONSTRAINT documents_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 -- Mustertexte zum Start; vor dem ersten Einsatz prüfen und anpassen
 INSERT IGNORE INTO doc_templates (kind, name, title, body, target, renew_months) VALUES
     ('issue', 'Sorgfaltsvereinbarung Funkmeldeempfänger', 'Sorgfaltsvereinbarung für einen Funkmeldeempfänger',
@@ -391,3 +383,405 @@ INSERT IGNORE INTO doc_templates (kind, name, title, body, target, renew_months)
      'Ich, {name}, verpflichte mich, über alle Angelegenheiten, die mir im Feuerwehrdienst bekannt werden – insbesondere Personen, Verletzungen, Einsatzorte und interne Vorgänge –, Verschwiegenheit zu bewahren. Das gilt auch in sozialen Medien und nach meinem Ausscheiden.\n\n(Mustertext – bitte prüfen)', 'aktiv', NULL),
     ('guardian', 'Einverständnis Erziehungsberechtigte', 'Einverständniserklärung der Erziehungsberechtigten',
      'Ich, {erziehungsberechtigter}, bin als Erziehungsberechtigte/r einverstanden, dass {name}, geboren am {geburtsdatum}, an den Übungen, Ausbildungen, Fahrten und Veranstaltungen der Jugendfeuerwehr der {feuerwehr} teilnimmt. Die Teilnahme an Einsätzen ist nicht erlaubt.\n\nGesundheitliche Besonderheiten teile ich dem Jugendwart unaufgefordert mit. Änderungen der Kontaktdaten melde ich umgehend.\n\n(Mustertext – bitte prüfen)', 'jugend', 12);
+
+-- Alben der Galerie; wer ein Album sieht, steht in role_access (kind 'album'), ohne Eintrag sehen es alle mit dem Recht Galerie
+CREATE TABLE IF NOT EXISTS gl_albums (
+    id   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(80) NOT NULL UNIQUE,
+    sort SMALLINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO gl_albums (id, name, sort) VALUES (1, 'Allgemein', 1), (2, 'Fahrzeuge', 2);
+
+-- Galerie (Anwendung Galerie, logic/galerie.php): jedes Bild einmal, in assets/galerie/<name>.jpg (groß) und <name>-klein.jpg.
+-- Verwendet in Textseiten (Markdown ![…](name)), bei Fahrzeugen (fz_images) und Einsätzen (ez_images). credit: Bildquelle.
+CREATE TABLE IF NOT EXISTS gl_images (
+    name        VARCHAR(60) PRIMARY KEY,
+    alt         VARCHAR(255) NOT NULL DEFAULT '',
+    credit      VARCHAR(120) NOT NULL DEFAULT '',
+    width       SMALLINT UNSIGNED NOT NULL,
+    height      SMALLINT UNSIGNED NOT NULL,
+    small_width SMALLINT UNSIGNED NOT NULL,
+    album_id    INT UNSIGNED NOT NULL DEFAULT 1,
+    uploaded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    uploaded_by INT UNSIGNED NULL,
+    CONSTRAINT gl_images_album FOREIGN KEY (album_id) REFERENCES gl_albums (id),
+    CONSTRAINT gl_images_user FOREIGN KEY (uploaded_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Fahrzeuge (Anwendung Fahrzeuge, logic/fahrzeuge.php): Mittelpunkt für Website, Inventur, Fahrtenbuch und Einsätze.
+-- slug: Adresse der Website-Seite (/fahrzeuge/<slug>.php), nach dem Anlegen fest. Die Bilder kommen aus der Galerie (fz_images).
+-- archived: nicht mehr im Dienst (Website: „Historisches Fahrzeug“). location_id: der Standort des Fahrzeugs in der Inventur.
+-- credit: Bildquellen, mit Komma getrennt, zuerst die des ersten Bildes. hu_reminded: für diese HU-Fälligkeit schon erinnert.
+CREATE TABLE IF NOT EXISTS fz_vehicles (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    slug        VARCHAR(40) NOT NULL UNIQUE,
+    short       VARCHAR(20) NOT NULL,
+    kind        VARCHAR(120) NOT NULL DEFAULT '',
+    callsign    VARCHAR(80) NOT NULL DEFAULT '',
+    chassis     VARCHAR(120) NOT NULL DEFAULT '',
+    plate       VARCHAR(20) NOT NULL DEFAULT '',
+    built       SMALLINT UNSIGNED NULL,
+    hu_due      DATE NULL,
+    hu_reminded DATE NULL,
+    text        TEXT NOT NULL,
+    credit      VARCHAR(255) NOT NULL DEFAULT '',
+    is_public   TINYINT(1) NOT NULL DEFAULT 1,
+    archived    TINYINT(1) NOT NULL DEFAULT 0,
+    location_id INT UNSIGNED NULL UNIQUE,
+    sort        SMALLINT NOT NULL DEFAULT 0,
+    CONSTRAINT fz_vehicles_location FOREIGN KEY (location_id) REFERENCES gw_locations (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Ausfälle für die Leitstelle (ILS, logic/ils.php): ein Fall je Ausfall eines alarmierungsrelevanten Geräts (wird defekt) oder Fahrzeugs
+-- (außer Dienst gemeldet). out_at = nicht einsatzbereit seit, off_at = bei der ILS abgemeldet, back_at = wieder einsatzbereit,
+-- on_at = bei der ILS wieder angemeldet bzw. abgeschlossen. long_term: Fahrzeug voraussichtlich länger als 24 Stunden weg (zusätzlich anrufen).
+CREATE TABLE IF NOT EXISTS ils_cases (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    item_id    INT UNSIGNED NULL,
+    vehicle_id INT UNSIGNED NULL,
+    reason     VARCHAR(255) NOT NULL DEFAULT '',
+    long_term  TINYINT(1) NOT NULL DEFAULT 0,
+    out_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    off_at     DATETIME NULL,
+    off_by     INT UNSIGNED NULL,
+    back_at    DATETIME NULL,
+    on_at      DATETIME NULL,
+    on_by      INT UNSIGNED NULL,
+    note       VARCHAR(255) NOT NULL DEFAULT '',
+    KEY ils_cases_open (back_at),
+    CONSTRAINT ils_cases_item FOREIGN KEY (item_id) REFERENCES gw_items (id) ON DELETE CASCADE,
+    CONSTRAINT ils_cases_vehicle FOREIGN KEY (vehicle_id) REFERENCES fz_vehicles (id) ON DELETE CASCADE,
+    CONSTRAINT ils_cases_off_by FOREIGN KEY (off_by) REFERENCES users (id) ON DELETE SET NULL,
+    CONSTRAINT ils_cases_on_by FOREIGN KEY (on_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Die Bilder eines Fahrzeugs aus der Galerie; das erste (kleinste sort) steht groß oben und in der Übersicht
+CREATE TABLE IF NOT EXISTS fz_images (
+    vehicle_id INT UNSIGNED NOT NULL,
+    image      VARCHAR(60) NOT NULL,
+    sort       SMALLINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (vehicle_id, image),
+    CONSTRAINT fz_images_vehicle FOREIGN KEY (vehicle_id) REFERENCES fz_vehicles (id) ON DELETE CASCADE,
+    CONSTRAINT fz_images_image FOREIGN KEY (image) REFERENCES gl_images (name) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Einsätze (Anwendung Einsätze, logic/einsaetze.php); öffentliche stehen auf der Website unter Feuerwehr › Einsätze
+CREATE TABLE IF NOT EXISTS ez_incidents (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    date       DATE NOT NULL,
+    time       TIME NULL,
+    keyword    VARCHAR(120) NOT NULL,
+    place      VARCHAR(120) NOT NULL DEFAULT '',
+    text       TEXT NOT NULL,
+    is_public  TINYINT(1) NOT NULL DEFAULT 0,
+    created_by INT UNSIGNED NULL,
+    KEY ez_incidents_date (date),
+    CONSTRAINT ez_incidents_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ez_incident_vehicles (
+    incident_id INT UNSIGNED NOT NULL,
+    vehicle_id  INT UNSIGNED NOT NULL,
+    PRIMARY KEY (incident_id, vehicle_id),
+    CONSTRAINT ez_iv_incident FOREIGN KEY (incident_id) REFERENCES ez_incidents (id) ON DELETE CASCADE,
+    CONSTRAINT ez_iv_vehicle FOREIGN KEY (vehicle_id) REFERENCES fz_vehicles (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Bilder eines Einsatzes aus der Galerie: auf der Website (öffentliche Einsätze) und im Einsatzbericht
+CREATE TABLE IF NOT EXISTS ez_images (
+    incident_id INT UNSIGNED NOT NULL,
+    image       VARCHAR(60) NOT NULL,
+    sort        SMALLINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (incident_id, image),
+    CONSTRAINT ez_images_incident FOREIGN KEY (incident_id) REFERENCES ez_incidents (id) ON DELETE CASCADE,
+    CONSTRAINT ez_images_image FOREIGN KEY (image) REFERENCES gl_images (name) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Fahrtenbuch: jede Fahrt mit Anlass und Begründung; bei einem Einsatz mit Verweis darauf. Fahrer aus der Kartei.
+CREATE TABLE IF NOT EXISTS fz_trips (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    vehicle_id  INT UNSIGNED NOT NULL,
+    date        DATE NOT NULL,
+    driver_id   INT UNSIGNED NULL,
+    purpose     ENUM('einsatz', 'uebung', 'werkstatt', 'sonstiges') NOT NULL,
+    reason      VARCHAR(255) NOT NULL,
+    km_start    INT UNSIGNED NOT NULL,
+    km_end      INT UNSIGNED NOT NULL,
+    incident_id INT UNSIGNED NULL,
+    created_by  INT UNSIGNED NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY fz_trips_vehicle (vehicle_id, date),
+    CONSTRAINT fz_trips_vehicle FOREIGN KEY (vehicle_id) REFERENCES fz_vehicles (id) ON DELETE CASCADE,
+    CONSTRAINT fz_trips_driver FOREIGN KEY (driver_id) REFERENCES mb_people (id) ON DELETE SET NULL,
+    CONSTRAINT fz_trips_incident FOREIGN KEY (incident_id) REFERENCES ez_incidents (id) ON DELETE SET NULL,
+    CONSTRAINT fz_trips_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Anfangsstand: die Fahrzeuge, wie sie bisher auf der Website standen (ihre Bilder liegen in assets/galerie/)
+INSERT IGNORE INTO fz_vehicles (id, slug, short, kind, callsign, chassis, text, credit, archived, sort) VALUES
+    (1, 'tsf-w', 'TSF-W', 'Tragkraftspritzenfahrzeug mit Wasser', 'Florian Mariakirchen 46/1', 'MAN TGL', 'Unser Löschfahrzeug für Brandbekämpfung und technische Hilfeleistung.', 'Blaulichtbilder Niederbayern, Furtner & Ammer, Feuerwehr Mariakirchen', 0, 1),
+    (2, 'mtw', 'MTW', 'Mannschaftstransportwagen', 'Florian Mariakirchen 14/1', 'Renault Master', 'Für den Transport von Einsatzkräften und Material.', 'Blaulichtbilder Niederbayern', 0, 2),
+    (3, 'lf-8', 'LF 8', 'Löschgruppenfahrzeug', '', 'Mercedes-Benz 711D Ziegler', 'Mit Vorbaupumpe. Nicht mehr bei unserer Feuerwehr im Dienst.', 'Blaulichtbilder Niederbayern', 1, 3);
+INSERT IGNORE INTO gl_images (name, alt, credit, width, height, small_width, album_id) VALUES
+    ('tsf-w-front-geschlossen', 'TSF-W von vorne links mit geschlossenen Geräteräumen', '', 1440, 960, 720, 2),
+    ('tsf-w-front-offen', 'TSF-W von vorne links mit geöffneten Geräteräumen und eingeschaltetem Blaulicht', '', 1440, 960, 720, 2),
+    ('tsf-w-nacht', 'TSF-W nachts im Regen mit beleuchteten Geräteräumen und ausgefahrenem Lichtmast', '', 1440, 1800, 720, 2),
+    ('tsf-w-heck-geschlossen', 'TSF-W von hinten rechts mit geschlossenen Geräteräumen', '', 1440, 960, 720, 2),
+    ('tsf-w-heck-offen', 'TSF-W von hinten rechts mit geöffneten Geräteräumen und der Tragkraftspritze im Heck', '', 1440, 960, 720, 2),
+    ('tsf-w-lichtmast', 'TSF-W von vorne rechts mit ausgefahrenem Lichtmast', '', 1440, 958, 720, 2),
+    ('mtw-front', 'MTW von vorne links', 'Blaulichtbilder Niederbayern', 1280, 853, 720, 2),
+    ('mtw-heck-geschlossen', 'MTW von hinten rechts', 'Blaulichtbilder Niederbayern', 1280, 853, 720, 2),
+    ('mtw-heck-offen', 'MTW von hinten rechts mit geöffneten Türen und Blick auf die Beladung', 'Blaulichtbilder Niederbayern', 1280, 853, 720, 2),
+    ('lf-8-front', 'LF 8 von vorne rechts mit Vorbaupumpe', 'Blaulichtbilder Niederbayern', 1066, 711, 720, 2);
+INSERT IGNORE INTO fz_images (vehicle_id, image, sort) VALUES
+    (1, 'tsf-w-front-geschlossen', 1),
+    (1, 'tsf-w-front-offen', 2),
+    (1, 'tsf-w-nacht', 3),
+    (1, 'tsf-w-heck-geschlossen', 4),
+    (1, 'tsf-w-heck-offen', 5),
+    (1, 'tsf-w-lichtmast', 6),
+    (2, 'mtw-front', 1),
+    (2, 'mtw-heck-geschlossen', 2),
+    (2, 'mtw-heck-offen', 3),
+    (3, 'lf-8-front', 1);
+
+-- Termine (Anwendung Termine, logic/termine.php): kind = wo sie auf der Website stehen (feuerwehr und jugend unter
+-- Feuerwehr › Übungen und Termine, verein unter Verein › Veranstaltungen); interne nur in FIREWARE. Vergangene bleiben gespeichert.
+CREATE TABLE IF NOT EXISTS tm_dates (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    date       DATE NOT NULL,
+    time       TIME NULL,
+    title      VARCHAR(160) NOT NULL,
+    place      VARCHAR(120) NOT NULL DEFAULT '',
+    note       TEXT NOT NULL,
+    kind       ENUM('feuerwehr', 'jugend', 'verein') NOT NULL DEFAULT 'feuerwehr',
+    is_public  TINYINT(1) NOT NULL DEFAULT 1,
+    created_by INT UNSIGNED NULL,
+    KEY tm_dates_date (date),
+    CONSTRAINT tm_dates_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Kalender-Abo (logic/termine.php, pages/kalender.php): je Konto ein geheimer Link /kalender.ics?k=<token>, in Mein Konto erneuerbar.
+-- Er zeigt die Termine für alle und für die Rolle des Kontos (role_access kind 'termin').
+CREATE TABLE IF NOT EXISTS tm_feeds (
+    user_id    INT UNSIGNED PRIMARY KEY,
+    token      CHAR(32) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_used  DATETIME NULL,
+    CONSTRAINT tm_feeds_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Inhalte (Anwendung Inhalte, logic/inhalte.php): der ganze Markdown-Text einer Textseite der Website, wenn er geändert wurde.
+-- Fehlt eine Zeile, gilt der Standardtext aus CT_PAGES.
+CREATE TABLE IF NOT EXISTS ct_pages (
+    page       VARCHAR(80) PRIMARY KEY,
+    body       MEDIUMTEXT NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    updated_by INT UNSIGNED NULL,
+    CONSTRAINT ct_pages_user FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Kasse (Verwaltung › Kasse, logic/kasse.php): Kassenbuch des Vereins, Mitgliedsbeiträge, SEPA-Lastschrift. Beträge in Cent
+-- (Einnahme positiv, Ausgabe negativ). Konten mit Anfangsbestand ab start_date; Buchungen davor gibt es nicht.
+CREATE TABLE IF NOT EXISTS ks_accounts (
+    id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name          VARCHAR(80) NOT NULL UNIQUE,
+    kind          ENUM('bar', 'bank') NOT NULL DEFAULT 'bank',
+    iban          VARCHAR(34) NOT NULL DEFAULT '',
+    bic           VARCHAR(11) NOT NULL DEFAULT '',
+    start_date    DATE NOT NULL,
+    start_balance BIGINT NOT NULL DEFAULT 0,
+    archived      TINYINT(1) NOT NULL DEFAULT 0,
+    sort          SMALLINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Kategorien mit steuerlichem Bereich (ideell, Vermögensverwaltung, Zweckbetrieb, wirtschaftlicher Geschäftsbetrieb) für den Jahresabschluss.
+-- 1 = Mitgliedsbeiträge braucht die Software (Beiträge, Lastschrift); umbenennen geht, löschen nicht
+CREATE TABLE IF NOT EXISTS ks_categories (
+    id     INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name   VARCHAR(80) NOT NULL UNIQUE,
+    sphere ENUM('ideell', 'vermoegen', 'zweck', 'wirtschaft') NOT NULL DEFAULT 'ideell',
+    sort   SMALLINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT IGNORE INTO ks_categories (id, name, sphere, sort) VALUES
+    (1, 'Mitgliedsbeiträge', 'ideell', 1), (2, 'Spenden', 'ideell', 2), (3, 'Zuschüsse', 'ideell', 3), (4, 'Kameradschaftspflege', 'ideell', 4),
+    (5, 'Ehrungen und Geschenke', 'ideell', 5), (6, 'Ausrüstung', 'ideell', 6), (7, 'Versicherungen und Beiträge an Verbände', 'ideell', 7),
+    (8, 'Kontoführung', 'ideell', 8), (9, 'Zinsen', 'vermoegen', 20), (10, 'Feste: Einnahmen', 'wirtschaft', 30), (11, 'Feste: Ausgaben', 'wirtschaft', 31),
+    (12, 'Sonstiges', 'ideell', 99);
+
+-- Eine Buchung. nr = Belegnummer, laufend je Jahr. Umbuchung zwischen zwei Konten: zwei Zeilen mit derselben transfer_id
+-- (die id der ersten), ohne Kategorie. import_ref: Fingerabdruck einer eingelesenen Umsatzzeile (Kontoauszug), gegen doppeltes Einlesen.
+-- Belege sind Dokumente (documents.booking_id).
+CREATE TABLE IF NOT EXISTS ks_bookings (
+    id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    account_id   INT UNSIGNED NOT NULL,
+    date         DATE NOT NULL,
+    nr           SMALLINT UNSIGNED NOT NULL,
+    amount       BIGINT NOT NULL,
+    category_id  INT UNSIGNED NULL,
+    text         VARCHAR(255) NOT NULL DEFAULT '',
+    counterparty VARCHAR(160) NOT NULL DEFAULT '',
+    person_id    INT UNSIGNED NULL,
+    transfer_id  INT UNSIGNED NULL,
+    import_ref   CHAR(40) NULL,
+    created_by   INT UNSIGNED NULL,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY ks_bookings_date (date, nr),
+    UNIQUE KEY ks_bookings_import (account_id, import_ref),
+    CONSTRAINT ks_bookings_account FOREIGN KEY (account_id) REFERENCES ks_accounts (id),
+    CONSTRAINT ks_bookings_category FOREIGN KEY (category_id) REFERENCES ks_categories (id),
+    CONSTRAINT ks_bookings_person FOREIGN KEY (person_id) REFERENCES mb_people (id) ON DELETE SET NULL,
+    CONSTRAINT ks_bookings_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Zahlungsdaten eines Mitglieds (nur in der Kasse sichtbar). method: lastschrift braucht IBAN und Mandat (mandate_ref, mandate_date);
+-- fee: eigener Jahresbeitrag in Cent statt des Satzes der Mitgliedsart (NULL = Satz). first_used: erste Lastschrift (danach Folgelastschrift)
+CREATE TABLE IF NOT EXISTS ks_members (
+    person_id    INT UNSIGNED PRIMARY KEY,
+    method       ENUM('lastschrift', 'ueberweisung', 'bar') NOT NULL DEFAULT 'ueberweisung',
+    holder       VARCHAR(70) NOT NULL DEFAULT '',
+    iban         VARCHAR(34) NOT NULL DEFAULT '',
+    bic          VARCHAR(11) NOT NULL DEFAULT '',
+    mandate_ref  VARCHAR(35) NOT NULL DEFAULT '',
+    mandate_date DATE NULL,
+    first_used   DATE NULL,
+    fee          INT UNSIGNED NULL,
+    note         VARCHAR(255) NOT NULL DEFAULT '',
+    CONSTRAINT ks_members_person FOREIGN KEY (person_id) REFERENCES mb_people (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Lastschrift-Läufe: die erzeugte SEPA-Datei (pain.008) bleibt gespeichert, damit sie sich erneut herunterladen lässt
+CREATE TABLE IF NOT EXISTS ks_sepa_runs (
+    id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    msg_id       VARCHAR(35) NOT NULL UNIQUE,
+    year         SMALLINT UNSIGNED NOT NULL,
+    collect_date DATE NOT NULL,
+    count        SMALLINT UNSIGNED NOT NULL,
+    total        BIGINT NOT NULL,
+    xml          MEDIUMTEXT NOT NULL,
+    booking_id   INT UNSIGNED NULL,
+    created_by   INT UNSIGNED NULL,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ks_sepa_runs_booking FOREIGN KEY (booking_id) REFERENCES ks_bookings (id) ON DELETE SET NULL,
+    CONSTRAINT ks_sepa_runs_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Beitrag einer Person für ein Jahr. status: offen, bezahlt (booking_id = Zahlung; bei Lastschrift die Sammelbuchung des Laufs), erlassen
+CREATE TABLE IF NOT EXISTS ks_fees (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    person_id  INT UNSIGNED NOT NULL,
+    year       SMALLINT UNSIGNED NOT NULL,
+    amount     INT UNSIGNED NOT NULL,
+    status     ENUM('offen', 'bezahlt', 'erlassen') NOT NULL DEFAULT 'offen',
+    paid_on    DATE NULL,
+    booking_id INT UNSIGNED NULL,
+    run_id     INT UNSIGNED NULL,
+    note       VARCHAR(255) NOT NULL DEFAULT '',
+    UNIQUE KEY ks_fees_person_year (person_id, year),
+    CONSTRAINT ks_fees_person FOREIGN KEY (person_id) REFERENCES mb_people (id) ON DELETE CASCADE,
+    CONSTRAINT ks_fees_booking FOREIGN KEY (booking_id) REFERENCES ks_bookings (id) ON DELETE SET NULL,
+    CONSTRAINT ks_fees_run FOREIGN KEY (run_id) REFERENCES ks_sepa_runs (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Dokumente (Inhalte › Dokumente, logic/dokumente.php): eine Ablage für alles, hochgeladen (source 'upload') oder am Bildschirm
+-- unterschrieben ('signed'). Jedes gehört zu höchstens einem: Person (auch als Nachweis zu einem Akteneintrag), Fahrzeug, Gerät,
+-- Einsatz, Buchung der Kasse (Beleg), oder zu nichts (allgemein). Kategorien regeln, wer was sieht (role_access, kind 'dokumentart').
+CREATE TABLE IF NOT EXISTS dc_categories (
+    id   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(80) NOT NULL UNIQUE,
+    sort SMALLINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- 1–4 braucht die Software (Unterschriften, Nachweise, Rest); umbenennen geht, löschen nicht
+INSERT IGNORE INTO dc_categories (id, name, sort) VALUES
+    (1, 'Sonstiges', 99), (2, 'Ausgabe und Rückgabe', 10), (3, 'Erklärung', 11), (4, 'Nachweis', 12),
+    (5, 'Fahrzeugschein', 20), (6, 'Prüfbericht', 21), (7, 'Versicherung', 22), (8, 'Vertrag', 30), (9, 'Beleg', 40);
+
+-- Ein unterschriebenes Dokument ist unveränderlich: Text, Daten und Unterschriften (Striche als JSON, Koordinaten 0..1) so, wie
+-- unterschrieben wurde; checksum = SHA-256 darüber. data ist JSON als TEXT (eine JSON-Spalte würde die Reihenfolge ändern).
+-- Hochgeladene liegen in logic/data/dokumente/<disk_name> (von außen gesperrt). valid_until: läuft ab (Erinnerung); reminded: schon erinnert.
+CREATE TABLE IF NOT EXISTS documents (
+    id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    number           VARCHAR(20) NOT NULL UNIQUE,
+    source           ENUM('upload', 'signed') NOT NULL,
+    category_id      INT UNSIGNED NOT NULL DEFAULT 1,
+    title            VARCHAR(160) NOT NULL,
+    note             TEXT NULL,
+    person_id        INT UNSIGNED NULL,
+    entry_id         INT UNSIGNED NULL,
+    vehicle_id       INT UNSIGNED NULL,
+    item_id          INT UNSIGNED NULL,
+    incident_id      INT UNSIGNED NULL,
+    booking_id       INT UNSIGNED NULL,
+    valid_until      DATE NULL,
+    reminded         DATE NULL,
+    file_name        VARCHAR(200) NULL,
+    disk_name        CHAR(32) NULL UNIQUE,
+    size             INT UNSIGNED NULL,
+    template_id      INT UNSIGNED NULL,
+    template_version SMALLINT UNSIGNED NULL,
+    kind             ENUM('issue', 'return', 'declaration', 'guardian') NULL,
+    body             TEXT NULL,
+    data             TEXT NULL,
+    signer_name      VARCHAR(160) NULL,
+    signature        MEDIUMTEXT NULL,
+    second_name      VARCHAR(160) NULL,
+    second_signature MEDIUMTEXT NULL,
+    signed_at        DATETIME NULL,
+    checksum         CHAR(64) NULL,
+    voided_at        DATETIME NULL,
+    void_reason      VARCHAR(255) NULL,
+    user_id          INT UNSIGNED NULL,
+    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY documents_person (person_id, template_id),
+    KEY documents_valid (valid_until),
+    CONSTRAINT documents_category FOREIGN KEY (category_id) REFERENCES dc_categories (id),
+    CONSTRAINT documents_template FOREIGN KEY (template_id) REFERENCES doc_templates (id) ON DELETE SET NULL,
+    CONSTRAINT documents_person FOREIGN KEY (person_id) REFERENCES mb_people (id) ON DELETE CASCADE,
+    CONSTRAINT documents_entry FOREIGN KEY (entry_id) REFERENCES mb_entries (id) ON DELETE CASCADE,
+    CONSTRAINT documents_vehicle FOREIGN KEY (vehicle_id) REFERENCES fz_vehicles (id) ON DELETE SET NULL,
+    CONSTRAINT documents_item FOREIGN KEY (item_id) REFERENCES gw_items (id) ON DELETE SET NULL,
+    CONSTRAINT documents_incident FOREIGN KEY (incident_id) REFERENCES ez_incidents (id) ON DELETE SET NULL,
+    CONSTRAINT documents_booking FOREIGN KEY (booking_id) REFERENCES ks_bookings (id) ON DELETE SET NULL,
+    CONSTRAINT documents_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- MCP-Zugang (pages/mcp.php): Schlüssel je Benutzer, angelegt unter Konto. Gespeichert ist nur der SHA-256 des Schlüssels.
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT UNSIGNED NOT NULL,
+    label      VARCHAR(80) NOT NULL,
+    token_hash CHAR(64) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_used  DATETIME NULL,
+    CONSTRAINT api_tokens_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Import-Stapel aus Altdaten (logic/import.php): über MCP angelegt, in Admin ▸ Importe geprüft und übernommen.
+-- log: was das Übernehmen angelegt/geändert hat (für Rückgängig), je Zeile in im_rows.log.
+CREATE TABLE IF NOT EXISTS im_batches (
+    id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    area       VARCHAR(20) NOT NULL,
+    title      VARCHAR(160) NOT NULL,
+    source     VARCHAR(255) NOT NULL DEFAULT '',
+    status     ENUM('offen', 'uebernommen', 'verworfen', 'rueckgaengig') NOT NULL DEFAULT 'offen',
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    done_by    INT UNSIGNED NULL,
+    done_at    DATETIME NULL,
+    KEY im_batches_status (status, created_at),
+    CONSTRAINT im_batches_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL,
+    CONSTRAINT im_batches_doer FOREIGN KEY (done_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS im_rows (
+    id        INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    batch_id  INT UNSIGNED NOT NULL,
+    nr        INT UNSIGNED NOT NULL,
+    data      JSON NOT NULL,
+    state     ENUM('ok', 'warnung', 'dublette', 'fehler') NOT NULL,
+    messages  JSON NOT NULL,
+    match_id  INT UNSIGNED NULL,
+    action    ENUM('neu', 'ergaenzen', 'ueberspringen') NOT NULL,
+    log       JSON NULL,
+    KEY im_rows_batch (batch_id, nr),
+    CONSTRAINT im_rows_batch FOREIGN KEY (batch_id) REFERENCES im_batches (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
