@@ -16,6 +16,26 @@ canvas{display:block;touch-action:none}
 #info dd{margin:0}
 #info .hl{color:#fff;font-weight:600}
 #info .note{margin:8px 0 0;font-size:11px;color:#6f97a6}
+#info{max-height:42vh;overflow:auto}
+#info .comp{margin:10px 0 4px;color:#ffc35a;font-size:13px}
+#info .comp b{font-size:15px}
+#info .items{list-style:none;margin:0;padding:0;font-size:12.5px}
+#info .items li{display:flex;justify-content:space-between;gap:10px;padding:2px 4px;border-bottom:1px solid rgba(127,233,255,.1)}
+#info .items li.hit{background:rgba(255,178,31,.22);color:#fff}
+#info a{color:inherit;text-decoration:underline dotted rgba(127,233,255,.6);text-underline-offset:2px}
+#info a.more{font-size:11.5px;color:#8fe6ff;margin-left:6px}
+#info .items li.bad em{color:#ff7a66;font-style:normal;font-size:11px}
+#info .items .code{font:11px/1.6 ui-monospace,Consolas,monospace;color:#7fb3c4;letter-spacing:.04em}
+#fwBack{display:inline-block;margin:0 0 6px;color:#8fe6ff;font-size:12.5px;text-decoration:none}
+#fwBack:hover{text-decoration:underline}
+#search{margin-top:10px}
+#q{width:100%;box-sizing:border-box;font:inherit;font-size:13px;color:#fff;background:rgba(0,0,0,.3);border:1px solid rgba(127,233,255,.4);padding:6px 8px;border-radius:0;outline:none}
+#q:focus{border-color:var(--c)}
+#hits{list-style:none;margin:4px 0 0;padding:0;max-height:30vh;overflow:auto}
+#hits button{display:flex;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid rgba(127,233,255,.12);padding:5px 6px;background:transparent}
+#hits button:hover{background:rgba(255,178,31,.18)}
+#hits b{color:#ffc35a;min-width:2.2em}
+#hits .none{font-size:12px;color:#8fb9c8;padding:4px 6px}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 button{font:inherit;font-size:12.5px;color:#d8f7ff;background:rgba(127,233,255,.08);border:1px solid rgba(127,233,255,.4);padding:6px 10px;cursor:pointer;border-radius:0}
 button:hover{background:rgba(127,233,255,.18)}
@@ -34,8 +54,10 @@ button[aria-pressed=true]{background:rgba(127,233,255,.3);color:#fff;border-colo
 <body>
 <div id="load">Modell wird geladen …</div>
 <div id="ui">
+  <a id="fwBack" hidden>‹ Zur Inventur</a>
   <h1>TSF-W Mariakirchen</h1>
   <p class="sub">Florian Mariakirchen 46/1 · interaktives 3D-Modell</p>
+  <div id="search"><input id="q" type="search" placeholder="Gerät oder Fach suchen …" autocomplete="off" aria-label="Gerät oder Fach suchen"><ul id="hits"></ul></div>
   <div id="info"></div>
   <div class="btns">
     <button id="bInfo" type="button">Details</button>
@@ -47,7 +69,7 @@ button[aria-pressed=true]{background:rgba(127,233,255,.3);color:#fff;border-colo
     <button id="bReset" type="button">Ansicht zurücksetzen</button>
   </div>
 </div>
-<div id="hint">Ziehen: drehen · Mausrad / zwei Finger: zoomen · Antippen: Fahrzeug oder Geräteraum wählen</div>
+<div id="hint">Ziehen: drehen · Mausrad / zwei Finger: zoomen · Antippen: Fach wählen · Suche: Fach blinkt</div>
 
 <script type="importmap">
 { "imports": {
@@ -117,7 +139,7 @@ const H = (color, opacity) => new THREE.MeshBasicMaterial({ color, opacity, ...a
 const M = {
   red: S(0xc8120c, { roughness: 0.3, metalness: 0.2 }), yellow: S(0xf0cf0a), black: S(0x121417, { roughness: 0.6 }),
   glass: S(0x0c1822, { roughness: 0.05, metalness: 0.6 }), alu: S(0xb9c0c7, { metalness: 0.8, roughness: 0.3 }),
-  grey: S(0x8a9199), dark: S(0x2a2f35), tire: S(0x151515, { roughness: 0.9 }), rim: S(0xd6dadf, { metalness: 0.85, roughness: 0.2 }),
+  grey: S(0x8a9199), dark: S(0x2a2f35), tire: S(0x151515, { roughness: 0.9, side: THREE.DoubleSide }), rim: S(0xd6dadf, { metalness: 0.85, roughness: 0.2, side: THREE.DoubleSide }),
   shutter: S(0xc9ced3, { metalness: 0.55, roughness: 0.35 }), orange: S(0xff8a1c), teal: S(0x1f8c8c), hose: S(0xb3121a),
   green: S(0x2e6b2e), yellowGreen: S(0xd8ef2a),
 };
@@ -162,15 +184,15 @@ function box(x0, x1, y0, y1, z0, z1, mat, opts = {}) {
 }
 const both = fn => { fn(1); fn(-1); };
 // Bild auf einer Fläche (Schriftzüge, Warnmarkierung, Rollläden): wird beim Wechsel der Ansicht neu gezeichnet
-function decal(w, h, px, draw, { pos, rotY = 0, parent = vehicle }) {
+function decal(w, h, px, draw, { pos, rotY = 0, parent = vehicle, geo = null }) {
   const cv = document.createElement('canvas');
   cv.width = px; cv.height = Math.max(8, Math.round(px * h / w));
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-  m.position.set(...pos);
+  const m = new THREE.Mesh(geo || new THREE.PlaneGeometry(w, h), mat);
+  if (pos) m.position.set(...pos);
   m.rotation.y = rotY;
   parent.add(m);
   decals.push({ cv, tex, draw, mat });
@@ -249,145 +271,291 @@ const BX0 = 0.7, BX1 = -3.35, BW = 1.2;          // Aufbau
 const SK0 = 0.75, SK1 = 1.05, HD0 = 2.75, HD1 = 3.05, CORE = 0.55;
 const AX_F = 2.25, AX_R = -1.85, WR = 0.48;
 
-// ---------- Fahrerhaus (Staffelkabine) ----------
-const archPts = (xc, yc, r, yb, n = 14) => {
-  const a0 = Math.asin((yb - yc) / r), pts = [];
-  for (let i = 0; i <= n; i++) { const a = Math.PI - a0 - (Math.PI - 2 * a0) * i / n; pts.push([xc + r * Math.cos(a), yc + r * Math.sin(a)]); }
-  return pts;
+// ---------- Formen aus Querschnitten (Gitter folgt der Form) ----------
+const interp = (tab, x) => {
+  if (x <= tab[0][0]) return tab[0][1];
+  for (let i = 1; i < tab.length; i++) if (x <= tab[i][0]) { const [x0, y0] = tab[i - 1], [x1, y1] = tab[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); }
+  return tab[tab.length - 1][1];
 };
-const cabPoly = [[CB, 0.6], ...archPts(AX_F, 0.47, 0.62, 0.6), [3.2, 0.6], [3.2, 0.45], [F, 0.45], [F, 1.85], [F - 0.1, 1.95], [F - 0.3, 2.95], [CB, 2.95]];
-// Höhenlinien und Querschnitte des Fahrerhauses: wirkt wie ein 3D-Scan
-function sliceGrid(poly, hw, step) {
+// Querschnitt in (z, y): Rechteck mit gerundeten Ecken, immer gleich viele Punkte, beginnt unten in der Mitte
+function rrRing(z0, z1, y0, y1, rt, rb, nc = 6, ns = 5) {
+  const hw = (z1 - z0) / 2, zm = (z0 + z1) / 2, hh = (y1 - y0) / 2;
+  rt = Math.max(0.005, Math.min(rt, hw * 0.98, hh * 0.98));
+  rb = Math.max(0.005, Math.min(rb, hw * 0.98, hh * 0.98));
   const P = [];
-  const cut = (c, ax) => {
-    const o = 1 - ax, r = [];
-    for (let i = 0; i < poly.length; i++) {
-      const p = poly[i], q = poly[(i + 1) % poly.length];
-      if ((p[ax] <= c && q[ax] > c) || (q[ax] <= c && p[ax] > c)) r.push(p[o] + (c - p[ax]) * (q[o] - p[o]) / (q[ax] - p[ax]));
+  const seg = (a, b, n) => { for (let i = 0; i < n; i++) { const t = i / n; P.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } };
+  const arc = (cz, cy, r, a0, a1, n) => { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * i / n; P.push([cz + r * Math.cos(a), cy + r * Math.sin(a)]); } };
+  seg([zm, y0], [z1 - rb, y0], ns);
+  arc(z1 - rb, y0 + rb, rb, -Math.PI / 2, 0, nc);
+  seg([z1, y0 + rb], [z1, y1 - rt], ns);
+  arc(z1 - rt, y1 - rt, rt, 0, Math.PI / 2, nc);
+  seg([z1 - rt, y1], [z0 + rt, y1], 2 * ns);
+  arc(z0 + rt, y1 - rt, rt, Math.PI / 2, Math.PI, nc);
+  seg([z0, y1 - rt], [z0, y0 + rb], ns);
+  arc(z0 + rb, y0 + rb, rb, Math.PI, 1.5 * Math.PI, nc);
+  seg([z0 + rb, y0], [zm, y0], ns);
+  return P;
+}
+// Fläche durch Querschnitte entlang x (von vorne nach hinten), mit Stirnflächen und Gitterlinien auf der Oberfläche
+function loft(secs, ring, { deform = p => p, lineEvery = 2, capStart = true, capEnd = true, slice = 0.22 } = {}) {
+  const raw = secs.map(s => ring(s)), R = raw[0].length;
+  const pos = [], idx = [], L = [];
+  const D = (x, y, z) => deform([x, y, z]);
+  const rings = raw.map((r, i) => r.map(([z, y]) => D(secs[i].x, y, z)));
+  rings.forEach(r => r.forEach(p => pos.push(...p)));
+  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < R; j++) {
+    const a = i * R + j, b = i * R + (j + 1) % R, c = (i + 1) * R + j, d = (i + 1) * R + (j + 1) % R;
+    idx.push(a, b, c, b, d, c);
+  }
+  rings.forEach(r => { for (let j = 0; j < R; j++) L.push(...r[j], ...r[(j + 1) % R]); });
+  for (let j = 0; j < R; j += lineEvery) for (let i = 0; i < rings.length - 1; i++) L.push(...rings[i][j], ...rings[i + 1][j]);
+  const cap = (k, front) => {
+    const x = secs[k].x, rr = raw[k];
+    const cz = rr.reduce((a, p) => a + p[0], 0) / R, cy = rr.reduce((a, p) => a + p[1], 0) / R;
+    const lv = [1, 0.8, 0.6, 0.4, 0.2], base = pos.length / 3;
+    lv.forEach(t => rr.forEach(([z, y]) => pos.push(...D(x, cy + (y - cy) * t, cz + (z - cz) * t))));
+    const ci = pos.length / 3; pos.push(...D(x, cy, cz));
+    for (let l = 0; l < lv.length - 1; l++) for (let j = 0; j < R; j++) {
+      const a = base + l * R + j, b = base + l * R + (j + 1) % R, c = base + (l + 1) * R + j, d = base + (l + 1) * R + (j + 1) % R;
+      if (front) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
     }
-    return r.sort((a, b) => a - b);
+    const last = base + (lv.length - 1) * R;
+    for (let j = 0; j < R; j++) { const a = last + j, b = last + (j + 1) % R; if (front) idx.push(ci, b, a); else idx.push(ci, a, b); }
+    // Gitter auf der Stirnfläche
+    const cut = (c, ax) => { const o = 1 - ax, r = []; for (let i = 0; i < R; i++) { const p = rr[i], q = rr[(i + 1) % R]; if ((p[ax] <= c && q[ax] > c) || (q[ax] <= c && p[ax] > c)) r.push(p[o] + (c - p[ax]) * (q[o] - p[o]) / (q[ax] - p[ax])); } return r.sort((a, b) => a - b); };
+    const zs = rr.map(p => p[0]), ys = rr.map(p => p[1]);
+    const segm = (p0, p1) => { const n = 8; for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n; L.push(...D(x, p0[1] + (p1[1] - p0[1]) * t0, p0[0] + (p1[0] - p0[0]) * t0), ...D(x, p0[1] + (p1[1] - p0[1]) * t1, p0[0] + (p1[0] - p0[0]) * t1)); } };
+    for (let y = Math.min(...ys) + slice / 2; y < Math.max(...ys); y += slice) { const r = cut(y, 1); for (let i = 0; i + 1 < r.length; i += 2) segm([r[i], y], [r[i + 1], y]); }
+    for (let z = Math.min(...zs) + slice / 2; z < Math.max(...zs); z += slice) { const r = cut(z, 0); for (let i = 0; i + 1 < r.length; i += 2) segm([z, r[i]], [z, r[i + 1]]); }
   };
-  const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
-  for (let y = Math.min(...ys) + step / 2; y < Math.max(...ys); y += step) {
-    const r = cut(y, 1);
-    for (let i = 0; i + 1 < r.length; i += 2) {
-      for (const z of [-hw, hw]) P.push(r[i], y, z, r[i + 1], y, z);
-      P.push(r[i], y, -hw, r[i], y, hw, r[i + 1], y, -hw, r[i + 1], y, hw);
-    }
-  }
-  for (let x = Math.min(...xs) + step / 2; x < Math.max(...xs); x += step) {
-    const r = cut(x, 0);
-    for (let i = 0; i + 1 < r.length; i += 2) {
-      for (const z of [-hw, hw]) P.push(x, r[i], z, x, r[i + 1], z);
-      P.push(x, r[i], -hw, x, r[i], hw, x, r[i + 1], -hw, x, r[i + 1], hw);
-    }
-  }
-  const n = Math.round(2 * hw / step);
-  for (let k = 1; k < n; k++) {
-    const z = -hw + k * 2 * hw / n;
-    for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; P.push(p[0], p[1], z, q[0], q[1], z); }
-  }
-  return lines(P);
+  if (capStart) cap(0, true);
+  if (capEnd) cap(rings.length - 1, false);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return { geo, grid: lines(L) };
 }
-{
-  const shape = new THREE.Shape(cabPoly.map(p => new THREE.Vector2(p[0], p[1])));
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 2 * HW, bevelEnabled: false });
-  geo.translate(0, 0, -HW);
-  part(geo, M.red, { grid: sliceGrid(cabPoly, HW, 0.3) });
+// Quader mit gerundeten Kanten: rt/rb oben/unten, rf/rr die senkrechten Ecken vorne/hinten; plan: welche Seite gerundet wird
+function roundBoxGeo(x0, x1, y0, y1, z0, z1, { rt = 0.04, rb = 0.04, rf = 0, rr = 0, plan = 'both', step = 0.25, lineEvery = 2 } = {}) {
+  const xa = Math.max(x0, x1), xb = Math.min(x0, x1), za = Math.min(z0, z1), zb = Math.max(z0, z1);
+  const secs = [], n = 6;
+  const add = (x, k) => { if (!secs.length || Math.abs(secs[secs.length - 1].x - x) > 1e-4) secs.push({ x, k }); };
+  if (rf) for (let i = 0; i <= n; i++) { const a = i / n * Math.PI / 2; add(xa - rf + rf * Math.cos(a), rf * (1 - Math.sin(a))); } else add(xa, 0);
+  const m = Math.max(1, Math.round((xa - xb - rf - rr) / step));
+  for (let i = 1; i < m; i++) add(xa - rf - (xa - xb - rf - rr) * i / m, 0);
+  if (rr) for (let i = n; i >= 0; i--) { const b = i / n * Math.PI / 2; add(xb + rr - rr * Math.cos(b), rr * (1 - Math.sin(b))); } else add(xb, 0);
+  return loft(secs, s => rrRing(plan === 'pos' ? za : za + s.k, plan === 'neg' ? zb : zb - s.k, y0, y1, rt, rb, 4, 3), { lineEvery, slice: step });
 }
-// Scheiben
+function rbox(x0, x1, y0, y1, z0, z1, mat, o = {}) {
+  const { rt, rb, rf, rr, plan, step, lineEvery, ...rest } = o;
+  const r = roundBoxGeo(x0, x1, y0, y1, z0, z1, { rt, rb, rf, rr, plan, step, lineEvery });
+  return part(r.geo, mat, { ...rest, grid: r.grid });
+}
+// Umriss verdichten, damit sich flache Teile an gewölbte Flächen anschmiegen
+const densify = (pts, step = 0.04) => {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+    for (let k = 0; k < n; k++) out.push([p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]);
+  }
+  return out;
+};
+// Ecken eines Vielecks abrunden
+const roundPoly = (pts, r, n = 5) => {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[(i + pts.length - 1) % pts.length], c = pts[i], q = pts[(i + 1) % pts.length];
+    const d1 = Math.hypot(p[0] - c[0], p[1] - c[1]), d2 = Math.hypot(q[0] - c[0], q[1] - c[1]), rr = Math.min(r, d1 / 2, d2 / 2);
+    const a = [c[0] + (p[0] - c[0]) * rr / d1, c[1] + (p[1] - c[1]) * rr / d1], b = [c[0] + (q[0] - c[0]) * rr / d2, c[1] + (q[1] - c[1]) * rr / d2];
+    for (let k = 0; k <= n; k++) { const t = k / n; out.push([(1 - t) ** 2 * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]]); }
+  }
+  return out;
+};
+const shapeGeo = pts => new THREE.ShapeGeometry(new THREE.Shape(densify(pts).map(([u, v]) => new THREE.Vector2(u, v))));
+
+// ---------- Fahrerhaus (MAN TGL, Staffelkabine) ----------
+// Front leicht gewölbt, senkrechte Ecken gerundet, Seitenwände oben leicht nach innen geneigt
+const bulge = z => 0.05 * Math.max(0, 1 - (z / 1.05) ** 2);
+const tumble = y => 1 - 0.035 * Math.max(0, (y - 1.9) / 1.1);
+const cabPlan = x => {
+  const r = 0.24, rb = 0.05;
+  if (x > F - r) return HW - r + Math.sqrt(Math.max(0, r * r - (x - (F - r)) ** 2));
+  if (x < CB + rb) return HW - rb + Math.sqrt(Math.max(0, rb * rb - (x - (CB + rb)) ** 2));
+  return HW;
+};
+const cabTop = x => interp([[CB, 2.98], [F - 0.52, 2.98], [F - 0.42, 2.955], [F - 0.35, 2.9], [F - 0.1, 1.97], [F - 0.03, 1.9], [F, 1.86]], x);
+const cabBot = x => { const d = x - AX_F, r = 0.62, base = x > AX_F ? 0.45 : 0.62; return Math.abs(d) < r ? Math.max(base, 0.47 + Math.sqrt(r * r - d * d)) : base; };
+const cabDeform = ([x, y, z]) => { const w = THREE.MathUtils.clamp((x - (F - 0.14)) / 0.14, 0, 1); return [x + w * bulge(z), y, z * tumble(y)]; };
+const sideZ = (x, y) => cabPlan(x) * tumble(y);
+const bendFront = (geo, off) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + bulge(p.getZ(i)) + off); p.needsUpdate = true; geo.computeVertexNormals(); return geo; };
+// Fläche auf der Front, Punkte in (z, y)
+const frontGeo = (pts, off = 0.006) => { const g = shapeGeo(pts.map(([z, y]) => [-z, y])); g.rotateY(Math.PI / 2); g.translate(F, 0, 0); return bendFront(g, off); };
+// Fläche auf der Fahrerhausseite, Punkte in (x, y)
+function sideGeo(pts, s, off = 0.006) {
+  const g = shapeGeo(s > 0 ? pts : pts.map(([x, y]) => [-x, y]));
+  if (s < 0) g.rotateY(Math.PI);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, s * (sideZ(p.getX(i), p.getY(i)) + off));
+  p.needsUpdate = true; g.computeVertexNormals();
+  return g;
+}
+function sideLines(P, pts, s, off = 0.008) {
+  const d = densify(pts, 0.05);
+  for (let i = 0; i < d.length; i++) { const a = d[i], b = d[(i + 1) % d.length]; P.push(a[0], a[1], s * (sideZ(a[0], a[1]) + off), b[0], b[1], s * (sideZ(b[0], b[1]) + off)); }
+}
+const blueS = [light(0x2f6bff, 0.2), light(0x2f6bff, 0.2)], blueH = [H(0x4f8cff, 0.15), H(0x4f8cff, 0.15)];
+const headS = light(0xfff3dc, 1.4), headH = H(0xffffff, 0.8);
+const workS = light(0xffffff, 0), workH = H(0xffffff, 0.15);
 {
-  const th = Math.atan2(0.2, 1.0);
-  const g = new THREE.PlaneGeometry(2.05, 0.86); g.rotateY(Math.PI / 2);
-  part(g, M.glass, { pos: [F - 0.2 + Math.cos(th) * 0.012, 2.45 + Math.sin(th) * 0.012, 0], rot: [0, 0, th] });
+  const xs = [0, 0.004, 0.012, 0.025, 0.045, 0.07, 0.1, 0.13, 0.17, 0.21, 0.24, 0.29, 0.35, 0.42, 0.5].map(d => F - d);
+  for (let x = F - 0.58; x > CB + 0.06; x -= 0.07) xs.push(x);
+  xs.push(CB + 0.035, CB + 0.012, CB);
+  const secs = xs.map(x => ({ x, hw: cabPlan(x), y0: cabBot(x), y1: cabTop(x) }));
+  const r = loft(secs, s => rrRing(-s.hw, s.hw, s.y0, s.y1, 0.2, 0.04), { deform: cabDeform, lineEvery: 2, slice: 0.2 });
+  part(r.geo, M.red, { grid: r.grid });
+}
+// Scheiben: Frontscheibe schräg, Seitenscheiben folgen der Seitenwand
+{
+  const th = Math.atan2(0.25, 0.93), cx = F - 0.225, cy = 2.435;
+  const g = shapeGeo(roundPoly([[0.93, -0.43], [-0.93, -0.43], [-0.9, 0.43], [0.9, 0.43]], 0.08));
+  g.rotateY(Math.PI / 2); g.rotateZ(th); g.translate(cx + Math.cos(th) * 0.015, cy + Math.sin(th) * 0.015, 0);
+  part(g, M.glass, { threshold: 10 });
   both(s => {
-    const win = (x0, x1, y0, y1) => part(new THREE.PlaneGeometry(x0 - x1, y1 - y0), M.glass, { pos: [(x0 + x1) / 2, (y0 + y1) / 2, s * (HW + 0.004)], rot: [0, s > 0 ? 0 : Math.PI, 0] });
-    win(3.1, 1.75, 1.98, 2.75);   // Fahrer-/Beifahrertür
-    win(1.52, 0.95, 1.98, 2.72);  // hintere Tür der Staffelkabine
+    part(sideGeo(roundPoly([[1.78, 1.98], [3.0, 1.98], [3.16, 2.3], [3.04, 2.74], [1.78, 2.74]], 0.06), s), M.glass, { threshold: 10 });
+    part(sideGeo(roundPoly([[0.95, 1.98], [1.52, 1.98], [1.52, 2.72], [0.95, 2.72]], 0.06), s), M.glass, { threshold: 10 });
   });
 }
-// Türfugen und Details als Linien
+// Türfugen und Griffe
 {
   const P = [];
-  const rect = (x0, x1, y0, y1, z) => P.push(x0, y0, z, x1, y0, z, x1, y0, z, x1, y1, z, x1, y1, z, x0, y1, z, x0, y1, z, x0, y0, z);
   both(s => {
-    const z = s * (HW + 0.006);
-    rect(3.2, 1.64, 1.12, 2.86, z);  // vordere Tür
-    rect(1.6, 0.85, 0.64, 2.86, z);  // hintere Tür
-    P.push(3.0, 1.75, z, 3.08, 1.75, z, 1.5, 1.75, z, 1.42, 1.75, z); // Griffe
+    sideLines(P, roundPoly([[3.2, 1.12], [1.64, 1.12], [1.64, 2.8], [3.1, 2.8], [3.22, 2.45]], 0.05), s);
+    sideLines(P, roundPoly([[1.6, 0.64], [0.85, 0.64], [0.85, 2.8], [1.6, 2.8]], 0.05), s);
+    sideLines(P, [[3.0, 1.78], [3.1, 1.78]], s);
+    sideLines(P, [[1.5, 1.78], [1.4, 1.78]], s);
   });
   const d = new THREE.LineSegments(lines(P), lineMats.edge); d.userData.kind = 'edge'; vehicle.add(d);
 }
-// Front: Kühlergrill, Stoßfänger, Scheinwerfer, Schriftzug
-box(3.3, 3.54, 0.45, 0.72, -1.15, 1.15, M.black);
-box(3.49, 3.52, 0.95, 1.55, -0.74, 0.74, M.black, { grid: 0.09 });
-const headS = light(0xfff3dc, 1.4), headH = H(0xffffff, 0.8);
-both(s => box(3.49, 3.53, 0.78, 0.92, s * 0.66, s * 1.02, headS, { holo: headH }));
-decal(1.55, 0.24, 1024, textDraw('FEUERWEHR'), { pos: [F + 0.006, 1.71, 0], rotY: Math.PI / 2 });
-// Spiegel
+// Front: Grill in Trapezform mit Chromleiste und Lamellen, Scheinwerfer, Frontblitzer, Stoßfänger, Schriftzug
+part(frontGeo(roundPoly([[-0.8, 1.62], [0.8, 1.62], [0.66, 0.98], [-0.66, 0.98]], 0.06), 0.022), M.black, { threshold: 10 });
+{
+  const P = [];
+  for (let y = 1.06; y < 1.58; y += 0.075) {
+    const hw = 0.66 + (y - 0.98) / 0.64 * 0.14 - 0.04;
+    for (let k = 0; k < 12; k++) { const z0 = -hw + 2 * hw * k / 12, z1 = -hw + 2 * hw * (k + 1) / 12; P.push(F + bulge(z0) + 0.026, y, z0, F + bulge(z1) + 0.026, y, z1); }
+  }
+  const l = new THREE.LineSegments(lines(P), lineMats.edge); l.userData.kind = 'edge'; vehicle.add(l);
+}
+{
+  const chrome = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const z = -0.8 + i * 0.2; return new THREE.Vector3(F + bulge(z) + 0.035, 1.645, z); }));
+  part(new THREE.TubeGeometry(chrome, 24, 0.022, 8), M.alu);
+}
 both(s => {
-  box(3.18, 3.22, 2.3, 2.34, s * 1.17, s * 1.38, M.black);
-  box(3.12, 3.24, 2.02, 2.62, s * 1.34, s * 1.44, M.black);
+  part(frontGeo(roundPoly([[s * 0.6, 0.7], [s * 1.0, 0.7], [s * 1.02, 0.9], [s * 0.7, 0.92]], 0.03), 0.018), headS, { holo: headH, threshold: 10 });
+  part(frontGeo(roundPoly([[s * 0.5, 1.15], [s * 0.6, 1.15], [s * 0.6, 1.23], [s * 0.5, 1.23]], 0.015), 0.03), blueS[s > 0 ? 1 : 0], { holo: blueH[s > 0 ? 1 : 0], threshold: 10 });
 });
-// Dachblende mit Arbeitsscheinwerfern, Blaulichtbalken, Antenne
-box(2.62, 3.27, 2.95, 3.13, -1.15, 1.15, M.black);
-const workS = light(0xffffff, 0), workH = H(0xffffff, 0.15);
-both(s => box(3.26, 3.29, 2.98, 3.1, s * 0.35, s * 0.75, workS, { holo: workH }));
-const blueS = [light(0x2f6bff, 0.2), light(0x2f6bff, 0.2)], blueH = [H(0x4f8cff, 0.15), H(0x4f8cff, 0.15)];
-box(2.76, 3.0, 3.13, 3.24, -1.0, 0, blueS[0], { holo: blueH[0] });
-box(2.76, 3.0, 3.13, 3.24, 0, 1.0, blueS[1], { holo: blueH[1] });
-both(s => box(3.52, 3.55, 1.17, 1.25, s * 0.52, s * 0.64, blueS[s > 0 ? 1 : 0], { holo: blueH[s > 0 ? 1 : 0] })); // Frontblitzer
-part(new THREE.CylinderGeometry(0.008, 0.008, 0.7, 6), M.black, { pos: [1.9, 3.3, 0.35], pick: false });
-// gelbe Streifen am Fahrerhaus
+rbox(F - 0.32, F + 0.085, 0.42, 0.64, -1.12, 1.12, M.black, { rt: 0.04, rb: 0.03, rf: 0.25, rr: 0.02, step: 0.2 });
+{
+  const g = new THREE.PlaneGeometry(1.45, 0.17, 24, 1); g.rotateY(Math.PI / 2); g.translate(F, 1.765, 0); bendFront(g, 0.016);
+  decal(1.45, 0.17, 1024, textDraw('FEUERWEHR'), { geo: g });
+}
+// Spiegel an gebogenen Armen
 both(s => {
-  const z0 = s * HW, z1 = s * (HW + 0.007);
-  box(0.76, 3.48, 1.29, 1.35, z0, z1, M.yellow, { pick: false });
-  box(0.76, 3.48, 1.4, 1.46, z0, z1, M.yellow, { pick: false });
-  box(0.76, 3.1, 2.8, 2.85, z0, z1, M.yellow, { pick: false });
-  box(0.88, 1.55, 0.62, 0.67, s * 1.12, s * 1.22, M.alu, { pick: false }); // Trittstufe
+  const arm = new THREE.CatmullRomCurve3([new THREE.Vector3(3.08, 2.66, s * 1.12), new THREE.Vector3(3.2, 2.72, s * 1.3), new THREE.Vector3(3.3, 2.62, s * 1.42), new THREE.Vector3(3.3, 2.48, s * 1.43)]);
+  part(new THREE.TubeGeometry(arm, 20, 0.018, 6), M.black);
+  rbox(3.24, 3.36, 2.0, 2.46, s * 1.36, s * 1.5, M.black, { rt: 0.04, rb: 0.04, rf: 0.03, rr: 0.03, step: 0.1 });
+  rbox(3.25, 3.35, 2.52, 2.68, s * 1.36, s * 1.48, M.black, { rt: 0.03, rb: 0.03, rf: 0.03, rr: 0.03, step: 0.1 });
+});
+// Dachblende mit Überstand, Arbeitsscheinwerfer, Blaulichtbalken mit runden Enden, Antenne
+rbox(2.42, 3.32, 2.9, 3.14, -1.12, 1.12, M.black, { rt: 0.06, rb: 0.02, rf: 0.28, rr: 0.05, step: 0.2 });
+both(s => box(3.31, 3.335, 2.96, 3.09, s * 0.35, s * 0.75, workS, { holo: workH }));
+both(s => {
+  const r = roundBoxGeo(s > 0 ? 0.01 : -1.0, s > 0 ? 1.0 : -0.01, 3.14, 3.27, -0.13, 0.13, { rt: 0.05, rb: 0.01, rf: s > 0 ? 0.12 : 0, rr: s > 0 ? 0 : 0.12, step: 0.15 });
+  for (const g of [r.geo, r.grid]) { g.rotateY(-Math.PI / 2); g.translate(2.88, 0, 0); }
+  part(r.geo, blueS[s > 0 ? 1 : 0], { holo: blueH[s > 0 ? 1 : 0], grid: r.grid });
+});
+part(new THREE.CylinderGeometry(0.008, 0.008, 0.7, 6), M.black, { pos: [1.9, 3.3, 0.35], pick: false });
+// gelbe Streifen, Trittstufe
+both(s => {
+  const st = (x0, x1, y0, y1) => part(sideGeo([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], s, 0.004), M.yellow, { pick: false, threshold: 10 });
+  st(0.78, 3.24, 1.29, 1.35);
+  st(0.78, 3.24, 1.4, 1.46);
+  rbox(0.88, 1.55, 0.6, 0.66, s * 1.08, s * 1.2, M.alu, { pick: false, rt: 0.02, rb: 0.02, rf: 0.02, rr: 0.02, step: 0.2 });
 });
 
 // ---------- Fahrgestell und Räder ----------
 both(s => box(3.0, -3.25, 0.5, 0.75, s * 0.35, s * 0.5, M.dark, { pick: false }));
 const wheels = [];
-function wheel(x, z) {
-  const g = new THREE.Group(); g.position.set(x, WR, z); vehicle.add(g);
-  const tire = new THREE.CylinderGeometry(WR, WR, 0.32, 28, 1); tire.rotateX(Math.PI / 2);
-  part(tire, M.tire, { parent: g, threshold: 1 });
-  const rim = new THREE.CylinderGeometry(0.29, 0.29, 0.33, 20, 1); rim.rotateX(Math.PI / 2);
-  part(rim, M.rim, { parent: g });
-  const spokes = [];
-  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; spokes.push(0.08 * Math.cos(a), 0.08 * Math.sin(a), Math.sign(z) * 0.166, 0.27 * Math.cos(a), 0.27 * Math.sin(a), Math.sign(z) * 0.166); }
-  const sp = new THREE.LineSegments(lines(spokes), lineMats.edge); sp.userData.kind = 'edge'; g.add(sp);
+const tireProf = [[0.3, -0.16], [0.4, -0.166], [0.45, -0.155], [0.472, -0.12], [0.48, -0.06], [0.482, 0], [0.48, 0.06], [0.472, 0.12], [0.45, 0.155], [0.4, 0.166], [0.3, 0.16]];
+const rimProf = [[0.035, 0.178], [0.1, 0.176], [0.17, 0.17], [0.235, 0.15], [0.285, 0.12], [0.305, 0.09], [0.31, -0.14]];
+function latheParts(prof, seg, s) {
+  const geo = new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), seg);
+  const L = [];
+  for (const [r, h] of prof) for (let i = 0; i < seg; i++) { const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2; L.push(r * Math.sin(a0), h, r * Math.cos(a0), r * Math.sin(a1), h, r * Math.cos(a1)); }
+  for (let i = 0; i < seg; i += 2) { const a = i / seg * Math.PI * 2; for (let k = 0; k < prof.length - 1; k++) { const [r0, h0] = prof[k], [r1, h1] = prof[k + 1]; L.push(r0 * Math.sin(a), h0, r0 * Math.cos(a), r1 * Math.sin(a), h1, r1 * Math.cos(a)); } }
+  const grid = lines(L);
+  geo.rotateX(s * Math.PI / 2); grid.rotateX(s * Math.PI / 2);
+  return { geo, grid };
+}
+function wheel(x, s) {
+  const g = new THREE.Group(); g.position.set(x, WR, s * 1.0); vehicle.add(g);
+  const t = latheParts(tireProf, 40, s); part(t.geo, M.tire, { parent: g, grid: t.grid, threshold: 40 });
+  const r = latheParts(rimProf, 32, s); part(r.geo, M.rim, { parent: g, grid: r.grid, threshold: 40 });
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + Math.PI / 8, c = new THREE.CircleGeometry(0.034, 12);
+    if (s < 0) c.rotateY(Math.PI);
+    part(c, M.dark, { parent: g, pos: [0.205 * Math.cos(a), 0.205 * Math.sin(a), s * 0.167], threshold: 10 });
+  }
+  const hub = new THREE.CylinderGeometry(0.075, 0.085, 0.05, 16); hub.rotateX(Math.PI / 2);
+  part(hub, M.alu, { parent: g, pos: [0, 0, s * 0.19] });
   wheels.push(g);
 }
-both(s => { wheel(AX_F, s * 1.0); wheel(AX_R, s * 1.0); });
+both(s => { wheel(AX_F, s); wheel(AX_R, s); });
 
 // ---------- Aufbau ----------
-box(BX0, BX1, HD0, HD1, -BW, BW, M.red, { grid: 0.25 });                   // Kopfteil mit Schriftzug und Dach
-box(BX0 - 0.06, -2.6, SK1, HD0, -CORE, CORE, M.grey, { grid: 0.25 });         // Mittelwand zwischen den Geräteräumen
-box(BX0, -1.22, SK0, SK1, -BW, BW, M.red, { grid: 0.25 });                   // Unterflur vorne
-box(-2.48, BX1, SK0, SK1, -BW, BW, M.red, { grid: 0.25 });                   // Unterflur hinten
-box(-1.22, -2.48, 0.98, SK1, -BW, BW, M.red);                                 // über dem Hinterrad
-for (const [a, b] of [[BX0, BX0 - 0.06], [-0.99, -1.05], [-2.6, -2.66]]) box(a, b, SK1, HD0, -BW, BW, M.red); // Säulen
-both(s => box(-2.66, BX1, SK1, HD0, s * 0.85, s * BW, M.red, { grid: 0.25 })); // Seitenwände Heckgeräteraum
+// Kanten gerundet wie beim Aufbau auf den Fotos: Dachkante, untere Kante, hintere senkrechte Ecken
+rbox(BX0, BX1, HD0, HD1, -BW, BW, M.red, { rt: 0.09, rb: 0.012, rf: 0.04, rr: 0.09 });             // Kopfteil mit Schriftzug und Dach
+// Fachaufteilung nach Gerätewart: links G1 (volle Höhe), G3, U1 · rechts G2, U2, G4, U3 · Heck G5
+const XR = -3.2;                                                                                    // Ende der langen Seitenfächer
+box(BX0 - 0.06, -2.6, SK1, HD0, -CORE, CORE, M.grey, { grid: 0.25 });                              // Mittelwand zwischen den Geräteräumen
+both(s => box(-2.6, XR, SK1, HD0, s * (CORE - 0.03), s * CORE, M.grey, { grid: 0.25 }));           // Trennwand Heckraum / Seitenfach
+rbox(BX0, -1.22, SK0, SK1, -CORE, CORE, M.red, { rt: 0.012, rb: 0.06, rf: 0.04, rr: 0.012 });      // Unterflur vorne (Mitte)
+rbox(-2.48, BX1, SK0, SK1, -CORE, CORE, M.red, { rt: 0.012, rb: 0.06, rf: 0.012, rr: 0.09 });      // Unterflur hinten (Mitte)
+box(-1.22, -2.48, 0.98, SK1, -BW, BW, M.red);                                                       // über dem Hinterrad
+rbox(BX0, BX0 - 0.06, SK1, HD0, -BW, BW, M.red, { rt: 0.01, rb: 0.01, rf: 0.04, rr: 0.01, step: 0.06 }); // vordere Säule
+box(BX0, BX0 - 0.06, SK0, SK1, -BW, -CORE, M.red);                                                  // vordere Säule unten links (neben G1)
+box(-0.99, -1.05, SK1, HD0, -BW, BW, M.red);                                                        // Säule zwischen vorne und hinten
+box(-0.99, -1.22, SK0, SK1, -BW, -CORE, M.red);                                                     // links hinter G1
 both(s => {
-  decal(4.0, 0.25, 2048, textDraw('FEUERWEHR MARIAKIRCHEN'), { pos: [(BX0 + BX1) / 2, 2.9, s * (BW + 0.005)], rotY: s > 0 ? 0 : Math.PI });
-  decal(0.33, 1.68, 64, chevronDraw(s), { pos: [BX1 - 0.005, 1.9, s * 1.025], rotY: -Math.PI / 2 });
-  box(BX0, -1.22, 0.77, 0.81, s * BW, s * (BW + 0.006), M.yellow, { pick: false });
-  box(-2.48, BX1, 0.77, 0.81, s * BW, s * (BW + 0.006), M.yellow, { pick: false });
+  rbox(XR, BX1, SK0, HD0, s * 0.85, s * BW, M.red, { rt: 0.01, rb: 0.06, rf: 0.01, rr: 0.09, plan: s > 0 ? 'pos' : 'neg' }); // hintere Ecksäulen
+  box(XR, BX1, SK0, SK1, s * CORE, s * 0.85, M.red);                                                // unter dem Heckrollladen
+  decal(4.0, 0.2, 2048, textDraw('FEUERWEHR MARIAKIRCHEN'), { pos: [(BX0 + BX1) / 2, 2.86, s * (BW + 0.005)], rotY: s > 0 ? 0 : Math.PI });
+  decal(0.24, 1.68, 64, chevronDraw(s), { pos: [BX1 - 0.005, 1.9, s * 0.975], rotY: -Math.PI / 2 });
+  box(XR, BX1 + 0.09, 0.82, 0.86, s * BW, s * (BW + 0.006), M.yellow, { pick: false });
 });
-// Dachkästen, Blaulichter am Aufbau
-both(s => box(-2.25, -3.3, HD1, 3.38, s * 0.08, s * 1.1, M.alu, { grid: 0.12 }));
+box(-0.99, -1.22, 0.82, 0.86, -BW, -(BW + 0.006), M.yellow, { pick: false });
+// Radlauf hinten, Schmutzfänger, Tank
 both(s => {
-  box(-3.2, -3.36, HD1, 3.15, s * 1.0, s * 1.18, blueS[s > 0 ? 0 : 1], { holo: blueH[s > 0 ? 0 : 1] });
-  box(0.52, 0.7, HD1, 3.15, s * 1.0, s * 1.18, blueS[s > 0 ? 1 : 0], { holo: blueH[s > 0 ? 1 : 0] });
+  const fs = new THREE.Shape(); fs.absarc(0, 0, 0.565, 0, Math.PI, false); fs.absarc(0, 0, 0.52, Math.PI, 0, true);
+  const fg = new THREE.ExtrudeGeometry(fs, { depth: 0.36, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 2, curveSegments: 28 });
+  fg.translate(0, 0, -0.18);
+  part(fg, M.black, { pos: [AX_R, WR, s * 1.02], threshold: 30 });
+  box(AX_R - 0.6, AX_R - 0.63, 0.2, 0.75, s * 0.85, s * 1.17, M.black, { pick: false });
+  box(AX_F - 0.64, AX_F - 0.66, 0.25, 0.62, s * 0.85, s * 1.15, M.black, { pick: false });
+});
+rbox(0.5, -0.15, 0.42, 0.74, 0.8, 1.12, M.alu, { rt: 0.05, rb: 0.05, rf: 0.05, rr: 0.05, step: 0.12 });
+// Dachkästen, Blaulichter am Aufbau
+both(s => rbox(-2.25, -3.3, HD1, 3.38, s * 0.08, s * 1.1, M.alu, { rt: 0.03, rb: 0.01, rf: 0.03, rr: 0.03, step: 0.12 }));
+both(s => {
+  box(-3.18, -3.3, HD1, 3.15, s * 0.98, s * 1.12, blueS[s > 0 ? 0 : 1], { holo: blueH[s > 0 ? 0 : 1] });
+  box(0.52, 0.68, HD1, 3.15, s * 0.98, s * 1.12, blueS[s > 0 ? 1 : 0], { holo: blueH[s > 0 ? 1 : 0] });
 });
 // Heck: Stoßfänger mit Trittstufe, Rückleuchten, Abgänge
-box(-3.3, -3.58, 0.45, 0.6, -1.1, 1.1, M.dark, { grid: 0.15 });
+rbox(-3.3, -3.58, 0.45, 0.6, -1.1, 1.1, M.dark, { rt: 0.03, rb: 0.03, rf: 0.02, rr: 0.04, step: 0.15 });
 const tailS = light(0xff1a10, 1.2), tailH = H(0xff3b30, 0.6);
 both(s => {
-  box(BX1, BX1 - 0.03, 0.84, 0.98, s * 0.75, s * 1.12, tailS, { holo: tailH });
+  box(BX1, BX1 - 0.03, 0.88, 1.0, s * 0.75, s * 1.06, tailS, { holo: tailH });
   const o = new THREE.CylinderGeometry(0.07, 0.07, 0.2, 14); o.rotateZ(Math.PI / 2);
   part(o, M.alu, { pos: [BX1 - 0.08, 0.68, s * 0.42] });
 });
@@ -408,76 +576,147 @@ const spot = new THREE.SpotLight(0xffffff, 0, 30, 0.9, 0.5, 1.2);
 head.add(spot); spot.position.set(0.1, 0, 0); spot.target.position.set(6, -3.5, 0); head.add(spot.target);
 
 // ---------- Geräteräume ----------
-// Belegung vereinfacht nach den Fotos
+// Beladung nach der Prüfliste des Gerätewarts (Stand 05.01.2026): [Gerät, Anzahl]
+const LOAD = {
+  G1: [['Straßenbesen', 3], ['Schaufel', 1], ['Mistgabel', 1], ['Kartoffelhacke', 1], ['Aluschaufel', 1], ['Bolzenschneider', 1], ['Holzaxt', 1], ['Spalthammer', 1], ['Hooligantool', 1], ['Bügelsäge', 1], ['Stihl Motorsäge', 1], ['Stihl Keile', 2], ['Stihl Ersatzkette', 1], ['Schuberth Motorsägenhelm', 2], ['Stihl Schnittschutzhose', 1], ['Benzinkanister', 1], ['Hochdrucklöschgerät', 1], ['Pulverlöscher', 1], ['Tauchpumpe', 1], ['PVC-Behälter', 2], ['Mulde', 1], ['230V Steckdose', 1]],
+  G2: [['Makita Akkusäbelsäge', 1], ['Makita Akkubohrschrauber', 1], ['Makita Akku 18V', 3], ['Makita Ladegerät 18V', 1], ['Peli Beleuchtungssystem', 1], ['Euroblitz', 2], ['Heumesssonde kompl. Armatherm', 1], ['Faltsignale', 2], ['Verkehrskegel', 4], ['Ölbindemittel', 2], ['Kabeltrommel', 1], ['230V Steckdose', 1]],
+  G3: [['Hohlstrahlrohr C Turbo 2235 AWG', 3], ['Sammelstück A-BB AWG', 1], ['Schwimmsauger', 1], ['Saugkorb AWG', 1], ['Rauchverschluss BIG F70-115', 1], ['Schlauchbrücken', 2], ['Spanngurt', 2], ['Schlauchtragekorb C Ultra Medic', 1], ['Feuerwehrleinen (rot)', 2]],
+  G4: [['Wagenrettung komplett', 1], ['Werkzeugkiste komplett Baco', 1], ['50m D-Schlauch', 1], ['D-Hohlstrahlrohr AWG', 1], ['Arbeitsleinen (weiß)', 3], ['Feuerwehrleinen (rot)', 3], ['Ersatzschaummittel', 1], ['Ersatzdruckflasche GFO', 1], ['Schaumpistole C-AWG PN16', 1], ['Hohlstrahlrohr B', 1], ['Stützkrümmer AWG', 1], ['Standrohr AWG', 1], ['Hydroschild B', 1], ['Systemtrenner EWE', 1], ['Verteiler B/C/B/C', 1], ['Schlüssel B AWG', 1], ['Schlüssel C AWG', 1]],
+  G5: [['Krankentrage', 1], ['Saugschlauch A', 5], ['Abgasschlauch', 1], ['Kupplungsschlüssel ABC', 2], ['Notbetätigungsschlüssel', 1]],
+  U1: [], U2: [],
+  U3: [['B-Schlauch', 2], ['Verteiler', 1]],
+  MR: [['Adalitelampe L-3000', 2], ['Flir Wärmebildkamera', 1], ['Funkgerät HRT Sepura STP9000', 2], ['Anhaltekelle', 3], ['Blinklampe Acculux SL8', 1], ['Rettungsdecke', 1], ['Notfallrucksack', 1], ['Atemschutzüberwachung mit LEO', 1], ['Atemschutzmaske Ultra Elite', 2], ['Warnweste', 6], ['Schlupf', 1]],
+  FR: [['Adalitelampe L-3000', 2], ['Funkgerät HRT Sepura STP9000', 2], ['Wärmebildkamera Seekterminal', 1], ['Warnweste', 1], ['Verbandstasche MAN', 1]],
+};
+// In FIREWARE (admin/geraete/modell.php) kommt die Beladung live aus der Inventur:
+// window.FW = { comps: { G1: { ort, items: [{ id, name, status, code, serial }] }, … }, focus: { comp, item, id }, links: { item, place, back }, status: { … } }
+// Jedes Gerät steht einzeln da (eigene ID/Code), so wie in der Inventur; ausgemusterte (ausgetauschte) liefert FIREWARE gar nicht erst.
+const FW = window.FW || null;
+const ZONE_IDS = { Mannschaftsraum: 'MR', Fahrerraum: 'FR' };
+if (FW) {
+  for (const k of Object.keys(LOAD)) LOAD[k] = [];
+  for (const [name, f] of Object.entries(FW.comps)) {
+    const key = ZONE_IDS[name] || name;
+    if (key in LOAD) LOAD[key] = f.items.map(it => [it.name, 1, it]);
+  }
+}
 const comps = [];
-function compartment(id, name, label, side, x0, x1, kind) {
-  const c = { id, name, label, open: false, amt: 0 };
+const BLINK = 0xffb21f;
+// Leuchtrahmen, der beim Suchen oder Anklicken blinkt
+function highlight(c, x0, x1, y0, y1, z0, z1) {
+  const g = new THREE.BoxGeometry(Math.abs(x1 - x0), y1 - y0, Math.abs(z1 - z0));
+  c.hlFill = H(BLINK, 0); c.hlLine = new THREE.LineBasicMaterial({ color: BLINK, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
+  const m = new THREE.Mesh(g, c.hlFill); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.renderOrder = 5;
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), c.hlLine); e.renderOrder = 6; m.add(e);
+  vehicle.add(m);
+  return m;
+}
+// type: shutter (Rollladen), flap (Unterflurklappe), rear (Heckrollladen), zone (Bereich im Fahrerhaus)
+function compartment({ id, name, where, type, side = 0, x0, x1, y0 = SK1, y1 = HD0, kind }) {
+  const c = { id, name, where, type, items: LOAD[id] || [], open: false, amt: 0, blink: false, openable: type !== 'zone', ort: FW?.comps[name]?.ort ?? null };
+  const xa = Math.max(x0, x1), xb = Math.min(x0, x1), w = xa - xb, xm = (xa + xb) / 2, h = y1 - y0;
   c.ledS = light(0xffffff, 0); c.ledH = H(0xffffff, 0);
   const inner = new THREE.Group(); vehicle.add(inner);
-  const ib = (a, b, y0, y1, z0, z1, mat, o = {}) => { const m = box(a, b, y0, y1, z0, z1, mat, { ...o, parent: inner }); m.userData.comp = id; return m; };
+  const ib = (a, b, ya, yb, za, zb, mat, o = {}) => { const m = box(a, b, ya, yb, za, zb, mat, { ...o, parent: inner }); m.userData.comp = id; return m; };
+  const cyl = (r, len, pos, axis, mat) => { const g = new THREE.CylinderGeometry(r, r, len, 16); if (axis === 'x') g.rotateZ(Math.PI / 2); if (axis === 'z') g.rotateX(Math.PI / 2); const m = part(g, mat, { parent: inner, pos }); m.userData.comp = id; return m; };
+  const Z = (d0, d1) => [side * (CORE + d0), side * (CORE + d1)];
   const pivot = new THREE.Group(); pivot.userData.comp = id; vehicle.add(pivot);
-  const xa = Math.max(x0, x1), xb = Math.min(x0, x1), w = xa - xb;
-  if (side) {
-    const xm = (xa + xb) / 2;
-    pivot.position.set(xm, HD0, side * (BW + 0.004));
-    const sh = part(new THREE.PlaneGeometry(w, HD0 - SK1), M.shutter, { parent: pivot, pos: [0, -(HD0 - SK1) / 2, 0], rot: [0, side > 0 ? 0 : Math.PI, 0] });
+  c.pivot = pivot;
+
+  if (type === 'shutter' || type === 'flap') {
+    // Rollladen: Drehpunkt oben, rollt hoch · Unterflurklappe: Drehpunkt unten, klappt nach außen ab
+    const flap = type === 'flap', hy = flap ? h / 2 : -h / 2;
+    pivot.position.set(xm, flap ? y0 : y1, side * (BW + 0.004));
+    const sh = part(flap ? new THREE.BoxGeometry(w, h, 0.02) : new THREE.PlaneGeometry(w, h), flap ? M.red : M.shutter, { parent: pivot, pos: [0, hy, flap ? -side * 0.01 : 0], rot: [0, side > 0 ? 0 : Math.PI, 0] });
     sh.userData.comp = id;
-    decal(w, HD0 - SK1, 512, shutterDraw(x0 > -0.5 ? 1 : 2), { parent: sh, pos: [0, 0, 0.004] });
-    c.center = new THREE.Vector3(xm, 1.9, side * BW); c.normal = new THREE.Vector3(0, 0, side);
-    const Z = (d0, d1) => [side * (CORE + d0), side * (CORE + d1)];
-    ib(xa - 0.02, xa - 0.05, SK1 + 0.05, HD0 - 0.05, ...Z(0.55, 0.62), c.ledS, { holo: c.ledH }); // LED-Leiste
-    if (kind === 'hoses') {
-      for (let i = 0; i < 6; i++) { const x = xa - 0.12 - i * 0.13; ib(x, x - 0.09, 1.6, 2.6, ...Z(0.1, 0.55), M.hose); }
-      for (let i = 0; i < 4; i++) { const x = xa - 0.12 - i * 0.13; ib(x, x - 0.09, 1.1, 1.52, ...Z(0.1, 0.55), M.hose); }
-      ib(xb + 0.7, xb + 0.66, SK1, HD0, ...Z(0, 0.6), M.alu);
-      for (let k = 0; k < 4; k++) ib(xb + 0.08, xb + 0.62, 1.1 + k * 0.4, 1.44 + k * 0.4, ...Z(0.05, 0.58), M.grey, { grid: 0.12 });
-    } else if (kind === 'tools') {
-      for (const y of [1.7, 2.25]) ib(xa - 0.03, xb + 0.03, y, y + 0.03, ...Z(0, 0.6), M.alu);
-      for (let k = 0; k < 3; k++) ib(xa - 0.1 - k * 0.5, xa - 0.52 - k * 0.5, 2.28, 2.58, ...Z(0.08, 0.5), M.teal);
-      for (let k = 0; k < 4; k++) ib(xa - 0.12 - k * 0.3, xa - 0.3 - k * 0.3, 1.73, 1.95, ...Z(0.3, 0.55), M.orange);
-      ib(xa - 0.1, xa - 0.45, 1.08, 1.55, ...Z(0.15, 0.4), M.green);
-      const reel = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 20); reel.rotateX(Math.PI / 2);
-      const r = part(reel, M.hose, { parent: inner, pos: [xb + 0.4, 1.36, side * (CORE + 0.35)] }); r.userData.comp = id;
-    } else if (kind === 'scba') {
-      ib(xa - 0.03, xb + 0.03, 2.25, 2.28, ...Z(0, 0.6), M.alu);
-      for (let k = 0; k < 3; k++) {
-        const x = xa - 0.3 - k * 0.5;
-        ib(x + 0.15, x - 0.15, 1.25, 1.95, ...Z(0.05, 0.12), M.black);
-        const cyl = new THREE.CylinderGeometry(0.09, 0.09, 0.62, 14);
-        const m = part(cyl, M.alu, { parent: inner, pos: [x, 1.6, side * (CORE + 0.24)] }); m.userData.comp = id;
-        for (const y of [1.4, 1.75]) ib(x + 0.16, x - 0.16, y, y + 0.05, ...Z(0.12, 0.36), M.yellowGreen);
-      }
-      for (let k = 0; k < 3; k++) ib(xa - 0.1 - k * 0.52, xa - 0.55 - k * 0.52, 2.29, 2.6, ...Z(0.05, 0.55), M.grey, { grid: 0.12 });
+    if (flap) {
+      if (y0 < 0.82) box(-w / 2, w / 2, 0.82 - y0, 0.86 - y0, 0, side * 0.006, M.yellow, { parent: pivot, pick: false });
+      c.anim = e => { pivot.rotation.x = side * 1.45 * e; };
     } else {
-      for (const y of [1.6, 2.2]) ib(xa - 0.03, xb + 0.03, y, y + 0.03, ...Z(0, 0.6), M.alu);
-      for (const [y, hgt] of [[1.08, 0.48], [1.63, 0.5], [2.23, 0.42]]) for (let k = 0; k < 3; k++) ib(xa - 0.1 - k * 0.55, xa - 0.6 - k * 0.55, y, y + hgt, ...Z(0.06, 0.56), M.grey, { grid: 0.12 });
+      decal(w, h, 512, shutterDraw(xa > -0.5 ? 1 : 2), { parent: sh, pos: [0, 0, 0.004] });
+      c.anim = e => { pivot.scale.y = 1 - 0.94 * e; };
     }
-  } else {
-    // Heckgeräteraum mit Tragkraftspritze
+    c.center = new THREE.Vector3(xm, (y0 + y1) / 2, side * BW); c.normal = new THREE.Vector3(0, 0, side);
+    highlight(c, xa, xb, y0, y1, side * (BW - 0.04), side * (BW + 0.03));
+    ib(xa - 0.02, xa - 0.05, y0 + 0.04, y1 - 0.04, ...Z(0.55, 0.62), c.ledS, { holo: c.ledH });   // LED-Leiste
+    if (flap) {
+      ib(xa, xb, y0, y0 + 0.02, ...Z(0, 0.65), M.grey);                                               // Boden
+      ib(xa, xb, y1 - 0.02, y1, ...Z(0, 0.65), M.grey);                                               // Decke
+      for (const x of [xa, xb]) ib(x + 0.015, x - 0.015, y0, y1, ...Z(0, 0.65), M.grey);              // Stirnwände
+    } else {
+      ib(xa, xb, y0, y0 + 0.03, ...Z(0, 0.65), M.grey);                                               // Boden
+      for (const x of [xa, xb]) ib(x + 0.01, x - 0.02, y0, y1, ...Z(0, 0.65), M.grey);                // Stirnwände
+    }
+    // Einbauten, vereinfacht nach der Beladung
+    if (kind === 'g1') {
+      for (let k = 0; k < 5; k++) cyl(0.018, 1.5, [xa - 0.1 - k * 0.1, y0 + 0.85, side * (CORE + 0.08)], 'y', M.alu);  // Stiele: Besen, Schaufeln, Axt
+      ib(xa - 0.05, xb + 0.05, 2.05, 2.08, ...Z(0, 0.62), M.alu);                                      // Fachboden
+      ib(xa - 0.06, xb + 0.3, 2.09, 2.35, ...Z(0.15, 0.6), M.orange);                                  // Motorsäge
+      ib(xb + 0.26, xb + 0.06, 2.09, 2.3, ...Z(0.2, 0.55), M.yellow);                                  // Helme
+      ib(xa - 0.08, xa - 0.3, y0 + 0.03, y0 + 0.4, ...Z(0.3, 0.6), M.green);                           // Kanister
+      cyl(0.09, 0.5, [xb + 0.15, y0 + 0.3, side * (CORE + 0.45)], 'y', M.hose);                        // Löscher
+      ib(xa - 0.35, xb + 0.05, 1.4, 1.75, ...Z(0.25, 0.6), M.grey, { grid: 0.12 });                    // Tauchpumpe, Behälter
+    } else if (kind === 'g2') {
+      for (const y of [1.6, 2.2]) ib(xa - 0.03, xb + 0.03, y, y + 0.03, ...Z(0, 0.62), M.alu);
+      ib(xa - 0.06, xb + 0.06, 2.23, 2.55, ...Z(0.1, 0.55), M.teal);                                   // Makita-Koffer
+      ib(xa - 0.06, xb + 0.06, 1.63, 1.95, ...Z(0.1, 0.55), M.black);                                  // Peli, Euroblitz
+      for (let k = 0; k < 2; k++) { const g = new THREE.ConeGeometry(0.12, 0.45, 16); const m = part(g, M.orange, { parent: inner, pos: [xa - 0.17 - k * 0.27, y0 + 0.26, side * (CORE + 0.4)] }); m.userData.comp = id; } // Verkehrskegel
+      cyl(0.17, 0.12, [xa - 0.25, y0 + 0.22, side * (CORE + 0.12)], 'z', M.dark);                      // Kabeltrommel
+    } else if (kind === 'g3') {
+      const n = Math.floor((w * 0.45) / 0.13);
+      for (let i = 0; i < n; i++) { const x = xa - 0.12 - i * 0.13; ib(x, x - 0.09, 1.6, 2.6, ...Z(0.1, 0.55), M.hose); }      // Schläuche im Tragekorb
+      ib(xa - 0.05 - n * 0.13, xa - 0.09 - n * 0.13, y0, y1, ...Z(0, 0.62), M.alu);
+      for (const y of [1.55, 2.15]) ib(xa - 0.1 - n * 0.13, xb + 0.05, y, y + 0.03, ...Z(0, 0.62), M.alu);
+      for (let k = 0; k < 3; k++) cyl(0.04, 0.45, [xb + 0.2 + k * 0.25, 1.62, side * (CORE + 0.3)], 'x', M.alu); // Strahlrohre
+      ib(xb + 0.06, xb + 0.5, 2.18, 2.5, ...Z(0.1, 0.55), M.grey, { grid: 0.12 });
+      ib(xa - 0.1, xa - 0.6, y0 + 0.03, 1.5, ...Z(0.1, 0.55), M.grey, { grid: 0.12 });
+    } else if (kind === 'g4') {
+      for (const y of [1.65, 2.25]) ib(xa - 0.03, xb + 0.03, y, y + 0.03, ...Z(0, 0.62), M.alu);
+      ib(xa - 0.06, xa - 0.9, y0 + 0.03, 1.6, ...Z(0.05, 0.6), M.grey, { grid: 0.12 });               // Wagenrettung
+      ib(xa - 0.95, xa - 1.45, y0 + 0.03, 1.4, ...Z(0.1, 0.55), M.dark, { grid: 0.12 });              // Werkzeugkiste
+      cyl(0.045, 0.6, [xb + 0.4, y0 + 0.35, side * (CORE + 0.3)], 'y', M.alu);                         // Standrohr
+      for (let k = 0; k < 4; k++) ib(xa - 0.1 - k * 0.5, xa - 0.55 - k * 0.5, 1.68, 2.1, ...Z(0.08, 0.55), M.grey, { grid: 0.12 });
+      for (let k = 0; k < 6; k++) cyl(0.12, 0.08, [xa - 0.2 - k * 0.3, 2.42, side * (CORE + 0.3)], 'z', k < 3 ? M.hose : M.alu); // Leinenbeutel, Armaturen
+    } else if (kind === 'u3') {
+      for (let k = 0; k < 2; k++) cyl(0.11, 0.6, [xm, y0 + 0.13, side * (CORE + 0.18 + k * 0.24)], 'x', M.hose);   // B-Schläuche
+    }
+  } else if (type === 'rear') {
+    // Heckgeräteraum: Tragkraftspritze, Saugschläuche, Krankentrage
     pivot.position.set(BX1 - 0.004, HD0, 0);
     const sh = part(new THREE.PlaneGeometry(1.7, HD0 - SK1), M.red, { parent: pivot, pos: [0, -(HD0 - SK1) / 2, 0], rot: [0, -Math.PI / 2, 0] });
     sh.userData.comp = id;
     decal(1.7, HD0 - SK1, 512, rearDraw, { parent: sh, pos: [0, 0, 0.004] });
+    c.anim = e => { pivot.scale.y = 1 - 0.94 * e; };
     c.center = new THREE.Vector3(BX1, 1.9, 0); c.normal = new THREE.Vector3(-1, 0, 0);
-    ib(-2.66, -3.3, 2.22, 2.25, -0.84, 0.84, M.alu);
-    ib(-2.75, -3.2, 1.08, 1.88, -0.78, 0.18, M.red, { grid: 0.15 });
-    const fan = new THREE.CylinderGeometry(0.28, 0.28, 0.04, 24); fan.rotateZ(Math.PI / 2);
-    const fm = part(fan, M.grey, { parent: inner, pos: [-3.22, 1.48, -0.3] }); fm.userData.comp = id;
-    ib(-2.8, -3.15, 1.35, 2.05, 0.3, 0.72, M.black);
-    for (let k = 0; k < 5; k++) {
-      const cg = new THREE.CylinderGeometry(0.1, 0.1, 0.5, 16); cg.rotateZ(Math.PI / 2);
-      const m = part(cg, M.alu, { parent: inner, pos: [-3.0, 2.42, -0.6 + k * 0.3] }); m.userData.comp = id;
-    }
-    ib(-3.28, -3.31, SK1 + 0.05, HD0 - 0.05, 0.78, 0.82, c.ledS, { holo: c.ledH });
+    highlight(c, BX1 + 0.04, BX1 - 0.03, SK1, HD0, -0.86, 0.86);
+    ib(-2.6, -3.3, SK1, SK1 + 0.03, -0.55, 0.55, M.grey);
+    ib(-2.66, -3.3, 2.22, 2.25, -0.52, 0.52, M.alu);
+    ib(-2.75, -3.2, 1.08, 1.88, -0.5, 0.15, M.red, { grid: 0.15 });
+    const fan = new THREE.CylinderGeometry(0.26, 0.26, 0.04, 24); fan.rotateZ(Math.PI / 2);
+    const fm = part(fan, M.grey, { parent: inner, pos: [-3.22, 1.48, -0.18] }); fm.userData.comp = id;
+    ib(-2.8, -3.15, 1.35, 2.05, 0.22, 0.5, M.black);
+    for (let k = 0; k < 5; k++) cyl(0.08, 0.5, [-3.0, 2.38, -0.4 + k * 0.2], 'x', M.alu);                 // Saugschläuche
+    ib(-2.66, -3.25, 2.56, 2.62, -0.5, 0.5, M.dark);                                                          // Krankentrage
+    ib(-3.28, -3.31, SK1 + 0.05, HD0 - 0.05, 0.52, 0.55, c.ledS, { holo: c.ledH });
+  } else {
+    // Bereich im Fahrerhaus: unsichtbarer Klickkörper, leuchtet nur beim Blinken
+    const m = highlight(c, x0, x1, y0, y1, -HW - 0.03, HW + 0.03);
+    m.userData.comp = id; pickables.push(m);
+    c.center = new THREE.Vector3(xm, (y0 + y1) / 2, -HW); c.normal = new THREE.Vector3(0, 0, -1);
   }
-  c.pivot = pivot;
   comps.push(c);
+  return c;
 }
-compartment('rv', 'Rechts vorne', 'Werkzeugkoffer, Warnleuchten, Kanister, Schlauchhaspel', 1, BX0 - 0.06, -0.99, 'tools');
-compartment('rh', 'Rechts hinten', 'B-Schläuche, Armaturen, Gerätekästen', 1, -1.05, -2.6, 'hoses');
-compartment('lv', 'Links vorne', 'auf den Fotos geschlossen, Beladung siehe Inventur in FIREWARE', -1, BX0 - 0.06, -0.99, 'generic');
-compartment('lh', 'Links hinten', 'Atemschutzgeräte und Gerätekästen', -1, -1.05, -2.6, 'scba');
-compartment('heck', 'Heck', 'Tragkraftspritze', 0, BX1, -2.66, 'pump');
+compartment({ id: 'G1', name: 'G1', where: 'links vorne, volle Höhe', type: 'shutter', side: -1, x0: BX0 - 0.06, x1: -0.99, y0: SK0, kind: 'g1' });
+compartment({ id: 'G3', name: 'G3', where: 'links hinten', type: 'shutter', side: -1, x0: -1.05, x1: XR, kind: 'g3' });
+compartment({ id: 'U1', name: 'U1', where: 'links hinten, Unterflur', type: 'flap', side: -1, x0: -2.48, x1: XR, y0: SK0, y1: SK1 });
+compartment({ id: 'G2', name: 'G2', where: 'rechts vorne', type: 'shutter', side: 1, x0: BX0 - 0.06, x1: -0.99, kind: 'g2' });
+compartment({ id: 'U2', name: 'U2', where: 'rechts vorne, Unterflur', type: 'flap', side: 1, x0: BX0, x1: -1.22, y0: SK0, y1: SK1 });
+compartment({ id: 'G4', name: 'G4', where: 'rechts hinten', type: 'shutter', side: 1, x0: -1.05, x1: XR, kind: 'g4' });
+compartment({ id: 'U3', name: 'U3', where: 'rechts hinten, Unterflur', type: 'flap', side: 1, x0: -2.48, x1: XR, y0: SK0, y1: SK1, kind: 'u3' });
+compartment({ id: 'G5', name: 'G5', where: 'Heck', type: 'rear' });
+compartment({ id: 'MR', name: 'Mannschaftsraum', where: 'Fahrerhaus hinten', type: 'zone', x0: 1.62, x1: 0.82, y0: 0.95, y1: 2.72 });
+compartment({ id: 'FR', name: 'Fahrerraum', where: 'Fahrerhaus vorne', type: 'zone', x0: 3.12, x1: 1.66, y0: 0.95, y1: 2.72 });
 
 // ---------- Umgebung ----------
 const env = new THREE.Group(); scene.add(env);
@@ -547,25 +786,44 @@ const INFO = [
   ['Fahrgestell', 'MAN TGL 8.220'],
   ['Kabine', 'Staffelkabine mit 4 Türen'],
   ['Aufbau', 'Furtner + Ammer'],
-  ['Ausstattung', 'Tragkraftspritze im Heck, Lichtmast, 4 seitliche Geräteräume mit Rollläden'],
+  ['Ausstattung', 'Geräteräume G1–G5 mit Rollläden, Unterflurfächer U1–U3, Lichtmast'],
 ];
-function showInfo(c) {
-  $('info').innerHTML = '<dl>' + INFO.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')
-    + (c ? `<dt class="hl">Geräteraum</dt><dd class="hl">${c.name}: ${c.label}</dd>` : '')
-    + '</dl><p class="note">Modell vereinfacht nach Fotos, Maße geschätzt.</p>';
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+function showInfo(c, mark = '', markId = null) {
+  if (!c) {
+    $('info').innerHTML = '<dl>' + INFO.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')
+      + `</dl><p class="note">Modell vereinfacht nach Fotos, Maße geschätzt. ${FW ? 'Beladung aus der Inventur.' : 'Beladung laut Prüfliste vom 05.01.2026.'}</p>`;
+    return;
+  }
+  // In FIREWARE: jedes Gerät einzeln, verlinkt, mit Code (ID auf dem Etikett); Zustand sichtbar, wenn nicht einsatzbereit
+  const row = ([n, k, g]) => {
+    const hit = markId ? g?.id === markId : mark && itemText(n, g).includes(mark);
+    const cls = [hit ? 'hit' : '', g && g.status !== 'ok' ? 'bad' : ''].filter(Boolean).join(' ');
+    const label = g ? `<a href="${esc(FW.links.item + g.id)}">${esc(n)}</a>` : esc(n);
+    const state = g && g.status !== 'ok' ? ` <em>${esc(FW.status[g.status] || g.status)}</em>` : '';
+    return `<li${cls ? ` class="${cls}"` : ''}><span>${label}${state}</span><span class="code">${g ? esc(g.code) : k > 1 ? '×' + k : ''}</span></li>`;
+  };
+  const list = c.items.length ? '<ul class="items">' + c.items.map(row).join('') + '</ul>'
+    : `<p class="note">${FW ? 'In der Inventur liegt hier nichts.' : 'Keine Beladung in der Prüfliste.'}</p>`;
+  const open = FW && c.ort ? ` <a class="more" href="${esc(FW.links.place + c.ort)}">im Explorer</a>` : '';
+  $('info').innerHTML = `<p class="comp"><b>${esc(c.name)}</b> · ${esc(c.where)}${open}</p>${list}`;
+  $('info').querySelector('li.hit')?.scrollIntoView({ block: 'nearest' }); // gesuchtes Gerät in langen Fächern sichtbar machen
 }
 showInfo();
 const pressed = (b, v) => b.setAttribute('aria-pressed', String(v));
 let driving = false, speed = 0, offset = 0, blueOn = true, mastOut = false, mastAmt = 0, selected = false, tween = null;
 
-function select(on, comp) {
+// Auswahl: gewähltes Fach blinkt, Inhalt steht im Infofeld
+function select(on, comp, mark = '', markId = null) {
   selected = on; rings.visible = on;
-  showInfo(on ? comp : null);
+  comps.forEach(k => { k.blink = on && k === comp; });
+  showInfo(on ? comp : null, mark, markId);
   if (!on) return;
   controls.autoRotate = false;
   if (comp) {
+    $('ui').classList.add('open');
     const tgt = comp.center.clone();
-    const pos = tgt.clone().add(comp.normal.clone().multiplyScalar(5.2)).add(new THREE.Vector3(comp.normal.z ? 1.8 : 0, 1.4, comp.normal.x ? 2.2 : 0));
+    const pos = tgt.clone().add(comp.normal.clone().multiplyScalar(5.2)).add(new THREE.Vector3(comp.normal.z ? (tgt.x < -1.5 ? -1.4 : 1.8) : 0, tgt.y < 1.2 ? 0.8 : 1.4, comp.normal.x ? 2.2 : 0)); // hintere Fächer von hinten, damit das Rad nicht verdeckt
     startTween(pos, tgt);
   } else {
     const dir = camera.position.clone().sub(controls.target).normalize();
@@ -575,9 +833,28 @@ function select(on, comp) {
 }
 function startTween(toP, toT) { tween = { t: 0, fromP: camera.position.clone(), fromT: controls.target.clone(), toP, toT }; }
 function toggleComp(c, force) {
+  if (!c.openable) return;
   c.open = force ?? !c.open;
-  pressed($('bComps'), comps.every(k => k.open));
+  pressed($('bComps'), comps.filter(k => k.openable).every(k => k.open));
 }
+// Suche nach Gerät oder Fach: alle Treffer-Fächer blinken, Klick auf einen Treffer fährt hin
+// Suchtext eines Geräts: Name, in FIREWARE auch Code (ID) und Seriennummer
+const itemText = (n, g) => norm([n, g?.code, g?.serial].filter(Boolean).join(' '));
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+function search(raw) {
+  const q = norm(raw), out = [];
+  if (q) for (const c of comps) {
+    if (norm(c.name).includes(q) || norm(c.id) === q) out.push({ c, label: `${c.name} · ${c.where}`, mark: '' });
+    for (const [n, k, g] of c.items) if (itemText(n, g).includes(q)) out.push({ c, label: g ? `${n} · ${g.code}` : `${n}${k > 1 ? ' ×' + k : ''}`, mark: q, id: g?.id ?? null });
+  }
+  const hitComps = new Set(out.map(r => r.c));
+  if (q) { selected = false; rings.visible = false; comps.forEach(k => { k.blink = hitComps.has(k); }); }
+  else select(false);
+  $('hits').innerHTML = out.slice(0, 12).map((r, i) => `<li><button type="button" data-i="${i}"><b>${esc(r.c.type === 'zone' ? r.c.name : r.c.id)}</b><span>${esc(r.label)}</span></button></li>`).join('')
+    + (q && !out.length ? '<li class="none">Nichts gefunden</li>' : '') + (out.length > 12 ? `<li class="none">… und ${out.length - 12} weitere</li>` : '');
+  $('hits').onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = out[+b.dataset.i]; toggleComp(r.c, true); select(true, r.c, r.mark, r.id); };
+}
+$('q').addEventListener('input', e => search(e.target.value));
 controls.addEventListener('start', () => { tween = null; controls.autoRotate = false; });
 
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
@@ -597,10 +874,16 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (c) { toggleComp(c); select(true, c); } else select(true);
 });
 
+// Aus FIREWARE aufgerufen: Rückweg zeigen und das gesuchte Gerät bzw. Fach gleich öffnen und blinken lassen
+if (FW) {
+  if (FW.links.back) { $('fwBack').href = FW.links.back; $('fwBack').hidden = false; }
+  const c = FW.focus?.comp && comps.find(k => k.id === (ZONE_IDS[FW.focus.comp] || FW.focus.comp));
+  if (c) { toggleComp(c, true); select(true, c, '', FW.focus.id); }
+}
 $('bInfo').onclick = () => $('ui').classList.toggle('open');
 $('bDrive').onclick = e => { driving = !driving; pressed(e.currentTarget, driving); };
 $('bMode').onclick = e => { setMode(mode === 'holo' ? 'solid' : 'holo'); pressed(e.currentTarget, mode === 'solid'); };
-$('bComps').onclick = () => { const open = !comps.every(k => k.open); comps.forEach(k => toggleComp(k, open)); };
+$('bComps').onclick = () => { const open = !comps.filter(k => k.openable).every(k => k.open); comps.forEach(k => toggleComp(k, open)); };
 $('bMast').onclick = e => { mastOut = !mastOut; pressed(e.currentTarget, mastOut); };
 $('bBlue').onclick = e => { blueOn = !blueOn; pressed(e.currentTarget, blueOn); };
 $('bReset').onclick = () => { select(false); const p = HOME_POS.clone(); if (innerWidth < 820) p.multiplyScalar(1.45); startTween(p, HOME_TGT.clone()); controls.autoRotate = true; };
@@ -631,8 +914,10 @@ renderer.setAnimationLoop(() => {
   // Geräteräume: Rollläden fahren hoch, Licht geht an
   for (const c of comps) {
     c.amt = THREE.MathUtils.clamp(c.amt + (c.open ? 1 : -1) * dt * 1.5, 0, 1);
-    c.pivot.scale.y = 1 - 0.94 * ease(c.amt);
+    if (c.anim) c.anim(ease(c.amt));
     c.ledS.emissiveIntensity = c.amt * 4; c.ledH.opacity = c.amt;
+    const b = c.blink ? 0.5 + 0.5 * Math.sin(t * 7) : 0;
+    c.hlFill.opacity = b * 0.3; c.hlLine.opacity = b;
   }
   // Lichtmast
   mastAmt = THREE.MathUtils.clamp(mastAmt + (mastOut ? 1 : -1) * dt * 0.6, 0, 1);

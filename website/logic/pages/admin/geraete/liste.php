@@ -93,6 +93,9 @@ if ($item && $item['status'] !== 'ausgemustert') {
         if ($write) $tools[] = ['inventory', 'Inventur', 'inventur.php?neu'];
     }
 }
+// Liegt das Gerät bzw. der Standort in einem Fahrzeug mit 3D-Modell: dort zeigen (das Fach blinkt)
+if ($item && $item['status'] !== 'ausgemustert' && gw_model($item['location_id'])) $tools[] = ['package', '3D-Modell', "modell.php?geraet={$item['id']}"];
+elseif (!$item && !$flat && $place && gw_model($place)) $tools[] = ['package', '3D-Modell', "modell.php?ort=$place"];
 // Standort eines Fahrzeugs (QR-Code im Fahrzeug): von hier direkt ins Fahrtenbuch und zum Fahrzeug
 if ($place && !$item) {
     $vehicleOf = db()->prepare('SELECT id FROM fz_vehicles WHERE location_id = ? AND archived = 0');

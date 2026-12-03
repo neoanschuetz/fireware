@@ -319,3 +319,43 @@ function gw_boxes(int $parent): array {
 function gw_explore(?int $place = null, ?int $item = null): string {
     return 'liste.php' . (($q = http_build_query(array_filter(['ort' => $place, 'geraet' => $item]))) ? "?$q" : '');
 }
+
+// ---------- 3D-Modell ----------
+// Fahrzeuge mit interaktivem Modell (logic/modelle/<slug>.html) und den Fächern darin. Ein Standort unter dem Fahrzeug,
+// der so heißt wie ein Fach (G1, U3, Mannschaftsraum …), ist dieses Fach; alles darunter liegt mit darin.
+const GW_MODELS = [
+    'tsf-w' => ['G1', 'G2', 'G3', 'G4', 'G5', 'U1', 'U2', 'U3', 'Fahrerraum', 'Mannschaftsraum'],
+];
+
+// Modell zum Standort: ['slug', 'root' => Fahrzeug-Standort, 'fach' => Name des Fachs oder null, 'faecher' => [Name => Standort-id]]
+// oder null. Das Fahrzeug findet sich über fz_vehicles.location_id, sonst über den Namen des obersten Standorts (TSF-W …).
+function gw_model(?int $place): ?array {
+    $locs = gw_locations();
+    $path = [];
+    for ($p = $place; $p !== null && isset($locs[$p]) && count($path) < 20; $p = $locs[$p]['parent_id']) $path[] = $p;
+    if (!$path) return null;
+    $norm = fn(string $s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower($s));
+    $slug = null;
+    $root = end($path);
+    $q = db()->prepare('SELECT slug FROM fz_vehicles WHERE location_id = ?');
+    foreach ($path as $p) {
+        $q->execute([$p]);
+        if (($s = $q->fetchColumn()) !== false && isset(GW_MODELS[$s])) { $slug = $s; $root = $p; break; }
+    }
+    if ($slug === null) foreach (GW_MODELS as $s => $_) if (str_starts_with($norm($locs[$root]['name']), $norm($s))) $slug = $s;
+    if ($slug === null || !is_file(__DIR__ . "/modelle/$slug.html")) return null;
+    // Fächer: der erste Standort unter dem Fahrzeug (in jeder Tiefe), der wie ein Fach heißt
+    $names = array_combine(array_map($norm, GW_MODELS[$slug]), GW_MODELS[$slug]);
+    $faecher = [];
+    $walk = function (int $id) use (&$walk, &$faecher, $names, $norm) {
+        foreach (gw_children($id) as $c) {
+            $name = $names[$norm($c['name'])] ?? null;
+            if ($name !== null && !isset($faecher[$name])) $faecher[$name] = $c['id'];
+            else $walk($c['id']);
+        }
+    };
+    $walk($root);
+    $fach = null;
+    foreach ($path as $p) if (($n = array_search($p, $faecher, true)) !== false) $fach = $n;
+    return ['slug' => $slug, 'root' => $root, 'fach' => $fach, 'faecher' => $faecher];
+}
