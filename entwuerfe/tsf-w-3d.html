@@ -28,6 +28,7 @@ canvas{display:block;touch-action:none}
 #info .items .code{font:11px/1.6 ui-monospace,Consolas,monospace;color:#7fb3c4;letter-spacing:.04em}
 #fwBack{display:inline-block;margin:0 0 6px;color:#8fe6ff;font-size:12.5px;text-decoration:none}
 #fwBack:hover{text-decoration:underline}
+#fwBack[hidden]{display:none}
 #search{margin-top:10px}
 #q{width:100%;box-sizing:border-box;font:inherit;font-size:13px;color:#fff;background:rgba(0,0,0,.3);border:1px solid rgba(127,233,255,.4);padding:6px 8px;border-radius:0;outline:none}
 #q:focus{border-color:var(--c)}
@@ -599,6 +600,9 @@ if (FW) {
     const key = ZONE_IDS[name] || name;
     if (key in LOAD) LOAD[key] = f.items.map(it => [it.name, 1, it]);
   }
+} else {
+  // Ohne FIREWARE (Entwurf): auch hier jedes Gerät einzeln, durchnummeriert (IDs vergibt erst die Inventur)
+  for (const k of Object.keys(LOAD)) LOAD[k] = LOAD[k].flatMap(([n, k]) => Array.from({ length: k }, (_, i) => [n, 1, null, k > 1 ? `${i + 1}/${k}` : '']));
 }
 const comps = [];
 const BLINK = 0xffb21f;
@@ -796,12 +800,12 @@ function showInfo(c, mark = '', markId = null) {
     return;
   }
   // In FIREWARE: jedes Gerät einzeln, verlinkt, mit Code (ID auf dem Etikett); Zustand sichtbar, wenn nicht einsatzbereit
-  const row = ([n, k, g]) => {
+  const row = ([n, k, g, nr]) => {
     const hit = markId ? g?.id === markId : mark && itemText(n, g).includes(mark);
     const cls = [hit ? 'hit' : '', g && g.status !== 'ok' ? 'bad' : ''].filter(Boolean).join(' ');
     const label = g ? `<a href="${esc(FW.links.item + g.id)}">${esc(n)}</a>` : esc(n);
     const state = g && g.status !== 'ok' ? ` <em>${esc(FW.status[g.status] || g.status)}</em>` : '';
-    return `<li${cls ? ` class="${cls}"` : ''}><span>${label}${state}</span><span class="code">${g ? esc(g.code) : k > 1 ? '×' + k : ''}</span></li>`;
+    return `<li${cls ? ` class="${cls}"` : ''}><span>${label}${state}</span><span class="code">${g ? esc(g.code) : nr || ''}</span></li>`;
   };
   const list = c.items.length ? '<ul class="items">' + c.items.map(row).join('') + '</ul>'
     : `<p class="note">${FW ? 'In der Inventur liegt hier nichts.' : 'Keine Beladung in der Prüfliste.'}</p>`;
@@ -845,7 +849,7 @@ function search(raw) {
   const q = norm(raw), out = [];
   if (q) for (const c of comps) {
     if (norm(c.name).includes(q) || norm(c.id) === q) out.push({ c, label: `${c.name} · ${c.where}`, mark: '' });
-    for (const [n, k, g] of c.items) if (itemText(n, g).includes(q)) out.push({ c, label: g ? `${n} · ${g.code}` : `${n}${k > 1 ? ' ×' + k : ''}`, mark: q, id: g?.id ?? null });
+    for (const [n, k, g, nr] of c.items) if (itemText(n, g).includes(q)) out.push({ c, label: g ? `${n} · ${g.code}` : `${n}${nr ? ' · ' + nr : ''}`, mark: q, id: g?.id ?? null });
   }
   const hitComps = new Set(out.map(r => r.c));
   if (q) { selected = false; rings.visible = false; comps.forEach(k => { k.blink = hitComps.has(k); }); }
