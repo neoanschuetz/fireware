@@ -6,7 +6,6 @@
 require __DIR__ . '/../../../kasse.php';
 require __DIR__ . '/../../../pdf.php';
 $user = ks_page('../../login.php');
-ks_audit_tables();
 $db = db();
 $auditor = ks_auditor();
 $years = ks_years();

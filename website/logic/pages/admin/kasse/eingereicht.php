@@ -4,7 +4,6 @@
 // „Ablehnen“ mit Begründung; das Mitglied bekommt jeweils eine E-Mail. ?id=… hebt eine hervor.
 require __DIR__ . '/../../../kasse.php';
 $user = ks_page('../../login.php');
-ks_receipts_table();
 $db = db();
 $write = ks_write();
 

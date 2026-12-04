@@ -6,7 +6,6 @@ require __DIR__ . '/../../../kasse.php';
 require __DIR__ . '/../../../dokumente.php';
 require_once __DIR__ . '/../../../geraete.php'; // gw_url für den Link in der E-Mail
 $user = auth_require('../../login.php');
-ks_receipts_table();
 $db = db();
 
 if (isset($_GET['datei'])) {

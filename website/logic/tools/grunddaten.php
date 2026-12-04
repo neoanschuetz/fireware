@@ -1,9 +1,10 @@
 <?php
-// Baut das Starterskript ~/ff-m/grunddaten.sql (liegt außerhalb von website/, nicht in Git): erst ALLE Tabellen der gewählten
-// Datenbank löschen, dann tools/schema.sql einspielen, dann den ersten Admin anlegen.
+// Baut das Starterskript grunddaten.sql neben website/ (nicht in Git) für eine neue Datenbank, auch auf dem Server: erst ALLE
+// Tabellen der gewählten Datenbank löschen, dann den Grundstand tools/schema.sql einspielen, dann den ersten Admin anlegen.
+// Die Migrationen (logic/migrations/) spielt die Website beim ersten Aufruf selbst ein.
 //   php logic/tools/grunddaten.php
 // Der Admin (E-Mail, Passwort-Hash) wird aus der bisherigen grunddaten.sql übernommen; gibt es keine, entsteht ein Zufallspasswort,
-// das einmal ausgegeben wird. Nach jeder Änderung an schema.sql neu bauen.
+// das einmal ausgegeben wird.
 if (PHP_SAPI !== 'cli') exit;
 $target = dirname(__DIR__, 3) . '/grunddaten.sql';
 $schema = file_get_contents(__DIR__ . '/schema.sql');
@@ -24,7 +25,8 @@ $out = <<<SQL
 -- von FIREWARE einspielen, nie in eine, die noch etwas anderes enthält (z. B. die alte Website).
 -- Angelegt werden alle Tabellen, Rollen, Mustertexte, Dokumentkategorien, Alben, die drei Fahrzeuge mit Bildern
 -- (Dateien in assets/galerie/) und der erste Admin. NICHT in Git (enthält den Passwort-Hash des ersten Admins).
--- Gebaut mit: php logic/tools/grunddaten.php (nach jeder Änderung an logic/tools/schema.sql neu bauen).
+-- Gebaut mit: php logic/tools/grunddaten.php. Danach die Website einmal aufrufen: sie spielt die Migrationen (logic/migrations/) ein;
+-- dafür braucht ihr Datenbank-Benutzer CREATE, ALTER, INDEX und REFERENCES.
 
 -- 1. Alles löschen, was in dieser Datenbank liegt (auch Tabellen älterer Fassungen)
 SET FOREIGN_KEY_CHECKS = 0;

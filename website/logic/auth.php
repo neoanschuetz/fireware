@@ -290,7 +290,7 @@ function auth_require(string $login, ?string $permission = null): array {
 
 // Alle Rechte (Werte der Spalten roles.permissions = schreiben, roles.read_permissions = lesen) mit Namen und Erklärung
 // für die Rollenverwaltung (pages/admin/rollen.php).
-// Ein neues Recht kommt immer mit neuem Code: hier eintragen und in tools/schema.sql zum SET hinzufügen.
+// Ein neues Recht kommt immer mit neuem Code: hier eintragen und per Migration (logic/migrations/) zum SET hinzufügen.
 const AUTH_RIGHTS = [
     'benutzer'   => ['Benutzer und Rollen', 'Konten anlegen, Rollen und Rechte vergeben, alle Erinnerungen einstellen'],
     'geraete'    => ['Inventur', 'Geräte, Standorte, Prüfungen, Inventuren, Ausgabe und Rückgabe'],

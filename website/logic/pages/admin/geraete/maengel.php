@@ -6,7 +6,6 @@
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
 $db = db();
-gw_defects_general();
 $full = gw_full();
 $itemId = isset($_GET['geraet']) ? (int) $_GET['geraet'] : null;
 $item = $itemId ? gw_item($itemId) : null;

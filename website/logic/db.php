@@ -12,5 +12,7 @@ function db(): PDO {
         PDO::ATTR_EMULATE_PREPARES => false,
         PDO::ATTR_TIMEOUT => 5, // nicht erreichbare Datenbank: nach 5 Sekunden Fehler statt endlos warten
     ]);
+    // Fehlende Migrationen (logic/migrations/) einspielen, bevor irgendetwas die Datenbank benutzt
+    if (!defined('FW_NO_AUTO_MIGRATE')) { require_once __DIR__ . '/migrate.php'; db_migrate($pdo); }
     return $pdo;
 }

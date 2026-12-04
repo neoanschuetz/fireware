@@ -1,6 +1,6 @@
 <?php
 // Die Anwendungen von FIREWARE. Jede erscheint unter „Start“ (mit 'icon' aus icons.php) und als ein Punkt in der Kopfzeile,
-// wenn der Angemeldete die Berechtigung 'can' hat (Spalte roles.permissions, siehe tools/schema.sql).
+// wenn der Angemeldete die Berechtigung 'can' hat (Spalte roles.permissions, siehe tools/schema.sql und logic/migrations/).
 // 'href' ist ihr Ordner ab pages/admin/ (fehlt er, führt „Start“ zum ersten Unterpunkt). 'can' darf eine Liste sein (eine davon reicht). 'pages' liefert ihre Unterpunkte (Pfad ab pages/admin/ => Name),
 // die in der Kopfzeile als Menü aufklappen; eine Gruppe ist Pfad => [Name, [Pfad => Name]] wie in header.php,
 // mit true als drittem Wert öffnet der Punkt in einem neuen Tab (auch ohne Unterpunkte: [Name, [], true]).

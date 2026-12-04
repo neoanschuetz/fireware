@@ -30,7 +30,6 @@ if (gw_full()) {
         [$items, 'Geräte im Bestand', 'liste.php', false],
     ];
 } else {
-    gw_defects_general();
     $q = $db->prepare("SELECT d.id, d.text, d.created_at, d.resolved_at, d.item_id, COALESCE(i.name, 'Allgemeiner Mangel') AS name FROM gw_defects d LEFT JOIN gw_items i ON i.id = d.item_id WHERE d.reported_by = ? ORDER BY d.created_at DESC LIMIT 20");
     $q->execute([$user['id']]);
     $mine = $q->fetchAll();

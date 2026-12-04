@@ -1,12 +1,14 @@
--- Datenbank von FIREWARE (Verwaltungsbereich). Einspielen (als root, legt Tabellen an): mysql <datenbank> < logic/tools/schema.sql
--- Die Datei lässt sich erneut einspielen, ohne Daten zu verlieren.
+-- Datenbank von FIREWARE (Verwaltungsbereich): GRUNDSTAND für neue Installationen. Einspielen: mysql <datenbank> < logic/tools/schema.sql
+-- bzw. für den Server als Starterskript gebaut (logic/tools/grunddaten.php). Die Datei lässt sich erneut einspielen, ohne Daten zu verlieren.
+-- NICHT MEHR ÄNDERN: jede Änderung an der Datenbank ist eine Migration in logic/migrations/ (siehe logic/migrate.php); die App
+-- spielt sie auf jeder Datenbank selbst ein, auch auf einer neuen aus dieser Datei.
 -- Rollen und Benutzer pflegt der Admin in FIREWARE (Admin ▸ Rollen / Benutzer); den ersten Admin: logic/tools/benutzer.php.
 -- Die Rollen unten sind nur der Anfangsstand: erneutes Einspielen ändert vorhandene Rollen nicht.
 
 CREATE TABLE IF NOT EXISTS roles (
     id          TINYINT UNSIGNED PRIMARY KEY,
     name        VARCHAR(60) NOT NULL UNIQUE,
-    -- Was die Rolle im Verwaltungsbereich darf; neue Rechte in beiden SETs und in AUTH_RIGHTS (logic/auth.php) ergänzen,
+    -- Was die Rolle im Verwaltungsbereich darf; neue Rechte per Migration in beiden SETs und in AUTH_RIGHTS (logic/auth.php) ergänzen,
     -- abfragen mit auth_can() (lesen) bzw. auth_can_write() (schreiben).
     -- geraete: Inventur vollständig (Geräte, Standorte, Prüfungen, Inventur, Einstellungen); maengel: Geräte ansehen und Mängel melden
     -- mitglieder: Kartei mit Stammdaten und Verein; personal: Kartei mit Stammdaten und Dienstakte (uebungen sieht dort nur die Jugend)
@@ -107,7 +109,6 @@ CREATE TABLE IF NOT EXISTS gw_codes (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Etiketten, die nicht mehr lesbar sind (n.i.O.) und getauscht werden müssen; kein Eintrag = i.O.
--- Legt auch logic/geraete.php bei Bedarf an (gw_label_table), damit bestehende Installationen nichts einspielen müssen.
 CREATE TABLE IF NOT EXISTS gw_label_issues (
     code         CHAR(8) PRIMARY KEY,
     reported_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -844,4 +845,10 @@ CREATE TABLE IF NOT EXISTS im_rows (
     log       JSON NULL,
     KEY im_rows_batch (batch_id, nr),
     CONSTRAINT im_rows_batch FOREIGN KEY (batch_id) REFERENCES im_batches (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Erledigte Migrationen aus logic/migrations/ (Name ohne Endung); logic/migrate.php trägt sie ein
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    name        VARCHAR(120) PRIMARY KEY,
+    applied_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
