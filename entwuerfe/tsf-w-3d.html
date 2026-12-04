@@ -32,6 +32,17 @@ canvas{display:block;touch-action:none}
 #search{margin-top:10px}
 #q{width:100%;box-sizing:border-box;font:inherit;font-size:13px;color:#fff;background:rgba(0,0,0,.3);border:1px solid rgba(127,233,255,.4);padding:6px 8px;border-radius:0;outline:none}
 #q:focus{border-color:var(--c)}
+.qrow{display:flex;gap:6px}
+.qrow #q{flex:1;min-width:0}
+#bScan[hidden]{display:none}
+#scan{position:relative;aspect-ratio:4/3;margin-top:6px;background:#000;overflow:hidden;border:1px solid rgba(127,233,255,.4)}
+#scan[hidden]{display:none}
+#scan video{width:100%;height:100%;object-fit:cover;display:block}
+#scan::after{content:"";position:absolute;inset:16%;border:2px solid var(--c);box-shadow:0 0 0 100vmax rgba(0,0,0,.3);pointer-events:none}
+#scan.hit::after{animation:scanhit .5s}
+@keyframes scanhit{from{border-color:#ffb21f;inset:12%}}
+#scanNote{margin:4px 0 0;font-size:12px;color:#8fb9c8}
+#scanNote.bad{color:#ff7a66}
 #hits{list-style:none;margin:4px 0 0;padding:0;max-height:30vh;overflow:auto}
 #hits button{display:flex;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid rgba(127,233,255,.12);padding:5px 6px;background:transparent}
 #hits button:hover{background:rgba(255,178,31,.18)}
@@ -41,14 +52,16 @@ canvas{display:block;touch-action:none}
 button{font:inherit;font-size:12.5px;color:#d8f7ff;background:rgba(127,233,255,.08);border:1px solid rgba(127,233,255,.4);padding:6px 10px;cursor:pointer;border-radius:0}
 button:hover{background:rgba(127,233,255,.18)}
 button[aria-pressed=true]{background:rgba(127,233,255,.3);color:#fff;border-color:var(--c)}
+button.ic{width:38px;height:34px;padding:0;display:grid;place-items:center}
+button.ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#info:empty{display:none!important}
 #bInfo{display:none}
 #hint{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:12px;color:#8fb9c8;background:rgba(6,25,40,.6);padding:5px 10px;text-align:center;max-width:calc(100vw - 24px);box-sizing:border-box}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--c);letter-spacing:.2em;font-size:12px;text-transform:uppercase;pointer-events:none}
 @media (max-width:820px),(max-height:560px){
   #info{display:none}
   #ui.open #info{display:block}
-  #bInfo{display:inline-block}
-  .btns button{padding:6px 8px;font-size:12px}
+  #bInfo{display:grid}
 }
 </style>
 </head>
@@ -58,16 +71,19 @@ button[aria-pressed=true]{background:rgba(127,233,255,.3);color:#fff;border-colo
   <a id="fwBack" hidden>‹ Zur Inventur</a>
   <h1>TSF-W Mariakirchen</h1>
   <p class="sub">Florian Mariakirchen 46/1 · interaktives 3D-Modell</p>
-  <div id="search"><input id="q" type="search" placeholder="Gerät oder Fach suchen …" autocomplete="off" aria-label="Gerät oder Fach suchen"><ul id="hits"></ul></div>
+  <div id="search">
+    <div class="qrow"><input id="q" type="search" placeholder="Gerät oder Fach suchen …" autocomplete="off" aria-label="Gerät oder Fach suchen">
+      <button id="bScan" class="ic" type="button" aria-pressed="false" title="QR-Code scannen" aria-label="QR-Code scannen" hidden><svg viewBox="0 0 24 24"><path d="M3.5 8V3.5H8M16 3.5h4.5V8M20.5 16v4.5H16M8 20.5H3.5V16"/><path d="M7.5 7.5h3v3h-3zM13.5 7.5h3v3h-3zM7.5 13.5h3v3h-3zM13.5 13.5h3M16.5 13.5v3"/></svg></button></div>
+    <div id="scan" hidden></div><p id="scanNote" aria-live="polite" hidden></p>
+    <ul id="hits"></ul>
+  </div>
   <div id="info"></div>
   <div class="btns">
-    <button id="bInfo" type="button">Details</button>
-    <button id="bDrive" type="button" aria-pressed="false">Fahren</button>
-    <button id="bMode" type="button" aria-pressed="false">Echte Farben</button>
-    <button id="bComps" type="button" aria-pressed="false">Geräteräume öffnen</button>
-    <button id="bMast" type="button" aria-pressed="false">Lichtmast</button>
-    <button id="bBlue" type="button" aria-pressed="true">Blaulicht</button>
-    <button id="bReset" type="button">Ansicht zurücksetzen</button>
+    <button id="bInfo" class="ic" type="button" title="Fachinhalt ein-/ausblenden" aria-label="Fachinhalt ein-/ausblenden"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></button>
+    <button id="bComps" class="ic" type="button" aria-pressed="false" title="Geräteräume öffnen" aria-label="Geräteräume öffnen"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17"/><path d="M3.5 7.5h17M3.5 11h17M8 15.5h8"/></svg></button>
+    <button id="bMast" class="ic" type="button" aria-pressed="false" title="Lichtmast" aria-label="Lichtmast"><svg viewBox="0 0 24 24"><path d="M12 21V9M8 21h8M8 5.5h8l-1.2 3.5H9.2z"/><path d="M5 3.5 3.5 2.5M19 3.5l1.5-1M12 3V1.5"/></svg></button>
+    <button id="bBlue" class="ic" type="button" aria-pressed="true" title="Blaulicht" aria-label="Blaulicht"><svg viewBox="0 0 24 24"><path d="M7 18v-5a5 5 0 0 1 10 0v5M5 18h14v3H5z"/><path d="M12 2.5v2.5M4.5 6l1.8 1.8M19.5 6l-1.8 1.8"/></svg></button>
+    <button id="bReset" class="ic" type="button" title="Ansicht zurücksetzen" aria-label="Ansicht zurücksetzen"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 3.5V8h4.5"/></svg></button>
   </div>
 </div>
 <div id="hint">Ziehen: drehen · Mausrad / zwei Finger: zoomen · Antippen: Fach wählen · Suche: Fach blinkt</div>
@@ -393,8 +409,10 @@ const bendFront = (geo, off) => { const p = geo.attributes.position; for (let i 
 // Fläche auf der Front, Punkte in (z, y)
 const frontGeo = (pts, off = 0.006) => { const g = shapeGeo(pts.map(([z, y]) => [-z, y])); g.rotateY(Math.PI / 2); g.translate(F, 0, 0); return bendFront(g, off); };
 // Fläche auf der Fahrerhausseite, Punkte in (x, y)
-function sideGeo(pts, s, off = 0.006) {
-  const g = shapeGeo(s > 0 ? pts : pts.map(([x, y]) => [-x, y]));
+function sideGeo(pts, s, off = 0.006, holes = []) {
+  const mir = p => s > 0 ? p : p.map(([x, y]) => [-x, y]);
+  const g = holes.length ? new THREE.ShapeGeometry(Object.assign(new THREE.Shape(densify(mir(pts)).map(([u, v]) => new THREE.Vector2(u, v))),
+    { holes: holes.map(h => new THREE.Path(densify(mir(h)).map(([u, v]) => new THREE.Vector2(u, v)))) })) : shapeGeo(mir(pts));
   if (s < 0) g.rotateY(Math.PI);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setZ(i, s * (sideZ(p.getX(i), p.getY(i)) + off));
@@ -422,20 +440,14 @@ const workS = light(0xffffff, 0), workH = H(0xffffff, 0.15);
   const g = shapeGeo(roundPoly([[0.93, -0.43], [-0.93, -0.43], [-0.9, 0.43], [0.9, 0.43]], 0.08));
   g.rotateY(Math.PI / 2); g.rotateZ(th); g.translate(cx + Math.cos(th) * 0.015, cy + Math.sin(th) * 0.015, 0);
   part(g, M.glass, { threshold: 10 });
-  both(s => {
-    part(sideGeo(roundPoly([[1.78, 1.98], [3.0, 1.98], [3.16, 2.3], [3.04, 2.74], [1.78, 2.74]], 0.06), s), M.glass, { threshold: 10 });
-    part(sideGeo(roundPoly([[0.95, 1.98], [1.52, 1.98], [1.52, 2.72], [0.95, 2.72]], 0.06), s), M.glass, { threshold: 10 });
-  });
+  // Seitenscheiben sitzen in den Türen (siehe compartment type 'door')
 }
-// Türfugen und Griffe
+// Türen des Fahrerhauses: Umriss, Scheibe; Fugen auf dem Fahrerhaus bleiben stehen
+const DOOR_FR = { outline: roundPoly([[3.2, 1.12], [1.64, 1.12], [1.64, 2.8], [3.1, 2.8], [3.22, 2.45]], 0.05), win: roundPoly([[1.78, 1.98], [3.0, 1.98], [3.16, 2.3], [3.04, 2.74], [1.78, 2.74]], 0.06), hinge: 3.2 };
+const DOOR_MR = { outline: roundPoly([[1.6, 0.64], [0.85, 0.64], [0.85, 2.8], [1.6, 2.8]], 0.05), win: roundPoly([[0.95, 1.98], [1.52, 1.98], [1.52, 2.72], [0.95, 2.72]], 0.06), hinge: 1.6 };
 {
   const P = [];
-  both(s => {
-    sideLines(P, roundPoly([[3.2, 1.12], [1.64, 1.12], [1.64, 2.8], [3.1, 2.8], [3.22, 2.45]], 0.05), s);
-    sideLines(P, roundPoly([[1.6, 0.64], [0.85, 0.64], [0.85, 2.8], [1.6, 2.8]], 0.05), s);
-    sideLines(P, [[3.0, 1.78], [3.1, 1.78]], s);
-    sideLines(P, [[1.5, 1.78], [1.4, 1.78]], s);
-  });
+  both(s => { sideLines(P, DOOR_FR.outline, s); sideLines(P, DOOR_MR.outline, s); });
   const d = new THREE.LineSegments(lines(P), lineMats.edge); d.userData.kind = 'edge'; vehicle.add(d);
 }
 // Front: Grill in Trapezform mit Chromleiste und Lamellen, Scheinwerfer, Frontblitzer, Stoßfänger, Schriftzug
@@ -616,8 +628,8 @@ function highlight(c, x0, x1, y0, y1, z0, z1) {
   return m;
 }
 // type: shutter (Rollladen), flap (Unterflurklappe), rear (Heckrollladen), zone (Bereich im Fahrerhaus)
-function compartment({ id, name, where, type, side = 0, x0, x1, y0 = SK1, y1 = HD0, kind }) {
-  const c = { id, name, where, type, items: LOAD[id] || [], open: false, amt: 0, blink: false, openable: type !== 'zone', ort: FW?.comps[name]?.ort ?? null };
+function compartment({ id, name, where, type, side = 0, x0, x1, y0 = SK1, y1 = HD0, kind, door = null }) {
+  const c = { id, name, where, type, items: LOAD[id] || [], open: false, amt: 0, blink: false, openable: type !== 'zone' || !!door, ort: FW?.comps[name]?.ort ?? null };
   const xa = Math.max(x0, x1), xb = Math.min(x0, x1), w = xa - xb, xm = (xa + xb) / 2, h = y1 - y0;
   c.ledS = light(0xffffff, 0); c.ledH = H(0xffffff, 0);
   const inner = new THREE.Group(); vehicle.add(inner);
@@ -628,14 +640,15 @@ function compartment({ id, name, where, type, side = 0, x0, x1, y0 = SK1, y1 = H
   c.pivot = pivot;
 
   if (type === 'shutter' || type === 'flap') {
-    // Rollladen: Drehpunkt oben, rollt hoch · Unterflurklappe: Drehpunkt unten, klappt nach außen ab
-    const flap = type === 'flap', hy = flap ? h / 2 : -h / 2;
-    pivot.position.set(xm, flap ? y0 : y1, side * (BW + 0.004));
-    const sh = part(flap ? new THREE.BoxGeometry(w, h, 0.02) : new THREE.PlaneGeometry(w, h), flap ? M.red : M.shutter, { parent: pivot, pos: [0, hy, flap ? -side * 0.01 : 0], rot: [0, side > 0 ? 0 : Math.PI, 0] });
+    // Rollladen: rollt nach oben · Unterflurklappe: Scharnier an der hinteren Kante, schwenkt nach hinten zur Seite auf
+    // (von der Seite gesehen links am Fahrzeug nach rechts, rechts am Fahrzeug nach links; wie eine Tür)
+    const flap = type === 'flap';
+    pivot.position.set(flap ? xb : xm, flap ? y0 : y1, side * (BW + 0.004));
+    const sh = part(flap ? new THREE.BoxGeometry(w, h, 0.02) : new THREE.PlaneGeometry(w, h), flap ? M.red : M.shutter, { parent: pivot, pos: [flap ? w / 2 : 0, flap ? h / 2 : -h / 2, flap ? -side * 0.01 : 0], rot: [0, side > 0 ? 0 : Math.PI, 0] });
     sh.userData.comp = id;
     if (flap) {
-      if (y0 < 0.82) box(-w / 2, w / 2, 0.82 - y0, 0.86 - y0, 0, side * 0.006, M.yellow, { parent: pivot, pick: false });
-      c.anim = e => { pivot.rotation.x = side * 1.45 * e; };
+      if (y0 < 0.82) box(0, w, 0.82 - y0, 0.86 - y0, 0, side * 0.006, M.yellow, { parent: pivot, pick: false });
+      c.anim = e => { pivot.rotation.y = -side * 1.65 * e; };
     } else {
       decal(w, h, 512, shutterDraw(xa > -0.5 ? 1 : 2), { parent: sh, pos: [0, 0, 0.004] });
       c.anim = e => { pivot.scale.y = 1 - 0.94 * e; };
@@ -685,12 +698,12 @@ function compartment({ id, name, where, type, side = 0, x0, x1, y0 = SK1, y1 = H
       for (let k = 0; k < 2; k++) cyl(0.11, 0.6, [xm, y0 + 0.13, side * (CORE + 0.18 + k * 0.24)], 'x', M.hose);   // B-Schläuche
     }
   } else if (type === 'rear') {
-    // Heckgeräteraum: Tragkraftspritze, Saugschläuche, Krankentrage
-    pivot.position.set(BX1 - 0.004, HD0, 0);
-    const sh = part(new THREE.PlaneGeometry(1.7, HD0 - SK1), M.red, { parent: pivot, pos: [0, -(HD0 - SK1) / 2, 0], rot: [0, -Math.PI / 2, 0] });
+    // Heckgeräteraum: Tragkraftspritze, Saugschläuche, Krankentrage · Heckklappe: Scharnier oben, schwenkt wie ein Kofferraum nach oben
+    pivot.position.set(BX1 - 0.012, HD0, 0);
+    const sh = part(new THREE.BoxGeometry(1.7, HD0 - SK1, 0.02), M.red, { parent: pivot, pos: [0, -(HD0 - SK1) / 2, 0], rot: [0, -Math.PI / 2, 0] });
     sh.userData.comp = id;
-    decal(1.7, HD0 - SK1, 512, rearDraw, { parent: sh, pos: [0, 0, 0.004] });
-    c.anim = e => { pivot.scale.y = 1 - 0.94 * e; };
+    decal(1.7, HD0 - SK1, 512, rearDraw, { parent: sh, pos: [0, 0, 0.012] });
+    c.anim = e => { pivot.rotation.z = -1.42 * e; };
     c.center = new THREE.Vector3(BX1, 1.9, 0); c.normal = new THREE.Vector3(-1, 0, 0);
     highlight(c, BX1 + 0.04, BX1 - 0.03, SK1, HD0, -0.86, 0.86);
     ib(-2.6, -3.3, SK1, SK1 + 0.03, -0.55, 0.55, M.grey);
@@ -703,10 +716,25 @@ function compartment({ id, name, where, type, side = 0, x0, x1, y0 = SK1, y1 = H
     ib(-2.66, -3.25, 2.56, 2.62, -0.5, 0.5, M.dark);                                                          // Krankentrage
     ib(-3.28, -3.31, SK1 + 0.05, HD0 - 0.05, 0.52, 0.55, c.ledS, { holo: c.ledH });
   } else {
-    // Bereich im Fahrerhaus: unsichtbarer Klickkörper, leuchtet nur beim Blinken
+    // Bereich im Fahrerhaus: unsichtbarer Klickkörper, leuchtet nur beim Blinken; dazu die Türen auf beiden Seiten
+    // wie beim Lkw: Scharnier vorne, die Tür schwenkt nach vorne auf (von links gesehen nach links)
     const m = highlight(c, x0, x1, y0, y1, -HW - 0.03, HW + 0.03);
     m.userData.comp = id; pickables.push(m);
     c.center = new THREE.Vector3(xm, (y0 + y1) / 2, -HW); c.normal = new THREE.Vector3(0, 0, -1);
+    if (door) {
+      const doors = [], holes = [];
+      both(s => {
+        const p = new THREE.Group(); p.position.set(door.hinge, 0, s * HW); vehicle.add(p); doors.push([p, s]);
+        const at = g => g.translate(-door.hinge, 0, -s * HW);
+        const d = part(at(sideGeo(door.outline, s, 0.014, [door.win])), M.red, { parent: p }); d.userData.comp = id;
+        const gl = part(at(sideGeo(door.win, s, 0.012)), M.glass, { parent: p, threshold: 10 }); gl.userData.comp = id;
+        const xg = Math.min(...door.outline.map(q => q[0])) + 0.08 - door.hinge;   // Griff an der freien Kante
+        box(xg, xg + 0.12, 1.76, 1.8, s * (sideZ(door.hinge, 1.78) - HW + 0.016), s * (sideZ(door.hinge, 1.78) - HW + 0.04), M.dark, { parent: p, pick: false });
+        // Türöffnung: dunkel, nur sichtbar, solange die Tür offen ist
+        const o = part(sideGeo(door.outline, s, 0.009), M.dark, { pick: false, edges: false }); o.visible = false; holes.push(o);
+      });
+      c.anim = e => { for (const [p, s] of doors) p.rotation.y = s * 1.25 * e; for (const o of holes) o.visible = e > 0.01; };
+    }
   }
   comps.push(c);
   return c;
@@ -719,8 +747,8 @@ compartment({ id: 'U2', name: 'U2', where: 'rechts vorne, Unterflur', type: 'fla
 compartment({ id: 'G4', name: 'G4', where: 'rechts hinten', type: 'shutter', side: 1, x0: -1.05, x1: XR, kind: 'g4' });
 compartment({ id: 'U3', name: 'U3', where: 'rechts hinten, Unterflur', type: 'flap', side: 1, x0: -2.48, x1: XR, y0: SK0, y1: SK1, kind: 'u3' });
 compartment({ id: 'G5', name: 'G5', where: 'Heck', type: 'rear' });
-compartment({ id: 'MR', name: 'Mannschaftsraum', where: 'Fahrerhaus hinten', type: 'zone', x0: 1.62, x1: 0.82, y0: 0.95, y1: 2.72 });
-compartment({ id: 'FR', name: 'Fahrerraum', where: 'Fahrerhaus vorne', type: 'zone', x0: 3.12, x1: 1.66, y0: 0.95, y1: 2.72 });
+compartment({ id: 'MR', name: 'Mannschaftsraum', where: 'Fahrerhaus hinten', type: 'zone', x0: 1.62, x1: 0.82, y0: 0.95, y1: 2.72, door: DOOR_MR });
+compartment({ id: 'FR', name: 'Fahrerraum', where: 'Fahrerhaus vorne', type: 'zone', x0: 3.12, x1: 1.66, y0: 0.95, y1: 2.72, door: DOOR_FR });
 
 // ---------- Umgebung ----------
 const env = new THREE.Group(); scene.add(env);
@@ -784,21 +812,9 @@ setMode('holo');
 
 // ---------- Bedienung ----------
 const $ = id => document.getElementById(id);
-const INFO = [
-  ['Fahrzeug', 'Tragkraftspritzenfahrzeug mit Wasser (TSF-W)'],
-  ['Funkrufname', 'Florian Mariakirchen 46/1'],
-  ['Fahrgestell', 'MAN TGL 8.220'],
-  ['Kabine', 'Staffelkabine mit 4 Türen'],
-  ['Aufbau', 'Furtner + Ammer'],
-  ['Ausstattung', 'Geräteräume G1–G5 mit Rollläden, Unterflurfächer U1–U3, Lichtmast'],
-];
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 function showInfo(c, mark = '', markId = null) {
-  if (!c) {
-    $('info').innerHTML = '<dl>' + INFO.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')
-      + `</dl><p class="note">Modell vereinfacht nach Fotos, Maße geschätzt. ${FW ? 'Beladung aus der Inventur.' : 'Beladung laut Prüfliste vom 05.01.2026.'}</p>`;
-    return;
-  }
+  if (!c) { $('info').innerHTML = ''; return; } // ohne gewähltes Fach bleibt das Feld kompakt
   // In FIREWARE: jedes Gerät einzeln, verlinkt, mit Code (ID auf dem Etikett); Zustand sichtbar, wenn nicht einsatzbereit
   const row = ([n, k, g, nr]) => {
     const hit = markId ? g?.id === markId : mark && itemText(n, g).includes(mark);
@@ -827,7 +843,7 @@ function select(on, comp, mark = '', markId = null) {
   if (comp) {
     $('ui').classList.add('open');
     const tgt = comp.center.clone();
-    const pos = tgt.clone().add(comp.normal.clone().multiplyScalar(5.2)).add(new THREE.Vector3(comp.normal.z ? (tgt.x < -1.5 ? -1.4 : 1.8) : 0, tgt.y < 1.2 ? 0.8 : 1.4, comp.normal.x ? 2.2 : 0)); // hintere Fächer von hinten, damit das Rad nicht verdeckt
+    const pos = tgt.clone().add(comp.normal.clone().multiplyScalar(5.2)).add(new THREE.Vector3(comp.normal.z ? (comp.type === 'zone' ? -1.8 : tgt.x < -1.5 ? -1.4 : 1.8) : 0, tgt.y < 1.2 ? 0.8 : 1.4, comp.normal.x ? 2.2 : 0)); // hintere Fächer von hinten, damit das Rad nicht verdeckt; Fahrerhaus von schräg hinten, damit die offene Tür nicht im Bild steht
     startTween(pos, tgt);
   } else {
     const dir = camera.position.clone().sub(controls.target).normalize();
@@ -883,10 +899,48 @@ if (FW) {
   if (FW.links.back) { $('fwBack').href = FW.links.back; $('fwBack').hidden = false; }
   const c = FW.focus?.comp && comps.find(k => k.id === (ZONE_IDS[FW.focus.comp] || FW.focus.comp));
   if (c) { toggleComp(c, true); select(true, c, '', FW.focus.id); }
+  $('bScan').hidden = false;
 }
+
+// QR-Code scannen (nur in FIREWARE, dort gibt es die Codes): Gerät oder Fach erkennen, Fach öffnen und blinken lassen.
+// Der Scanner ist derselbe wie in der Inventur (logic/scanner.js); er wird erst beim ersten Antippen geladen.
+let stopScan = null;
+const scanNote = (text, bad = false) => { $('scanNote').textContent = text; $('scanNote').className = bad ? 'bad' : ''; $('scanNote').hidden = !text; };
+function endScan(text = '') {
+  stopScan?.(); stopScan = null;
+  $('scan').hidden = true; pressed($('bScan'), false); scanNote(text);
+}
+function onScan(raw) {
+  const m = raw.match(/[?&]c=([A-Za-z0-9]+)/) || raw.trim().match(/^([A-Za-z0-9]{6,12})$/);
+  if (!m) { scanNote('Das ist kein Code der Inventur.', true); return; }
+  const code = m[1].toUpperCase(), compOf = name => comps.find(k => k.id === (ZONE_IDS[name] || name));
+  for (const [name, f] of Object.entries(FW.comps)) {
+    const it = f.items.find(g => g.code.toUpperCase() === code);
+    const c = (it || (f.codes || []).some(k => k.toUpperCase() === code)) && compOf(name);
+    if (!c) continue;
+    endScan(it ? `Erkannt: ${it.name} · ${code}` : `Erkannt: Fach ${c.type === 'zone' ? c.name : c.id}`);
+    $('q').value = it ? code : ''; search($('q').value); // wie eine Suche: das Gerät steht in der Trefferliste …
+    toggleComp(c, true); select(true, c, '', it ? it.id : null); // … und das Fach geht auf und blinkt
+    return;
+  }
+  scanNote(`Code ${code} gehört zu keinem aktuellen Gerät in diesem Fahrzeug.`, true); // weiter scannen
+}
+$('bScan').onclick = async () => {
+  if (stopScan || !$('scan').hidden) { endScan(); return; }
+  $('scan').hidden = false; pressed($('bScan'), true); scanNote('Kamera wird gestartet …');
+  try {
+    if (!window.startScanner) await new Promise((ok, fail) => { const s = document.createElement('script'); s.src = FW.links.scanner; s.onload = ok; s.onerror = fail; document.head.append(s); });
+    stopScan = await startScanner($('scan'), onScan, FW.links.jsqr);
+    if ($('scan').hidden) { endScan(); return; } // in der Zwischenzeit wieder geschlossen
+    scanNote('Code ins Bild halten.');
+  } catch (e) {
+    endScan();
+    scanNote(!window.isSecureContext ? 'Die Kamera geht nur über HTTPS. Den Code bitte ins Suchfeld tippen.'
+      : e?.name === 'NotAllowedError' ? 'Kein Zugriff auf die Kamera. Bitte im Browser erlauben oder den Code ins Suchfeld tippen.'
+      : 'Die Kamera ließ sich nicht öffnen. Den Code bitte ins Suchfeld tippen.', true);
+  }
+};
 $('bInfo').onclick = () => $('ui').classList.toggle('open');
-$('bDrive').onclick = e => { driving = !driving; pressed(e.currentTarget, driving); };
-$('bMode').onclick = e => { setMode(mode === 'holo' ? 'solid' : 'holo'); pressed(e.currentTarget, mode === 'solid'); };
 $('bComps').onclick = () => { const open = !comps.filter(k => k.openable).every(k => k.open); comps.forEach(k => toggleComp(k, open)); };
 $('bMast').onclick = e => { mastOut = !mastOut; pressed(e.currentTarget, mastOut); };
 $('bBlue').onclick = e => { blueOn = !blueOn; pressed(e.currentTarget, blueOn); };

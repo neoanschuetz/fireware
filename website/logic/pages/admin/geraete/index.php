@@ -15,6 +15,7 @@ if (gw_full()) {
     [$items, $unready] = array_map('intval', $db->query("SELECT COUNT(*), COALESCE(SUM(status = 'defekt'), 0) FROM gw_items WHERE status <> 'ausgemustert'")->fetch(PDO::FETCH_NUM));
     $ilsTodo = ils_todo();
     $lastInventory = $db->query('SELECT location_id, started_at FROM gw_inventories ORDER BY started_at DESC LIMIT 1')->fetch();
+    $models = gw_model_list();
     // Zahl, Bezeichnung, Ziel, Hervorheben (rot) wenn etwas zu tun ist
     $figures = [
         [$tasks, $tasks === 1 ? 'Prüfung für dich zu bestätigen' : 'Prüfungen für dich zu bestätigen', 'faellig.php?gruppe=bestaetigen', $tasks > 0],
@@ -47,6 +48,9 @@ require __DIR__ . '/../../../admin.php';
   <li<?= $alert ? ' class="alert"' : '' ?>><a href="<?= $href ?>"><span class="lettering"><?= $n ?></span><?= $h($label) ?></a></li>
 <?php endforeach ?>
   <li><a href="inventur.php"><span class="lettering"><?= $lastInventory ? date('d.m.', strtotime($lastInventory['started_at'])) : '–' ?></span><?= $lastInventory ? 'letzte Inventur: ' . $h(gw_location_path($lastInventory['location_id']) ?: 'alle Standorte') : 'noch keine Inventur' ?></a></li>
+<?php foreach ($models as $m): ?>
+  <li><a href="modell.php?ort=<?= $m['root'] ?>"><span class="lettering">3D</span>Modell <?= $h($m['name']) ?> mit Beladung</a></li>
+<?php endforeach ?>
 </ul>
 
 <?php else: ?>

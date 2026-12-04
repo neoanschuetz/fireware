@@ -359,3 +359,22 @@ function gw_model(?int $place): ?array {
     foreach ($path as $p) if (($n = array_search($p, $faecher, true)) !== false) $fach = $n;
     return ['slug' => $slug, 'root' => $root, 'fach' => $fach, 'faecher' => $faecher];
 }
+
+// Alle Fahrzeuge mit Modell und eingepflegten Fächern (für die Kacheln der Übersicht): [['root' => Standort-id, 'name' => …]]
+function gw_model_list(): array {
+    $locs = gw_locations();
+    $norm = fn(string $s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower($s));
+    $out = [];
+    foreach (GW_MODELS as $slug => $_) {
+        $q = db()->prepare('SELECT location_id FROM fz_vehicles WHERE slug = ? AND location_id IS NOT NULL');
+        $q->execute([$slug]);
+        $cands = $q->fetchAll(PDO::FETCH_COLUMN);
+        // ohne Verknüpfung in den Fahrzeugen: oberster Standort, der wie das Fahrzeug heißt
+        if (!$cands) foreach ($locs as $id => $l) if ($l['parent_id'] === null && str_starts_with($norm($l['name']), $norm($slug))) $cands[] = $id;
+        foreach ($cands as $loc) {
+            $m = gw_model((int) $loc);
+            if ($m && $m['faecher'] && !isset($out[$m['root']])) $out[$m['root']] = ['root' => $m['root'], 'name' => $locs[$m['root']]['name']];
+        }
+    }
+    return array_values($out);
+}

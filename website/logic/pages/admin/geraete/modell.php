@@ -25,20 +25,23 @@ foreach ($model['faecher'] as $name => $loc) {
     $rows = db()->query(sprintf("SELECT i.id, i.name, i.status, i.serial, k.code FROM gw_items i
         LEFT JOIN gw_codes k ON k.target = 'item' AND k.target_id = i.id
         WHERE i.status <> 'ausgemustert' AND i.location_id IN (%s) ORDER BY i.name, i.id", $ids))->fetchAll();
-    $comps[$name] = ['ort' => $loc, 'items' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'status' => $r['status'],
+    // Codes der Fächer (und der Plätze darin): ein gescanntes Fach-Etikett öffnet das Fach
+    $codes = db()->query(sprintf("SELECT code FROM gw_codes WHERE target = 'location' AND target_id IN (%s)", $ids))->fetchAll(PDO::FETCH_COLUMN);
+    $comps[$name] = ['ort' => $loc, 'codes' => $codes, 'items' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'status' => $r['status'],
         'code' => (string) $r['code'], 'serial' => $r['serial']], $rows)];
 }
+$vendor = gw_root_rel() . 'logic/vendor/';
 $data = [
     'vehicle' => gw_locations()[$model['root']]['name'],
     'comps' => $comps,
     'focus' => ['comp' => $model['fach'], 'item' => $item['name'] ?? null, 'id' => $item ? (int) $item['id'] : null],
-    'links' => ['item' => 'liste.php?geraet=', 'place' => 'liste.php?ort=', 'back' => gw_explore($place ?? $model['root'], $item['id'] ?? null)],
+    'links' => ['item' => 'liste.php?geraet=', 'place' => 'liste.php?ort=', 'back' => gw_explore($place ?? $model['root'], $item['id'] ?? null),
+        'scanner' => gw_root_rel() . 'logic/scanner.js', 'jsqr' => $vendor . 'jsqr/jsQR.js'], // QR-Scanner der Inventur
     'status' => GW_STATUS,
 ];
 
 $html = (string) file_get_contents(__DIR__ . "/../../../modelle/{$model['slug']}.html");
 // three.js aus logic/vendor/ statt von unpkg.com (wie beim Spiel): kein Abruf bei fremden Servern
-$vendor = gw_root_rel() . 'logic/vendor/';
 $html = str_replace(['https://unpkg.com/three@0.170.0/build/three.module.js', 'https://unpkg.com/three@0.170.0/examples/jsm/'], [$vendor . 'three.module.min.js', $vendor], $html);
 $inject = '<script>window.FW = ' . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) . ";</script>\n";
 header('Cache-Control: private, no-store');
