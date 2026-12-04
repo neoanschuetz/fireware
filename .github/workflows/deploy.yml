@@ -1,6 +1,6 @@
-# Job 2: eine Version (Release) per SFTP auf den Webspace bringen, wahlweise auf die Test- oder die echte Website.
-# Läuft automatisch nach „Release bauen“; von Hand (Actions › „Ausrollen“ › Run workflow) z. B. um eine auf Test geprüfte
-# Version auf Prod zu bringen, zum Zurückrollen auf einen älteren Tag oder als Probelauf.
+# Eine Version (Release aus „Release bauen“, release.yml) per SFTP auf den Webspace bringen, wahlweise auf die Test- oder
+# die echte Website. Läuft unabhängig vom Bauen: Actions › „Ausrollen“ › Run workflow › Version (leer = neuestes Release) und Ziel.
+# Üblich: neue Version auf test, prüfen, dieselbe auf production. Ein älterer Tag rollt zurück; Probelauf zeigt nur an.
 #
 # Ablauf: 1. Datenbank sichern  2. Dateien hochladen (SFTP)  3. Migrationen einspielen  4. Website aufrufen
 # Der Webspace hat nur SFTP, keine Kommandozeile: Sichern und Migrieren laufen über die Website selbst (POST /deploy.php mit
@@ -26,20 +26,12 @@
 name: Ausrollen
 
 on:
-  workflow_call:
-    inputs:
-      tag:
-        type: string
-        required: true
-      ziel:
-        type: string
-        required: true
   workflow_dispatch:
     inputs:
       tag:
-        description: Welche Version (Tag, z. B. v1.2.3)?
+        description: Welche Version (Tag, z. B. v1.2.3)? Leer = neuestes Release
         type: string
-        required: true
+        required: false
       ziel:
         description: Wohin?
         type: choice
@@ -62,7 +54,6 @@ jobs:
       name: ${{ inputs.ziel }}
       url: ${{ vars.SITE_URL }}
     env:
-      TAG: ${{ inputs.tag }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       SITE_URL: ${{ vars.SITE_URL }}
       SFTP_HOST: ${{ secrets.SFTP_HOST }}
@@ -90,6 +81,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="${{ inputs.tag }}"
+          [ -n "$TAG" ] || TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Version: $TAG"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'fireware-*.zip' --dir release
           unzip -q release/fireware-*.zip -d release
           echo "Migrationen in $TAG:"; ls release/website/logic/migrations/
