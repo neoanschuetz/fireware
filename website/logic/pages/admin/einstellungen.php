@@ -4,8 +4,10 @@
 require __DIR__ . '/../../geraete.php';
 require __DIR__ . '/../../dokumente.php';
 require __DIR__ . '/../../fahrzeuge.php';
-$user = gw_page('geraete');
-gw_need_write(); // Einstellungen ändern nur mit Schreibrecht auf die Inventur
+// Abgeschaltete Bereiche (Admin › Bereiche) fehlen hier; ist die Inventur aus, kommt nur noch der Admin herein
+$area = ['inventur' => fw_area_on('inventur'), 'mitglieder' => fw_area_on('mitglieder'), 'fahrzeuge' => fw_area_on('fahrzeuge')];
+$user = gw_page($area['inventur'] ? 'geraete' : 'benutzer');
+gw_need_write($area['inventur'] ? 'geraete' : 'benutzer'); // Einstellungen ändern nur mit Schreibrecht auf die Inventur (bzw. als Admin)
 $roles = roles();
 $admin = auth_can('benutzer');
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -17,17 +19,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         gw_setting_save('cron_key', $_POST['action'] === 'cron_new' ? bin2hex(random_bytes(24)) : '');
         gw_redirect('einstellungen.php#aufruf', $_POST['action'] === 'cron_new' ? 'Neue Adresse erzeugt. Die alte gilt nicht mehr – beim Cron-Dienst eintragen.' : 'Aufruf von außen ausgeschaltet.');
     }
-    foreach (['soon_days' => [1, 365], 'remind_days' => [0, 365]] as $k => [$min, $max]) gw_setting_save($k, max($min, min($max, (int) ($_POST[$k] ?? 0))));
-    foreach (['remind_roles', 'defect_roles', 'approver_roles', 'ils_roles'] as $k) gw_setting_save($k, array_values(array_intersect(array_map('intval', (array) ($_POST[$k] ?? [])), array_keys($roles))));
+    // Nur speichern, was auf der Seite stand: Felder abgeschalteter Bereiche fehlen und behalten ihren Wert
+    if ($area['inventur']) {
+        foreach (['soon_days' => [1, 365], 'remind_days' => [0, 365]] as $k => [$min, $max]) gw_setting_save($k, max($min, min($max, (int) ($_POST[$k] ?? 0))));
+        foreach (['remind_roles', 'defect_roles', 'approver_roles'] as $k) gw_setting_save($k, array_values(array_intersect(array_map('intval', (array) ($_POST[$k] ?? [])), array_keys($roles))));
+    }
+    gw_setting_save('ils_roles', array_values(array_intersect(array_map('intval', (array) ($_POST['ils_roles'] ?? [])), array_keys($roles))));
     $portal = trim((string) ($_POST['ils_portal'] ?? ''));
     if (preg_match('~^https?://[^\s]+$~', $portal)) gw_setting_save('ils_portal', mb_substr($portal, 0, 200));
     gw_setting_save('ils_phone', mb_substr(trim((string) ($_POST['ils_phone'] ?? '')), 0, 40));
     if ($admin) {
-        mb_setting_save('mb_resp_days', max(1, min(365, (int) ($_POST['mb_resp_days'] ?? 30))));
+        if ($area['mitglieder']) mb_setting_save('mb_resp_days', max(1, min(365, (int) ($_POST['mb_resp_days'] ?? 30))));
         mb_setting_save('doc_valid_days', max(1, min(365, (int) ($_POST['doc_valid_days'] ?? 30))));
-        foreach (['mb_resp_roles', 'mb_month_club_roles', 'mb_month_service_roles', 'doc_month_roles', 'doc_valid_roles'] as $k) mb_setting_save($k, array_values(array_intersect(array_map('intval', (array) ($_POST[$k] ?? [])), array_keys($roles))));
-        fz_setting_save('fz_hu_days', max(1, min(365, (int) ($_POST['fz_hu_days'] ?? 30))));
-        fz_setting_save('fz_hu_roles', array_values(array_intersect(array_map('intval', (array) ($_POST['fz_hu_roles'] ?? [])), array_keys($roles))));
+        foreach (array_merge($area['mitglieder'] ? ['mb_resp_roles', 'mb_month_club_roles', 'mb_month_service_roles'] : [], ['doc_month_roles', 'doc_valid_roles']) as $k) mb_setting_save($k, array_values(array_intersect(array_map('intval', (array) ($_POST[$k] ?? [])), array_keys($roles))));
+        if ($area['fahrzeuge']) {
+            fz_setting_save('fz_hu_days', max(1, min(365, (int) ($_POST['fz_hu_days'] ?? 30))));
+            fz_setting_save('fz_hu_roles', array_values(array_intersect(array_map('intval', (array) ($_POST['fz_hu_roles'] ?? [])), array_keys($roles))));
+        }
     }
     gw_redirect('einstellungen.php', 'Gespeichert.');
 }
@@ -46,13 +54,11 @@ $chips = function (string $name, string $legend, string $note = '') use ($roles,
 $number = fn(string $name, string $label, string $note, int $min = 1) => '<div class="field-row"><label><span>' . $h($label) . '</span><input type="number" name="' . $name . '" min="' . $min
     . '" max="365" value="' . (int) $s[$name] . '"></label><small>' . $h($note) . '</small></div>';
 $on = fn(string ...$keys) => count(array_filter($keys, fn($k) => $s[$k]));
-$sections = ['inventur' => ['inventory', 'Inventur', [$on('remind_roles', 'defect_roles') . ' von 2 Meldungen an', $on('remind_roles', 'defect_roles') === 2 ? 'ok' : 'warn']],
-    'ils' => ['siren', 'Leitstelle (ILS)', $s['ils_roles'] ? ['an', 'ok'] : ['niemand', 'warn']]];
-if ($admin) $sections += [
-    'mitglieder' => ['users', 'Mitglieder', [$on('mb_resp_roles', 'mb_month_club_roles', 'mb_month_service_roles') . ' von 3 an', '']],
-    'dokumente' => ['text', 'Dokumente', [$on('doc_month_roles', 'doc_valid_roles') . ' von 2 an', '']],
-    'fahrzeuge' => ['truck', 'Fahrzeuge', $s['fz_hu_roles'] ? ['HU-Erinnerung an', 'ok'] : ['aus', '']],
-];
+$sections = ($area['inventur'] ? ['inventur' => ['inventory', 'Inventur', [$on('remind_roles', 'defect_roles') . ' von 2 Meldungen an', $on('remind_roles', 'defect_roles') === 2 ? 'ok' : 'warn']]] : [])
+    + ['ils' => ['siren', 'Leitstelle (ILS)', $s['ils_roles'] ? ['an', 'ok'] : ['niemand', 'warn']]];
+if ($admin) $sections += ($area['mitglieder'] ? ['mitglieder' => ['users', 'Mitglieder', [$on('mb_resp_roles', 'mb_month_club_roles', 'mb_month_service_roles') . ' von 3 an', '']]] : [])
+    + ['dokumente' => ['text', 'Dokumente', [$on('doc_month_roles', 'doc_valid_roles') . ' von 2 an', '']]]
+    + ($area['fahrzeuge'] ? ['fahrzeuge' => ['truck', 'Fahrzeuge', $s['fz_hu_roles'] ? ['HU-Erinnerung an', 'ok'] : ['aus', '']]] : []);
 $lastRun = $s['last_reminder_run'] ?? '';
 $sections['versand'] = ['send', 'Versand', $lastRun ? ['zuletzt ' . gw_date($lastRun), $lastRun >= date('Y-m-d', strtotime('-1 day')) ? 'ok' : 'warn'] : ['noch nie', 'warn']];
 if ($admin) $sections['aufruf'] = ['clock', 'Aufruf von außen', $s['cron_key'] !== '' ? ['an', 'ok'] : ['aus', '']];
@@ -75,6 +81,7 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
 
 <div class="panels">
 <form class="panels" method="post"><?= $token ?>
+<?php if ($area['inventur']): ?>
 <section class="panel" id="inventur">
   <?= $head('inventur', 'Fällige Prüfungen und gemeldete Mängel an Geräten.') ?>
   <div class="panel-body">
@@ -85,6 +92,7 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
     <?= $chips('approver_roles', 'Als Freigeber vorgeschlagen', 'Auswählbar bleibt bei jeder Prüfung jeder mit vollem Zugriff auf die Inventur.') ?>
   </div>
 </section>
+<?php endif ?>
 <section class="panel" id="ils">
   <?= $head('ils', 'Fällt ein alarmierungsrelevantes Gerät oder ein Fahrzeug aus, muss es bei der Leitstelle ab- und danach wieder angemeldet werden (Inventur › ILS-Meldungen).') ?>
   <div class="panel-body">
@@ -94,6 +102,7 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
   </div>
 </section>
 <?php if ($admin): ?>
+<?php if ($area['mitglieder']): ?>
 <section class="panel" id="mitglieder">
   <?= $head('mitglieder', 'Atemschutz-Fristen und der Monatsüberblick. Keine Rolle gewählt = diese Erinnerung ist aus.') ?>
   <div class="panel-body">
@@ -103,6 +112,7 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
     <?= $chips('mb_month_service_roles', 'Dienstjubiläen und Altersgrenzen gehen an', 'Am Monatsersten für den Folgemonat.') ?>
   </div>
 </section>
+<?php endif ?>
 <section class="panel" id="dokumente">
   <?= $head('dokumente', 'Fehlende Pflicht-Unterschriften und ablaufende Dokumente (z. B. Prüfbericht, Versicherung). Keine Rolle gewählt = aus.') ?>
   <div class="panel-body">
@@ -111,6 +121,7 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
     <?= $chips('doc_valid_roles', 'Ablaufende Dokumente gehen an') ?>
   </div>
 </section>
+<?php if ($area['fahrzeuge']): ?>
 <section class="panel" id="fahrzeuge">
   <?= $head('fahrzeuge', 'Hauptuntersuchung der Fahrzeuge. Keine Rolle gewählt = aus.') ?>
   <div class="panel-body">
@@ -118,6 +129,7 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
     <?= $chips('fz_hu_roles', 'HU-Erinnerung geht an') ?>
   </div>
 </section>
+<?php endif ?>
 <?php endif ?>
 <div class="save-bar"><button type="submit" class="cta"><?= icon('check') ?>Speichern</button><span>Gilt für alle Bereiche oben.</span></div>
 </form>

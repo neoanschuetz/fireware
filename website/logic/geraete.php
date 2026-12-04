@@ -257,6 +257,7 @@ function gw_mail(array $roles, string $subject, string $body): int {
 // Erinnerungen an bald fällige Prüfungen, höchstens einmal am Tag. Läuft per Cron (logic/tools/erinnerungen.php)
 // und zur Sicherheit auch beim Öffnen der Übersicht. Jede Fälligkeit wird nur einmal gemeldet.
 function gw_reminders(bool $force = false): int {
+    if (!fw_area_on('inventur')) return 0; // Bereich abgeschaltet (Admin › Bereiche)
     $s = gw_settings();
     if (!$force && $s['last_reminder_run'] === date('Y-m-d')) return 0;
     gw_setting_save('last_reminder_run', date('Y-m-d'));

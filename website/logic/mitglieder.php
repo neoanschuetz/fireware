@@ -307,6 +307,7 @@ function mb_mail(array $roles, string $subject, string $body): int {
 // Einmal am Tag: ablaufende Atemschutz-Fristen (je Frist nur einmal). Einmal im Monat: Überblick über den Folgemonat.
 // Läuft per Cron (logic/tools/erinnerungen.php) und zur Sicherheit beim Öffnen der Kartei. Gibt die Zahl der Empfänger zurück.
 function mb_reminders(bool $force = false): int {
+    if (!fw_area_on('mitglieder')) return 0; // Bereich abgeschaltet (Admin › Bereiche)
     $s = mb_settings();
     if (!$force && $s['mb_last_run'] === date('Y-m-d')) return 0;
     mb_setting_save('mb_last_run', date('Y-m-d'));

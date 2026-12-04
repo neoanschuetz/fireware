@@ -96,6 +96,7 @@ function fz_hu_state(?string $due): string {
 
 // Einmal am Tag: Fahrzeuge, deren HU bald fällig ist (je Fälligkeit nur einmal). Läuft per Cron und beim Öffnen der Anwendung.
 function fz_reminders(bool $force = false): int {
+    if (!fw_area_on('fahrzeuge')) return 0; // Bereich abgeschaltet (Admin › Bereiche)
     $s = fz_settings();
     if (!$force && $s['fz_last_run'] === date('Y-m-d')) return 0;
     fz_setting_save('fz_last_run', date('Y-m-d'));

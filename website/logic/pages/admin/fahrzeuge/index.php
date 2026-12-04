@@ -11,6 +11,7 @@ $fleet = fz_all();
 $outOfService = ils_vehicles_out(); // außer Dienst (logic/ils.php)
 $vehicle = isset($_GET['id']) ? fz_vehicle((int) $_GET['id']) : null;
 $tabs = ['uebersicht' => 'Übersicht', 'fahrten' => 'Fahrtenbuch', 'inventur' => 'Inventur', 'einsaetze' => 'Einsätze', 'dokumente' => 'Dokumente'] + (auth_can('fahrzeuge') ? ['website' => 'Website'] : []); // Website-Daten ansehen mit Lesen, ändern mit fz_manage()
+foreach (['inventur', 'einsaetze'] as $area) if (!fw_area_on($area)) unset($tabs[$area]); // abgeschaltete Bereiche (Admin › Bereiche)
 $tripWrite = auth_can_write(FZ_ANY); // Fahrten eintragen
 $tab = isset($tabs[$_GET['tab'] ?? '']) ? $_GET['tab'] : 'uebersicht';
 $link = fn(int $id, ?string $t = null) => 'index.php?' . http_build_query(array_filter(['id' => $id, 'tab' => $t && $t !== 'uebersicht' ? $t : null]));
@@ -87,7 +88,8 @@ $km = $vehicle ? fz_km($vehicle['id']) : null;
       <dt>Baujahr</dt><dd><?= $vehicle['built'] ?: '–' ?></dd>
       <dt>HU fällig</dt><dd><?= fz_date($vehicle['hu_due']) ?></dd>
       <dt>km-Stand</dt><dd><?= $km !== null ? number_format($km, 0, ',', '.') . ' km' : '–' ?><?= $km !== null ? ' <small class="muted">laut Fahrtenbuch</small>' : '' ?></dd>
-      <dt>Inventur</dt><dd><?= $vehicle['location_id'] ? '<a href="../geraete/liste.php?ort=' . $vehicle['location_id'] . '">' . $h(gw_location_path($vehicle['location_id'])) . '</a>' : '<span class="muted">kein Standort verknüpft</span>' ?></dd>
+<?php if (fw_area_on('inventur')): ?>      <dt>Inventur</dt><dd><?= $vehicle['location_id'] ? '<a href="../geraete/liste.php?ort=' . $vehicle['location_id'] . '">' . $h(gw_location_path($vehicle['location_id'])) . '</a>' : '<span class="muted">kein Standort verknüpft</span>' ?></dd>
+<?php endif ?>
       <dt>Website</dt><dd><?= $vehicle['is_public'] ? 'öffentlich' : 'nicht auf der Website' ?></dd>
     </dl>
 <?php $last = array_slice(fz_trips($vehicle['id']), 0, 3) ?>

@@ -100,7 +100,7 @@ elseif (!$item && !$flat && $place && gw_model($place)) $tools[] = ['package', '
 if ($place && !$item) {
     $vehicleOf = db()->prepare('SELECT id FROM fz_vehicles WHERE location_id = ? AND archived = 0');
     $vehicleOf->execute([$place]);
-    if ($vid = $vehicleOf->fetchColumn()) {
+    if (fw_area_on('fahrzeuge') && $vid = $vehicleOf->fetchColumn()) {
         if (auth_can_write(['fahrzeuge', 'maengel', 'einsaetze'])) $tools[] = ['route', 'Fahrt eintragen', "../fahrzeuge/fahrt.php?neu&fahrzeug=$vid"];
         $tools[] = ['truck', 'Fahrzeug', "../fahrzeuge/index.php?id=$vid"];
     }

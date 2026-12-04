@@ -6,7 +6,10 @@
 // mit true als drittem Wert öffnet der Punkt in einem neuen Tab (auch ohne Unterpunkte: [Name, [], true]).
 // 'navAs' ordnet Seiten ohne eigenen Unterpunkt einem zu.
 // Eine neue Anwendung: Ordner unter pages/admin/ anlegen, hier eintragen, Seiten wie pages/admin/jugendfeuerwehr/index.php beginnen.
-return [
+// Seiten abgeschalteter Bereiche (Admin › Bereiche, FW_AREAS in auth.php) fallen unten heraus; bleibt nichts, fehlt die Anwendung.
+// Alles in einer Funktion: die Datei wird in den Seiten eingebunden, ihre Variablen dürfen dort nichts überschreiben.
+return (function (): array {
+$apps = [
     // Feuerwehr: Einsätze ('einsaetze'), Fahrzeuge als Mittelpunkt (Übersicht, Fahrtenbuch, Inventur, Einsätze, Dokumente, Website;
     // sehen und Fahrten eintragen alle Kameraden mit 'maengel', pflegen 'fahrzeuge') und Jugendfeuerwehr ('uebungen': Übungen, Videos)
     'feuerwehr' => [
@@ -75,7 +78,35 @@ return [
         'text' => 'Benutzer, Rollen, Einstellungen und Importe',
         // Importe (Altdaten über Datei oder MCP, logic/import.php) sieht, wer das Recht für mindestens einen Bereich hat
         'can' => ['benutzer', 'geraete', 'mitglieder', 'personal', 'einsaetze', 'fahrzeuge', 'termine'],
-        'pages' => fn() => (auth_can('benutzer') ? ['benutzer.php' => 'Benutzer', 'rollen.php' => 'Rollen'] : []) + (auth_can_write('geraete') ? ['einstellungen.php' => 'Einstellungen'] : [])
+        'pages' => fn() => (auth_can('benutzer') ? ['benutzer.php' => 'Benutzer', 'rollen.php' => 'Rollen'] : []) + (auth_can_write('benutzer') ? ['bereiche.php' => 'Bereiche'] : [])
+            + (auth_can_write(fw_area_on('inventur') ? 'geraete' : 'benutzer') ? ['einstellungen.php' => 'Einstellungen'] : []) // Inventur aus: nur der Admin
             + (auth_can_write(['mitglieder', 'personal', 'geraete', 'einsaetze', 'fahrzeuge', 'termine']) ? ['importe/index.php' => 'Importe'] : []),
     ],
 ];
+if (!function_exists('fw_nav_filter')) {
+    function fw_nav_filter(array $pages): array {
+        $out = [];
+        foreach ($pages as $path => $entry) {
+            if (!fw_page_on($path)) continue;
+            if (is_array($entry) && $entry[1]) {
+                $entry[1] = fw_nav_filter($entry[1]);
+                if (!$entry[1]) continue;
+            }
+            $out[$path] = $entry;
+        }
+        return $out;
+    }
+}
+// Beschreibung auf der Startseite ohne abgeschaltete Bereiche („Mitglieder, Termine, Kasse …“ → „Mitglieder, Termine …“)
+$offNames = array_map(fn($k) => FW_AREAS[$k][0], fw_areas_off());
+foreach ($apps as &$a) {
+    $pages = $a['pages'];
+    $a['pages'] = fn() => fw_nav_filter($pages());
+    if ($offNames) {
+        $parts = array_values(array_filter(preg_split('/, | und /', $a['text']), fn($p) => !array_filter($offNames, fn($n) => str_starts_with($p, $n))));
+        $a['text'] = count($parts) > 1 ? implode(', ', array_slice($parts, 0, -1)) . ' und ' . end($parts) : (string) ($parts[0] ?? '');
+    }
+}
+unset($a);
+return $apps;
+})();
