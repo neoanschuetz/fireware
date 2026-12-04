@@ -47,6 +47,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <label class="check"><input type="checkbox" name="keep" value="1" id="keep"<?= !empty($_POST['keep']) ? ' checked' : '' ?>> <?= AUTH_KEEP_DAYS ?> Tage angemeldet bleiben <span class="muted">(nur auf eigenen Geräten)</span></label>
   <p class="actions"><button type="submit" class="cta">Weiter</button><button type="button" class="ghost" id="passkey" hidden>Mit Passkey anmelden</button></p>
   <p class="error" role="alert" id="passkey-error" hidden></p>
+  <p><a href="passwort-vergessen.php">Passwort vergessen?</a></p>
 </form>
 <script src="logic/passkey.js"></script>
 <script>

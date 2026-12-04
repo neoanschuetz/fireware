@@ -6,7 +6,7 @@
 // Prüfungen in allen Ständen (fällig, überfällig, Entwurf, freigegeben) und Mängel. Beladung beispielhaft, nicht echt.
 // Kartei: erfundene Personen in allen Abteilungen mit Lehrgängen, Atemschutz-Fristen in allen Zuständen, Ehrungen, ausgegebener Ausrüstung.
 // Kasse: Barkasse und Girokonto mit Buchungen und Belegen über zwei Jahre, Zahlungsdaten mit Mandaten, Beiträge, eine Lastschrift.
-// Termine: Monatsübungen, Jugend, Verein, intern und vergangen. Fahrzeuge: TSF-W und MTW mit ihrem Standort verknüpft, HU-Termine, erfundene Einsätze und Fahrten (die Fahrzeuge selbst kommen aus schema.sql).
+// Termine: Monatsübungen, Jugend, Verein, intern und vergangen. Fahrzeuge: TSF-W und MTW mit ihrem Standort verknüpft, HU-Termine, erfundene Einsätze und Fahrten (die Fahrzeuge selbst kommen aus migrations/0001).
 if (PHP_SAPI !== 'cli') exit;
 // Nur auf dem eigenen Rechner: dort gibt es logic/.env.local. Auf dem Server würde --neu alle Daten löschen.
 if (!is_file(__DIR__ . '/../.env.local')) exit("Abbruch: Testdaten nur lokal (logic/.env.local fehlt).\n");

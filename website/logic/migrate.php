@@ -1,8 +1,11 @@
 <?php
-// Migrationen: jede Änderung an der Datenbank nach dem Grundstand (tools/schema.sql) ist eine Datei in logic/migrations/,
-// fortlaufend nummeriert: 0002-kurz-beschreibung.sql oder .php. Einmal hochgeladen, wird eine Migration nie mehr geändert.
-//   .sql: Anweisungen, jede endet mit ; am Zeilenende; Zeilen mit -- am Anfang sind Kommentare
-//   .php: return function (PDO $db): void { … };   (für Bedingtes, z. B. Spalte nur anlegen, wenn sie fehlt)
+// Migrationen: 0001 ist der Grundstand (alle Tabellen und Grunddaten); jede spätere Änderung an der Datenbank ist eine Datei in logic/migrations/,
+// fortlaufend nummeriert: 0002-kurz-beschreibung.sql. Einmal hochgeladen, wird eine Migration nie mehr geändert.
+//   Anweisungen, jede endet mit ; am Zeilenende; Zeilen mit -- am Anfang sind Kommentare. Bedingtes (z. B. Spalte nur anlegen,
+//   wenn sie fehlt) über information_schema und PREPARE, siehe gw_defects in 0001.
+//   Jede Datei lässt sich auch von Hand einspielen (phpMyAdmin): sie ist mehrfach ausführbar (IF NOT EXISTS …) und endet mit
+//   INSERT IGNORE INTO schema_migrations (name) VALUES ('<Dateiname ohne .sql>');
+//   .php (return function (PDO $db): void { … };) geht auch, nur nicht von Hand – darum nur, wenn SQL nicht reicht.
 // Die App spielt fehlende Migrationen beim ersten Datenbankzugriff eines Aufrufs selbst ein (db() in db.php), der Reihe nach;
 // erledigte stehen in schema_migrations. Von Hand / Stand ansehen: php logic/tools/migrate.php
 // Dafür braucht der Datenbank-Benutzer der Website CREATE, ALTER, INDEX und REFERENCES (nicht nur SELECT/INSERT/UPDATE/DELETE).
@@ -44,7 +47,7 @@ function db_migrate(PDO $db, ?callable $log = null): array {
             } catch (Throwable $e) {
                 throw new RuntimeException("Migration $name fehlgeschlagen: " . $e->getMessage(), 0, $e);
             }
-            $db->prepare('INSERT INTO schema_migrations (name) VALUES (?)')->execute([$name]);
+            $db->prepare('INSERT IGNORE INTO schema_migrations (name) VALUES (?)')->execute([$name]);
             $done[] = $name;
             if ($log) $log($name);
         }

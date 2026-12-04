@@ -10,4 +10,3 @@ website/assets/galerie/bild-*
 
 # Systemdateien
 .DS_Store
-grunddaten.sql

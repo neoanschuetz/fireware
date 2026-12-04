@@ -8,3 +8,4 @@ if ($key === '') { http_response_code(404); exit("Nicht gefunden\n"); }
 if (!is_string($_GET['key'] ?? null) || !hash_equals($key, $_GET['key'])) { http_response_code(403); exit("Falscher Schlüssel\n"); }
 gw_setting_save('cron_last', date('Y-m-d H:i'));
 foreach (reminders_run() as $app => $n) echo "$n Empfänger benachrichtigt ($app)\n";
+echo pwlink_expire() . " Konten mit abgelaufener Einladung gelöscht\n";

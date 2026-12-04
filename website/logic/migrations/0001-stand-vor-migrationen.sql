@@ -1,7 +1,9 @@
--- Datenbank von FIREWARE (Verwaltungsbereich): GRUNDSTAND für neue Installationen. Einspielen: mysql <datenbank> < logic/tools/schema.sql
--- bzw. für den Server als Starterskript gebaut (logic/tools/grunddaten.php). Die Datei lässt sich erneut einspielen, ohne Daten zu verlieren.
--- NICHT MEHR ÄNDERN: jede Änderung an der Datenbank ist eine Migration in logic/migrations/ (siehe logic/migrate.php); die App
--- spielt sie auf jeder Datenbank selbst ein, auch auf einer neuen aus dieser Datei.
+-- Datenbank von FIREWARE (Verwaltungsbereich): GRUNDSTAND. Auf einer leeren Datenbank legt diese Datei alles an (Tabellen, Rollen,
+-- Mustertexte, Kategorien, Alben, die drei Fahrzeuge mit Bildern), auf einer älteren zieht sie nach, was fehlt.
+-- Mehrfach ausführbar ohne Datenverlust (IF NOT EXISTS, INSERT IGNORE). Aber: gelöschte Grunddaten (z. B. eine Rolle, Vorlage oder
+-- das LF 8) kommen beim erneuten Einspielen wieder.
+-- Neue Installation: leere Datenbank, phpMyAdmin → Importieren → diese Datei. Das legt auch den ersten Admin an (ganz unten).
+-- Ab dem Prod-Release NICHT MEHR ÄNDERN: jede weitere Änderung an der Datenbank ist eine neue Datei 0002-… (siehe logic/migrate.php).
 -- Rollen und Benutzer pflegt der Admin in FIREWARE (Admin ▸ Rollen / Benutzer); den ersten Admin: logic/tools/benutzer.php.
 -- Die Rollen unten sind nur der Anfangsstand: erneutes Einspielen ändert vorhandene Rollen nicht.
 
@@ -852,3 +854,33 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     name        VARCHAR(120) PRIMARY KEY,
     applied_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Mängel ohne Gerät: item_id darf leer sein, dazu location_id (nur wenn die Spalte noch fehlt)
+SET @sql := IF(
+    (SELECT COUNT(*) FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gw_defects' AND COLUMN_NAME = 'location_id') = 0,
+    'ALTER TABLE gw_defects MODIFY item_id INT UNSIGNED NULL, ADD COLUMN location_id INT UNSIGNED NULL AFTER item_id',
+    'DO 0');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Links per E-Mail, über die ein Benutzer sein Passwort selbst setzt (logic/passwortlinks.php):
+-- 'einladung' für neue Konten (noch ohne Passwort; nach Ablauf wird das Konto gelöscht), 'reset' zum Zurücksetzen.
+-- Je Benutzer gilt höchstens ein Link; gespeichert ist nur der Hash des Schlüssels.
+CREATE TABLE IF NOT EXISTS password_links (
+    user_id     INT UNSIGNED PRIMARY KEY,
+    purpose     ENUM('einladung', 'reset') NOT NULL,
+    token_hash  CHAR(64) NOT NULL UNIQUE,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at  DATETIME NOT NULL,
+    CONSTRAINT password_links_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Erster Admin (Owner), nur auf einer Datenbank ganz ohne Benutzer – erneutes Einspielen legt nie ein Konto mit diesem Passwort an.
+-- Anmelden mit info@ff-mariakirchen.de / Fireware-Start-2026 und das Passwort SOFORT unter „Mein Konto“ ändern.
+INSERT INTO users (email, name, password_hash, role_id)
+SELECT 'info@ff-mariakirchen.de', 'Administrator', '$2y$12$tdRlEeVxLO87WhY4YJ8XeuRClMpFfRR3z2QKeNjFABoeVVg8iBjlq', 1 FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM users);
+
+INSERT IGNORE INTO schema_migrations (name) VALUES ('0001-stand-vor-migrationen');

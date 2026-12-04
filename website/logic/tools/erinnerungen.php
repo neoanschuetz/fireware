@@ -7,3 +7,4 @@ if (PHP_SAPI !== 'cli') exit;
 $_SERVER['SCRIPT_FILENAME'] = __DIR__ . '/../pages/admin/geraete/index.php';
 require __DIR__ . '/../erinnerungen.php';
 foreach (reminders_run() as $app => $n) echo "$n Empfänger benachrichtigt ($app)\n";
+echo pwlink_expire() . " Konten mit abgelaufener Einladung gelöscht\n";
