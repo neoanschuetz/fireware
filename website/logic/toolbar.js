@@ -21,5 +21,10 @@
       try { localStorage.setItem('fw-toolbar', bar.classList.contains('closed') ? 'zu' : 'auf'); } catch {}
     });
     bar.append(fold);
+    // Höhe der Leiste für style.css: auf dem Handy bekommt die Seite unten so viel Luft, dass nichts unter der Leiste verschwindet
+    const height = () => { if (bar.offsetHeight) document.body.style.setProperty('--toolbar-h', bar.offsetHeight + 'px'); };
+    height();
+    if (window.ResizeObserver) new ResizeObserver(height).observe(bar);
+    fold.addEventListener('click', height);
   }
 }

@@ -14,13 +14,15 @@ if (!$person && doc_manage()) {
     $q->execute([$personId]);
     $person = $q->fetch() ?: null;
 }
-// Aus der Ablage ohne Person: erst die Person wählen
+// Aus der Ablage ohne Person: Person und Dokument in einem Schritt wählen (passt das Dokument nicht zur Person, kommt die Auswahl unten noch einmal)
 if (!$person && !$personId && doc_manage()) {
     $title = 'Unterschreiben lassen';
     require __DIR__ . '/../../../admin.php';
     $people = array_filter($db->query('SELECT * FROM mb_people p WHERE ' . MB_CURRENT . ' ORDER BY last_name, first_name')->fetchAll(), fn($p) => mb_person((int) $p['id']) !== null);
     echo '<form class="form wide" method="get"><input type="hidden" name="zurueck" value="ablage"><label>Person<select name="person" required><option value="">wählen</option>';
     foreach ($people as $p) echo '<option value="' . $p['id'] . '">' . $h(mb_name($p, true)) . '</option>';
+    echo '</select></label><label>Dokument<select name="vorlage" required><option value="">wählen</option>';
+    foreach (doc_templates(['declaration', 'guardian']) as $tid => $t) echo '<option value="' . $tid . '">' . $h($t['name']) . ($t['kind'] === 'guardian' ? ' (nur Kinder und Jugend)' : '') . '</option>';
     echo '</select></label><p class="actions"><button type="submit" class="cta">Weiter</button><a href="index.php">Abbrechen</a></p></form>';
     require __DIR__ . '/../../../footer.php';
     exit;
@@ -72,7 +74,7 @@ $open = array_column(array_map(fn($r) => ['id' => $r['template']['id'], 'label' 
   <label>Name der/des Erziehungsberechtigten<input name="guardian" required maxlength="160" value="<?= $h($guardian) ?>" autocomplete="off"></label>
 <?php endif ?>
   <label class="check"><input type="checkbox" name="read" value="1" required> Gelesen und einverstanden</label>
-  <div class="sign"><canvas aria-label="Unterschrift"></canvas><input type="hidden" name="signature">
+  <div class="sign"><span class="turn">Tipp: Handy quer halten, dann ist das Feld größer.</span><canvas aria-label="Unterschrift"></canvas><input type="hidden" name="signature">
     <span><?= $template['kind'] === 'guardian' ? 'Erziehungsberechtigte/r' : $h(mb_name($person)) ?></span><button type="button" class="link" data-clear>Neu zeichnen</button></div>
   <p class="actions"><button type="submit" class="cta">Unterschreiben</button><a href="<?= $h($back) ?>">Abbrechen</a></p>
 </form>

@@ -119,7 +119,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 <form class="form" method="post" enctype="multipart/form-data"><?= $token ?><input type="hidden" name="action" value="report">
   <label>Was ist los?<textarea name="text" rows="4" required placeholder="z. B. Kupplung undicht, Schlauch hat ein Loch, fehlt im Fach"><?= $h((string) ($_POST['text'] ?? '')) ?></textarea></label>
   <label class="check"><input type="checkbox" name="unready" value="1"<?= !empty($_POST['unready']) ? ' checked' : '' ?>> Gerät ist nicht einsatzbereit</label>
-  <label><?= icon('camera') ?>Foto (freiwillig)<input type="file" name="photo" accept="image/*" capture="environment"></label>
+  <label><?= icon('camera') ?>Foto (freiwillig)<input type="file" name="photo" accept="image/*"></label><?php /* ohne capture: das Handy bietet Kamera oder schon gemachte Fotos an */ ?>
   <p class="actions"><button type="submit" class="cta">Mangel melden</button><a href="geraet.php?id=<?= $itemId ?>">Abbrechen</a></p>
 </form>
 <?php require __DIR__ . '/../../../footer.php'; ?>

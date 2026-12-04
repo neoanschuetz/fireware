@@ -186,9 +186,23 @@ addEventListener('focusout', e => { const menu = e.target.closest('.menu'); if (
 // Auf dem Handy klappt der Burger-Knopf das ganze Menü auf; ein Tipp daneben schließt es
 addEventListener('click', e => {
   const burger = document.querySelector('.burger');
-  if (e.target.closest('.burger')) burger.setAttribute('aria-expanded', burger.getAttribute('aria-expanded') !== 'true');
+  if (e.target.closest('.burger')) {
+    const open = burger.getAttribute('aria-expanded') !== 'true';
+    burger.setAttribute('aria-expanded', open);
+    // Die Bereiche klappen auf dem Handy einzeln auf (style.css); offen ist der, in dem die aktuelle Seite liegt
+    if (open) document.querySelectorAll('.menu:not(.account)>button[aria-current]').forEach(b => b.setAttribute('aria-expanded', 'true'));
+  }
   else if (!e.target.closest('.items')) burger.setAttribute('aria-expanded', 'false');
 });
+// Reiter, die nicht in die Zeile passen: der gewählte steht sichtbar da, ein weicher Rand zeigt, dass es daneben weitergeht
+addEventListener('DOMContentLoaded', () => document.querySelectorAll('.tabs').forEach(t => {
+  const update = () => { t.classList.toggle('more-l', t.scrollLeft > 2); t.classList.toggle('more-r', t.scrollLeft + t.clientWidth < t.scrollWidth - 2); };
+  const cur = t.querySelector('[aria-current]');
+  if (cur && t.scrollWidth > t.clientWidth) { const c = cur.getBoundingClientRect(), r = t.getBoundingClientRect(); t.scrollLeft += c.left - r.left - (r.width - c.width) / 2; }
+  update();
+  t.addEventListener('scroll', update, { passive: true });
+  addEventListener('resize', update);
+}));
 addEventListener('keydown', e => {
   const open = e.key === 'Escape' && document.querySelector('.top [aria-expanded=true]');
   if (open) { closeMenus(); open.setAttribute('aria-expanded', 'false'); open.focus(); }
