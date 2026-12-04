@@ -128,6 +128,15 @@ function gw_code(string $target, int $id): ?string {
 }
 
 function gw_code_url(string $code): string { return gw_url('c.php?c=' . $code); }
+// Mängel ohne Gerät (allgemein, optional mit Ort/Fahrzeug): item_id darf leer sein, location_id sagt wo.
+// Ältere Datenbanken stellt die App beim ersten Gebrauch selbst um.
+function gw_defects_general(): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    if (!db()->query("SHOW COLUMNS FROM gw_defects LIKE 'location_id'")->fetch())
+        db()->exec('ALTER TABLE gw_defects MODIFY item_id INT UNSIGNED NULL, ADD COLUMN location_id INT UNSIGNED NULL AFTER item_id');
+}
 // ---------- Etiketten: lesbar (i.O.) oder abgenutzt (n.i.O., muss getauscht werden) ----------
 // Getauscht wird mit demselben Code: neues Etikett drucken, aufkleben, wieder auf i.O. setzen. Die Tabelle legt die App selbst an.
 

@@ -30,7 +30,8 @@ if (gw_full()) {
         [$items, 'Geräte im Bestand', 'liste.php', false],
     ];
 } else {
-    $q = $db->prepare('SELECT d.id, d.text, d.created_at, d.resolved_at, i.id AS item_id, i.name FROM gw_defects d JOIN gw_items i ON i.id = d.item_id WHERE d.reported_by = ? ORDER BY d.created_at DESC LIMIT 20');
+    gw_defects_general();
+    $q = $db->prepare("SELECT d.id, d.text, d.created_at, d.resolved_at, d.item_id, COALESCE(i.name, 'Allgemeiner Mangel') AS name FROM gw_defects d LEFT JOIN gw_items i ON i.id = d.item_id WHERE d.reported_by = ? ORDER BY d.created_at DESC LIMIT 20");
     $q->execute([$user['id']]);
     $mine = $q->fetchAll();
 }
@@ -56,12 +57,12 @@ require __DIR__ . '/../../../admin.php';
 </ul>
 
 <?php else: ?>
-<p>Gerät kaputt oder fehlt etwas? Code am Gerät scannen und den Mangel melden. Der Gerätewart bekommt Bescheid.</p>
+<p>Gerät kaputt oder fehlt etwas? <a href="maengel.php?melden">Mangel melden</a>: Code am Gerät scannen oder allgemein beschreiben. Der Gerätewart bekommt Bescheid.</p>
 <?php if ($mine): ?>
 <h2>Deine Meldungen</h2>
 <ul class="rows">
 <?php foreach ($mine as $m): ?>
-  <li><span><a href="geraet.php?id=<?= $m['item_id'] ?>"><strong><?= $h($m['name']) ?></strong></a><br><small><?= $h(mb_strimwidth($m['text'], 0, 90, '…')) ?></small></span>
+  <li><span><?= $m['item_id'] ? '<a href="geraet.php?id=' . $m['item_id'] . '"><strong>' . $h($m['name']) . '</strong></a>' : '<strong>' . $h($m['name']) . '</strong>' ?><br><small><?= $h(mb_strimwidth($m['text'], 0, 90, '…')) ?></small></span>
     <span class="muted"><?= gw_date($m['created_at']) ?> · <?= $m['resolved_at'] ? 'behoben' : 'offen' ?></span></li>
 <?php endforeach ?>
 </ul>

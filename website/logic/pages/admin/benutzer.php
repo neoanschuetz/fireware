@@ -113,7 +113,7 @@ foreach ($roles as $rid => $rname) $tree[] = [$rname, "benutzer.php?rolle=$rid",
 </main>
 <?php else: ?>
 <?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
-<?php $selected = (int) ($_POST['role'] ?? $editing['role_id'] ?? 0) ?>
+<?php $selected = (int) ($_POST['role'] ?? $editing['role_id'] ?? (array_search('Kamerad', $roles, true) ?: 0)) // neues Konto: meist ein Kamerad ?>
 <form class="form" method="post">
   <?= $token ?>
 <?php if ($mode === 'new'): ?>

@@ -43,7 +43,7 @@ $apps = [
             ] : (auth_can('uebungen') ? ['mitglieder/anwesenheit.php' => ['Übungs-/Einsatzliste Jugend', [], true]] : []));
             return (auth_can(['mitglieder', 'personal', 'uebungen']) ? ['mitglieder/liste.php' => ['Mitglieder', $members]] : [])
                 + (auth_can('termine') ? ['termine/index.php' => ['Termine', ['termine/index.php' => 'Kommende', 'termine/index.php?vergangen' => 'Vergangene']]] : [])
-                + (auth_can('kasse') ? ['kasse/index.php' => ['Kasse', ['kasse/index.php' => 'Kassenbuch', 'kasse/beitraege.php' => 'Mitgliedsbeiträge']
+                + (auth_can('kasse') ? ['kasse/index.php' => ['Kasse', ['kasse/index.php' => 'Kassenbuch', 'kasse/eingereicht.php' => 'Eingereichte Rechnungen', 'kasse/beitraege.php' => 'Mitgliedsbeiträge']
                     + (auth_can_write('kasse') ? ['kasse/kontoauszug.php' => 'Kontoauszug einlesen'] : []) + ['kasse/einrichtung.php' => 'Konten und Einstellungen']]] : [])
                 + ($content ? [array_key_first($content) => ['Inhalte', $content]] : []);
         },

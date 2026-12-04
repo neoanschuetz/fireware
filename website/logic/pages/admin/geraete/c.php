@@ -6,6 +6,9 @@ $code = gw_normalize_code((string) ($_GET['c'] ?? ''));
 $q = db()->prepare('SELECT target, target_id FROM gw_codes WHERE code = ?');
 $q->execute([$code]);
 $hit = $q->fetch();
+// Aus „Mangel melden“ (scan.php?mangel): Gerät → gleich das Formular, Standort-Etikett → allgemeiner Mangel an diesem Ort
+if (isset($_GET['mangel']) && $hit && $hit['target'] === 'item') gw_redirect('maengel.php?geraet=' . $hit['target_id']);
+if (isset($_GET['mangel']) && $hit && $hit['target'] === 'location') gw_redirect('maengel.php?allgemein&ort=' . $hit['target_id']);
 if ($hit && $hit['target'] === 'item') gw_redirect('geraet.php?id=' . $hit['target_id']);
 if ($hit && $hit['target'] === 'location') gw_redirect(gw_explore((int) $hit['target_id']));
 if ($hit && gw_full(true)) gw_redirect('geraet.php?neu&code=' . $code);

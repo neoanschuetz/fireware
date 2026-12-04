@@ -283,7 +283,8 @@ CREATE TABLE IF NOT EXISTS gw_inspections (
 -- Mängelmeldungen; photo liegt in logic/data/fotos/
 CREATE TABLE IF NOT EXISTS gw_defects (
     id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    item_id     INT UNSIGNED NOT NULL,
+    item_id     INT UNSIGNED NULL,          -- leer = allgemeiner Mangel ohne Gerät
+    location_id INT UNSIGNED NULL,          -- wo (Standort/Fahrzeug), vor allem bei allgemeinen Mängeln
     reported_by INT UNSIGNED NULL,
     text        TEXT NOT NULL,
     photo       VARCHAR(80) NULL,

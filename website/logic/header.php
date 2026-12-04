@@ -94,7 +94,13 @@ ob_start();
 ?>
 <nav class="top" aria-label="Hauptmenü">
 <?php $brand ??= ['href' => '', 'sub' => null] ?>
+<?php if (isset($account) && ($inAdmin ?? '') !== '' && ($inAdmin ?? '') !== 'index.php'): /* nur in der installierten App sichtbar (logic/footer.php) */ ?>
+  <button type="button" class="app-back" hidden title="Zurück" aria-label="Zurück" data-start="<?= $base ?>admin/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+<?php endif ?>
   <a class="brand" href="<?= $base . $brand['href'] ?: './' ?>"<?= $here === $brand['href'] && !isset($account) ? ' aria-current="page"' : '' ?>><?php /* Logo wie der Schriftzug der Startseite: textLength hält beide Zeilen auf 425 (FEUERWEHR bei Schriftgröße 100), der viewBox lässt rundum Luft */ ?><svg class="logo" viewBox="-6 -6 437 112" role="img" aria-label="Feuerwehr Mariakirchen"><text x="0" y="70" font-size="100" textLength="425" lengthAdjust="spacingAndGlyphs">FEUERWEHR</text><text x="1" y="100" font-size="30" textLength="423" lengthAdjust="spacing">MARIAKIRCHEN · SEIT 1876</text></svg><?= $brand['sub'] ? ' ' . $h($brand['sub']) : '' ?></a>
+<?php if (isset($account)): /* Suche über alle Bereiche (admin/suche.php): auf dem Handy als Lupe neben dem Menü */ ?>
+  <a class="search-btn" href="<?= $base ?>admin/suche.php" aria-label="Suchen" title="Suchen"><?= icon('search') ?></a>
+<?php endif ?>
   <button type="button" class="burger" aria-expanded="false" aria-label="Menü"><span></span></button>
   <div class="items">
 <?php foreach ($nav as $name => $pages): ?>
@@ -109,6 +115,9 @@ ob_start();
   <a href="<?= $base . preg_replace('~index\.php$~', '', array_key_first($pages)) ?>"<?= $inside ?>><?= $h($name) ?></a>
 <?php endif ?>
 <?php endforeach ?>
+<?php if (isset($account)): ?>
+  <form class="top-search" action="<?= $base ?>admin/suche.php" role="search"><?= icon('search') ?><input name="q" type="search" placeholder="Suchen" aria-label="In FIREWARE suchen" value="<?= $h(str_ends_with($here, 'suche.php') ? (string) ($_GET['q'] ?? '') : '') ?>"></form>
+<?php endif ?>
   <button type="button" class="theme"><span class="to-day"><?= icon('sun') ?><span class="label">Tagansicht</span></span><span class="to-night"><?= icon('moon') ?><span class="label">Nachtansicht</span></span></button>
 <?php if (isset($account)): ?>
   <div class="menu account">
@@ -155,7 +164,7 @@ $topNav = ob_get_clean() . ($navExtra ?? ''); // $navExtra: Zusatz unter der Kop
 <script type="application/ld+json"><?= json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script>
 <?php endforeach ?>
 <?php endif ?>
-<link rel="stylesheet" href="<?= $base ?>design/style.css">
+<link rel="stylesheet" href="<?= $base ?>design/style.css?v=<?= @filemtime(__DIR__ . '/../design/style.css') ?: 1 ?>"><?php /* ?v=: nach einer Änderung lädt der Browser den Stil neu */ ?>
 <?= $head ?? '' ?>
 <script>
 // Tag oder Nacht: die eigene Wahl aus dem Umschalter gilt, sonst die Hell/Dunkel-Einstellung des Geräts

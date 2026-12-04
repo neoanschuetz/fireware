@@ -10,12 +10,11 @@
   </div>
 </footer>
 <?php if (isset($account) && ($inAdmin ?? '') !== '' && ($inAdmin ?? '') !== 'index.php'): ?>
-<?php /* Zurück-Knopf unten links: nur in der installierten App (ohne Browserleiste gibt es dort kein Zurück); ohne Verlauf zur Startseite */ ?>
-<button type="button" class="app-back" hidden title="Zurück" aria-label="Zurück" data-start="<?= $base ?>admin/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+<?php /* Zurück-Knopf (in der Kopfzeile, logic/header.php): nur in der installierten App (ohne Browserleiste gibt es dort kein Zurück); ohne Verlauf zur Startseite */ ?>
 <script>
 {
   const back = document.querySelector('.app-back');
-  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) {
+  if (back && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone)) {
     back.hidden = false;
     document.body.classList.add('app');
     back.addEventListener('click', () => {

@@ -609,3 +609,50 @@ function ks_summary(int $year): array {
     }
     return $out;
 }
+
+// ---------- Eingereichte Rechnungen (kasse/einreichen.php für alle, kasse/eingereicht.php für den Kassier) ----------
+// Ein Mitglied reicht eine Rechnung ein (Foto/Datei, Betrag, Datum, wofür); der Kassier bucht sie (der Beleg hängt dann an der Buchung)
+// oder lehnt sie mit Begründung ab. Die Datei liegt bei den Dokumenten (dc_store); die Tabelle legt die App selbst an.
+const KS_RECEIPT_STATUS = ['eingereicht' => 'Eingereicht', 'gebucht' => 'Gebucht', 'abgelehnt' => 'Abgelehnt'];
+
+function ks_receipts_table(): void {
+    static $done = false;
+    if ($done) return;
+    db()->exec("CREATE TABLE IF NOT EXISTS ks_receipts (
+        id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        user_id     INT UNSIGNED NOT NULL,
+        date        DATE NOT NULL,
+        amount      BIGINT NOT NULL,
+        text        VARCHAR(255) NOT NULL DEFAULT '',
+        refund      TINYINT(1) NOT NULL DEFAULT 1,
+        file_name   VARCHAR(200) NOT NULL,
+        disk_name   CHAR(32) NOT NULL,
+        size        INT UNSIGNED NOT NULL DEFAULT 0,
+        status      ENUM('eingereicht', 'gebucht', 'abgelehnt') NOT NULL DEFAULT 'eingereicht',
+        booking_id  INT UNSIGNED NULL,
+        note        VARCHAR(500) NOT NULL DEFAULT '',
+        created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        handled_by  INT UNSIGNED NULL,
+        handled_at  DATETIME NULL,
+        KEY ks_receipts_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $done = true;
+}
+
+function ks_receipt(int $id): ?array {
+    ks_receipts_table();
+    $q = db()->prepare('SELECT r.*, u.name AS user_name, u.email FROM ks_receipts r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?');
+    $q->execute([$id]);
+    return $q->fetch() ?: null;
+}
+
+function ks_receipts_open(): int {
+    ks_receipts_table();
+    return (int) db()->query("SELECT COUNT(*) FROM ks_receipts WHERE status = 'eingereicht'")->fetchColumn();
+}
+
+// E-Mail an alle, die die Kasse führen (Schreibrecht „Kasse“)
+function ks_mail_treasurers(string $subject, string $body): void {
+    $to = db()->query("SELECT u.email FROM users u JOIN roles r ON r.id = u.role_id WHERE FIND_IN_SET('kasse', r.permissions)")->fetchAll(PDO::FETCH_COLUMN);
+    if ($to) send_mail($to, $subject, $body);
+}
