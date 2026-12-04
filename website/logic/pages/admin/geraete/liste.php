@@ -69,6 +69,16 @@ function tree(?int $parent, array $open, ?int $place, callable $count): string {
 // Inventur starten nur mit Schreiben (gw_full(true)); Mangel melden mit Schreiben auf „Mängel melden“.
 $tools = [];
 $write = gw_full(true);
+// Etikett i.O. / n.i.O. (etikett.php): mit Schreibrecht zwei Knöpfe, sonst nur der Zustand
+$labelState = function (string $code) use ($h, $token, $write): string {
+    $bad = isset(gw_labels_bad()[$code]);
+    if (!$write) return $bad ? '<span class="pill warn">n.i.O.</span>' : '<span class="pill ok">i.O.</span>';
+    $btn = fn(string $ok, string $label, bool $on) => '<button type="submit" name="ok" value="' . $ok . '" aria-pressed="' . ($on ? 'true' : 'false') . '">' . $label . '</button>';
+    return '<form method="post" action="etikett.php" class="label-state">' . $token . '<input type="hidden" name="code" value="' . $h($code) . '">'
+        . '<input type="hidden" name="zurueck" value="' . $h('liste.php?' . ($_SERVER['QUERY_STRING'] ?? '')) . '">' . $btn('1', 'i.O.', !$bad) . $btn('0', 'n.i.O.', $bad) . '</form>';
+};
+$labelHint = fn(string $code, string $print) => isset(gw_labels_bad()[$code])
+    ? '<p class="hint soon">Etikett nicht lesbar: <a href="' . $print . '" target="_blank">neues Etikett drucken</a> (gleiche ID), über das alte kleben, dann auf i.O. setzen.</p>' : '';
 if ($item && $item['status'] !== 'ausgemustert') {
     if (auth_can_write('maengel')) $tools[] = ['alert', 'Mangel melden', 'maengel.php?geraet=' . $item['id']];
     if ($write) {
@@ -184,6 +194,8 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
 <?php if ($item['serial'] !== ''): ?>      <dt>Seriennr.</dt><dd><?= $h($item['serial']) ?></dd>
 <?php endif ?>
       <dt>Code</dt><dd><?= $h($code ?? '–') ?></dd>
+<?php if ($code): ?>      <dt>Etikett</dt><dd><?= $labelState($code) ?></dd>
+<?php endif ?>
 <?php if ($item['ils']): $ilsCase = ils_open_case((int) $item['id'], null) ?>      <dt>ILS</dt><dd>alarmierungsrelevant<?= $ilsCase ? ' · <a href="ils.php?id=' . $ilsCase['id'] . '">' . ILS_STATES[ils_state($ilsCase)] . '</a>' : '' ?></dd>
 <?php endif ?>
 <?php if ($predecessor): ?>      <dt>Ersetzt</dt><dd><a href="<?= gw_explore(null, $predecessor['id']) ?>&amp;archiv"><?= $h($predecessor['name']) ?></a></dd>
@@ -195,7 +207,7 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
     </dl>
 <?php if ($item['notes'] !== ''): ?>    <p class="note"><?= nl2br($h($item['notes'])) ?></p>
 <?php endif ?>
-<?php if ($code): ?>    <div class="qr-small"><?= qr_svg(gw_code_url($code), 'QR-Code von ' . $item['name']) ?></div>
+<?php if ($code): ?>    <?= $labelHint($code, "codes.php?pdf&amp;geraete={$item['id']}") ?><div class="qr-small"><?= qr_svg(gw_code_url($code), 'QR-Code von ' . $item['name']) ?></div>
 <?php endif ?>
 <?php if ($full): $checks = gw_due(null, $item['id']) ?>
     <h2>Prüfungen</h2>
@@ -234,8 +246,10 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
       <dt>Liegt in</dt><dd><?= $locs[$place]['parent_id'] ? '<a href="' . gw_explore($locs[$place]['parent_id']) . '">' . $h(gw_location_path($locs[$place]['parent_id'])) . '</a>' : '–' ?></dd>
       <dt>Geräte</dt><dd><?= $count($place) ?><?= $count($place) !== (int) ($direct[$place] ?? 0) ? ', davon ' . (int) ($direct[$place] ?? 0) . ' direkt hier' : '' ?></dd>
       <dt>Code</dt><dd><?= $h($code ?? '–') ?></dd>
+<?php if ($code): ?>      <dt>Etikett</dt><dd><?= $labelState($code) ?></dd>
+<?php endif ?>
     </dl>
-<?php if ($code): ?>    <div class="qr-small"><?= qr_svg(gw_code_url($code), 'QR-Code von ' . $locs[$place]['name']) ?></div>
+<?php if ($code): ?>    <?= $labelHint($code, "codes.php?pdf&amp;orte=$place") ?><div class="qr-small"><?= qr_svg(gw_code_url($code), 'QR-Code von ' . $locs[$place]['name']) ?></div>
 <?php endif ?>
   </div>
 <?php else: ?>

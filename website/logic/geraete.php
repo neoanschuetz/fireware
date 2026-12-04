@@ -128,6 +128,39 @@ function gw_code(string $target, int $id): ?string {
 }
 
 function gw_code_url(string $code): string { return gw_url('c.php?c=' . $code); }
+// ---------- Etiketten: lesbar (i.O.) oder abgenutzt (n.i.O., muss getauscht werden) ----------
+// Getauscht wird mit demselben Code: neues Etikett drucken, aufkleben, wieder auf i.O. setzen. Die Tabelle legt die App selbst an.
+
+function gw_label_table(): void {
+    static $done = false;
+    if ($done) return;
+    db()->exec('CREATE TABLE IF NOT EXISTS gw_label_issues (code CHAR(8) PRIMARY KEY, reported_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        reported_by INT UNSIGNED NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    $done = true;
+}
+
+// Alle n.i.O.-Etiketten: Code => gemeldet am
+function gw_labels_bad(bool $fresh = false): array {
+    static $bad = null;
+    if ($bad === null || $fresh) { gw_label_table(); $bad = db()->query('SELECT code, reported_at FROM gw_label_issues')->fetchAll(PDO::FETCH_KEY_PAIR); }
+    return $bad;
+}
+
+function gw_label_set(string $code, bool $ok): void {
+    gw_label_table();
+    if ($ok) db()->prepare('DELETE FROM gw_label_issues WHERE code = ?')->execute([$code]);
+    else db()->prepare('INSERT IGNORE INTO gw_label_issues (code, reported_by) VALUES (?, ?)')->execute([$code, auth_user()['id'] ?? null]);
+    gw_labels_bad(true);
+}
+
+// Zu tauschende Etiketten mit Gerät bzw. Standort (ausgemusterte Geräte zählen nicht mehr)
+function gw_labels_to_replace(): array {
+    gw_label_table();
+    return db()->query("SELECT l.code, l.reported_at, c.target, c.target_id, COALESCE(i.name, o.name) AS name, COALESCE(i.location_id, o.parent_id) AS place
+        FROM gw_label_issues l JOIN gw_codes c ON c.code = l.code
+        LEFT JOIN gw_items i ON c.target = 'item' AND i.id = c.target_id LEFT JOIN gw_locations o ON c.target = 'location' AND o.id = c.target_id
+        WHERE (c.target = 'item' AND i.status <> 'ausgemustert') OR (c.target = 'location' AND o.id IS NOT NULL) ORDER BY l.reported_at, l.code")->fetchAll();
+}
 
 function gw_normalize_code(string $raw): string {
     // Gescannt wird meist die ganze Adresse, abgetippt nur der Code

@@ -104,6 +104,14 @@ CREATE TABLE IF NOT EXISTS gw_codes (
     UNIQUE (target, target_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Etiketten, die nicht mehr lesbar sind (n.i.O.) und getauscht werden müssen; kein Eintrag = i.O.
+-- Legt auch logic/geraete.php bei Bedarf an (gw_label_table), damit bestehende Installationen nichts einspielen müssen.
+CREATE TABLE IF NOT EXISTS gw_label_issues (
+    code         CHAR(8) PRIMARY KEY,
+    reported_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reported_by  INT UNSIGNED NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Standorte als Baum, beliebig tief (Gerätehaus › Lager › Regal 1, TSF-W › Links › G1). description: freie Beschreibung (z. B. Fahrzeug, Regal).
 -- photo: Foto des Standorts; x/y/w/h: Lage eines Standorts als Kasten auf dem Foto seines übergeordneten, in Prozent (leer = automatisch)
 CREATE TABLE IF NOT EXISTS gw_locations (

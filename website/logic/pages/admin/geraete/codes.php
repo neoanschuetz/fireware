@@ -7,24 +7,42 @@ require __DIR__ . '/../../../pdf.php';
 $user = gw_page('geraete');
 $db = db();
 
-// Bogenformate: Spalten, Zeilen, Etikettenbreite und -höhe, Rand oben und links (mm)
+// Bogenformate: Spalten, Zeilen, Etikettenbreite und -höhe, Rand oben und links (mm); mit true am Ende das kleine Etikett:
+// nur QR-Code (15 × 15 mm) und darunter die ID; ein zweites true druckt graue Schnittlinien (ganzseitiges Etikettenpapier zum Ausschneiden).
+// Das erste Format ist voreingestellt.
 const SHEETS = [
+    '5x13' => ['5 × 13 klein, nur QR und ID (38 × 21,2 mm, z. B. Zweckform 3666)', 5, 13, 38, 21.2, 10.7, 10, true],
+    '11x14' => ['11 × 14 Raster zum Ausschneiden, nur QR und ID (154 je Seite, Etikettenpapier A4 ganzseitig)', 11, 14, 18, 20.5, 5, 6, true, true],
     '3x8' => ['3 × 8 (70 × 37 mm, z. B. Zweckform 3475)', 3, 8, 70, 37, 0.5, 0],
     '2x7' => ['2 × 7 (105 × 42,3 mm, z. B. Zweckform 3652)', 2, 7, 105, 42.3, 0.4, 0],
     '4x10' => ['4 × 10 (48,5 × 25,4 mm, z. B. Zweckform 3657)', 4, 10, 48.5, 25.4, 21.5, 8],
 ];
 
-// Ein Etikett: QR links, rechts Name und Code
+// Ein Etikett: QR links, rechts Name und Code – oder klein: QR 15 mm mittig, darunter nur die ID (Code)
 function labels(array $labels, string $sheet, int $skip): never {
-    [, $cols, $rows, $w, $hh, $top, $left] = SHEETS[$sheet] ?? SHEETS['3x8'];
+    [, $cols, $rows, $w, $hh, $top, $left, $mini, $cut] = (SHEETS[$sheet] ?? SHEETS[array_key_first(SHEETS)]) + [7 => false, 8 => false];
     $pdf = new Pdf();
     $per = $cols * $rows;
     $all = array_merge(array_fill(0, max(0, min($skip, $per - 1)), null), $labels);
     foreach ($all as $i => $l) {
-        if ($i % $per === 0) $pdf->addPage();
+        if ($i % $per === 0) {
+            $pdf->addPage();
+            // Schnittlinien: hellgrau und dünn, auf dem Etikett kaum zu sehen
+            if ($cut) {
+                for ($c = 0; $c <= $cols; $c++) $pdf->line($left + $c * $w, $top, $left + $c * $w, $top + $rows * $hh, .1, .75);
+                for ($r = 0; $r <= $rows; $r++) $pdf->line($left, $top + $r * $hh, $left + $cols * $w, $top + $r * $hh, .1, .75);
+            }
+        }
         if ($l === null) continue;
         $x = $left + ($i % $cols) * $w;
         $y = $top + intdiv($i % $per, $cols) * $hh;
+        if ($mini) {
+            $q = 15;
+            $qy = $y + max(1, ($hh - $q - 3.3) / 2); // QR und ID zusammen mittig in der Höhe
+            $pdf->qr($x + ($w - $q) / 2, $qy, $q, gw_code_url($l['code']));
+            $pdf->text($x + $w / 2, $qy + $q + 3, $l['code'], 8, true, 'c');
+            continue;
+        }
         $pad = min(3, $hh * .08);
         $q = $hh - 2 * $pad;
         $pdf->qr($x + $pad, $y + $pad, $q, gw_code_url($l['code']));
@@ -50,7 +68,7 @@ function labels(array $labels, string $sheet, int $skip): never {
     exit;
 }
 
-$sheet = (string) ($_REQUEST['bogen'] ?? '3x8');
+$sheet = (string) ($_REQUEST['bogen'] ?? array_key_first(SHEETS));
 $skip = (int) ($_REQUEST['ab'] ?? 1) - 1;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Blanko auf Vorrat: volle Bögen
@@ -75,6 +93,8 @@ if (isset($_GET['pdf'])) {
         $labels[] = ['code' => gw_code('location', $lid) ?? gw_assign_code('location', $lid), 'name' => gw_locations()[$lid]['name'], 'where' => gw_location_path(gw_locations()[$lid]['parent_id'])];
     }
     if (isset($_GET['frei'])) foreach ($db->query('SELECT code FROM gw_codes WHERE target IS NULL ORDER BY created_at, code')->fetchAll(PDO::FETCH_COLUMN) as $c) $labels[] = ['code' => $c];
+    // ersetzen: alle n.i.O.-Etiketten (Etiketten tauschen, etikett.php), mit ihrem bisherigen Code
+    if (isset($_GET['ersetzen'])) foreach (gw_labels_to_replace() as $l) $labels[] = ['code' => $l['code'], 'name' => $l['name'], 'where' => gw_location_path($l['place'])];
     if ($labels) labels($labels, $sheet, $skip);
     gw_flash('Dafür gibt es keine Etiketten.');
 }
@@ -97,7 +117,7 @@ $sheetSelect = function (string $sel) use ($h) {
 <form class="form wide" method="post" target="_blank"><input type="hidden" name="token" value="<?= $h(auth_token()) ?>">
   <label>Bogen<?= $sheetSelect($sheet) ?></label>
   <label>Anzahl Etiketten<input type="number" name="anzahl" min="1" max="400" value="24"></label>
-  <label>Erstes freies Etikett auf dem Bogen<input type="number" name="ab" min="1" max="40" value="1"><small>Für angebrochene Bögen: die schon benutzten werden übersprungen.</small></label>
+  <label>Erstes freies Etikett auf dem Bogen<input type="number" name="ab" min="1" max="154" value="1"><small>Für angebrochene Bögen: die schon benutzten werden übersprungen.</small></label>
   <p><button type="submit" class="cta"><?= icon('print') ?>Codes erzeugen und PDF öffnen</button></p>
 </form>
 <?php endif ?>
