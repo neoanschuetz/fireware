@@ -1,0 +1,73 @@
+# Job 1: neue Version bauen. In GitHub: Actions › „Release bauen“ › Run workflow › patch / minor / major und Ziel.
+# Legt den Tag vX.Y.Z an, ein GitHub-Release mit Notizen aus den Commits und dem ZIP der Website (nur website/, ohne
+# Zugangsdaten und Laufzeitdaten, die nicht in Git sind), und rollt die Version danach automatisch aus (Job 2, deploy.yml).
+name: Release bauen
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Welche Stelle der Version erhöhen?
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      ziel:
+        description: Danach ausrollen auf
+        type: choice
+        options: [test, production]
+        default: test
+
+concurrency: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Nächste Version bestimmen
+        id: version
+        run: |
+          last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          major=${major:-0} minor=${minor:-0} patch=${patch:-0}
+          case "${{ inputs.bump }}" in
+            major) major=$((major + 1)) minor=0 patch=0 ;;
+            minor) minor=$((minor + 1)) patch=0 ;;
+            *)     patch=$((patch + 1)) ;;
+          esac
+          tag="v$major.$minor.$patch"
+          echo "Vorher: ${last:-keine}, jetzt: $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: ZIP bauen
+        run: |
+          # git archive nimmt nur, was in Git steht: .env, logic/data/ und hochgeladene Bilder sind nie dabei.
+          # Was zusätzlich fehlen soll, steht als export-ignore in .gitattributes.
+          git archive --format=zip -o "fireware-${{ steps.version.outputs.tag }}.zip" HEAD website
+          unzip -l "fireware-${{ steps.version.outputs.tag }}.zip" | tail -n1
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" "fireware-${{ steps.version.outputs.tag }}.zip" \
+            --target "$GITHUB_SHA" --title "FIREWARE ${{ steps.version.outputs.tag }}" --generate-notes
+
+  # Job 2: die neue Version ausrollen. Läuft direkt hier, weil ein Release, das der Workflow selbst anlegt,
+  # keine anderen Workflows auslöst.
+  deploy:
+    needs: release
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+      ziel: ${{ inputs.ziel }}
+    secrets: inherit

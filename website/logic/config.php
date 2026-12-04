@@ -23,6 +23,8 @@ return (function (): array {
         'two_factor' => !in_array(strtolower($get('TWO_FACTOR')), ['0', 'aus', 'false', 'nein', 'no', 'off'], true),
         // NOINDEX=1 auf Test-Domains: Suchmaschinen sollen sie nicht aufnehmen (sonst stünde die Website doppelt im Index)
         'noindex' => in_array(strtolower($get('NOINDEX')), ['1', 'true', 'ja', 'yes'], true),
+        // Schlüssel für /deploy.php (Sichern und Migrieren beim Ausrollen über GitHub); leer = Seite aus
+        'deploy_token' => $get('DEPLOY_TOKEN'),
         'env' => is_file(__DIR__ . '/.env'),
     ];
 })();

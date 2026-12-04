@@ -1,0 +1,7 @@
+logic/.env
+logic/.env.local
+logic/data/
+assets/galerie/bild-*
+.well-known/
+cgi-bin/
+.DS_Store

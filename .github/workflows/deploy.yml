@@ -1,0 +1,151 @@
+# Job 2: eine Version (Release) per SFTP auf den Webspace bringen, wahlweise auf die Test- oder die echte Website.
+# Läuft automatisch nach „Release bauen“; von Hand (Actions › „Ausrollen“ › Run workflow) z. B. um eine auf Test geprüfte
+# Version auf Prod zu bringen, zum Zurückrollen auf einen älteren Tag oder als Probelauf.
+#
+# Ablauf: 1. Datenbank sichern  2. Dateien hochladen (SFTP)  3. Migrationen einspielen  4. Website aufrufen
+# Der Webspace hat nur SFTP, keine Kommandozeile: Sichern und Migrieren laufen über die Website selbst (POST /deploy.php mit
+# Schlüssel, siehe logic/pages/deploy.php). Schlägt die Sicherung fehl, wird nichts hochgeladen. Schlägt eine Migration fehl,
+# wird der Job rot; die Sicherung liegt in logic/data/backups/ (per SFTP holen, entpacken, in phpMyAdmin importieren).
+# Zurückrollen nimmt Migrationen NICHT zurück: sie müssen so gebaut sein, dass auch die vorige Version noch läuft (logic/migrate.php).
+#
+# Einrichten in GitHub › Settings:
+#   Secrets and variables › Actions (für beide Ziele gleich, derselbe Webspace):
+#     Secrets:   SFTP_HOST, SFTP_USER, SFTP_PASSWORD,
+#                SSH_KNOWN_HOSTS (Ausgabe von: ssh-keyscan -p <port> <host>; schützt davor, das Passwort an einen falschen Server zu schicken)
+#     Variables: SFTP_PORT (leer = 22)
+#   Environments › „test“ und „production“, je:
+#     Variables: DEPLOY_PATH (Ordner, wie er im SFTP-Programm heißt, z. B. /ff-m2 für Test, /ff-m für Prod)
+#                SITE_URL (z. B. https://test.ff-mariakirchen.de bzw. https://www.ff-mariakirchen.de)
+#     Secret:    DEPLOY_TOKEN (je Ziel ein anderer, derselbe Wert wie DEPLOY_TOKEN in der logic/.env dieses Ordners)
+#   Was in einem Environment steht, gilt dort vor dem allgemeinen Wert (z. B. falls Test eigene SFTP-Zugangsdaten hat).
+#   Jeder Ordner hat seine eigene logic/.env, also seine eigene Datenbank (Test: NOINDEX=1 setzen).
+#
+# Was nur auf dem Server liegt, wird weder überschrieben noch gelöscht (.github/deploy/exclude): .env, logic/data/
+# (mit den Sicherungen), hochgeladene Bilder. Alles andere im Zielordner wird auf den Stand der Version gebracht,
+# auch gelöscht, was es in der Version nicht mehr gibt.
+name: Ausrollen
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      ziel:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Welche Version (Tag, z. B. v1.2.3)?
+        type: string
+        required: true
+      ziel:
+        description: Wohin?
+        type: choice
+        options: [test, production]
+        default: test
+      dry_run:
+        description: Probelauf – nur anzeigen, welche Dateien sich ändern würden (keine Sicherung, keine Migrationen)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Je Ziel nur ein Ausrollen zur Zeit, das nächste wartet
+    concurrency: deploy-${{ inputs.ziel }}
+    environment:
+      name: ${{ inputs.ziel }}
+      url: ${{ vars.SITE_URL }}
+    env:
+      TAG: ${{ inputs.tag }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      SFTP_HOST: ${{ secrets.SFTP_HOST }}
+      SFTP_USER: ${{ secrets.SFTP_USER }}
+      SFTP_PORT: ${{ vars.SFTP_PORT || 22 }}
+      DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+
+      - name: Einstellungen prüfen
+        env:
+          SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          for v in SFTP_HOST SFTP_USER SFTP_PASSWORD SSH_KNOWN_HOSTS DEPLOY_PATH SITE_URL DEPLOY_TOKEN; do
+            test -n "${!v}" || { echo "::error::$v fehlt (allgemein oder im Environment ${{ inputs.ziel }})"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          sudo apt-get install -y -qq lftp > /dev/null
+
+      - name: Version holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'fireware-*.zip' --dir release
+          unzip -q release/fireware-*.zip -d release
+          echo "Migrationen in $TAG:"; ls release/website/logic/migrations/
+
+      - name: 1. Datenbank sichern
+        if: ${{ !inputs.dry_run }}
+        run: |
+          # Die Version auf dem Server sichert, bevor irgendetwas Neues ankommt. 404 = dort gibt es /deploy.php noch nicht
+          # (erstes Ausrollen) oder DEPLOY_TOKEN fehlt in ihrer logic/.env: dann ohne Sicherung weiter, mit Warnung.
+          status=$(curl -sS -o answer.txt -w '%{http_code}' -X POST -H "X-Deploy-Token: $DEPLOY_TOKEN" \
+            --max-time 300 "$SITE_URL/deploy.php?aktion=sichern&anlass=vor-$TAG") || true
+          cat answer.txt 2>/dev/null; echo "(HTTP $status)"
+          if [ "$status" = 404 ]; then
+            echo "::warning::Keine Sicherung: /deploy.php fehlt auf dem Server oder DEPLOY_TOKEN fehlt in seiner logic/.env"
+          elif [ "$status" != 200 ]; then
+            echo "::error::Sicherung fehlgeschlagen, es wird nichts hochgeladen"; exit 1
+          fi
+
+      - name: 2. Dateien hochladen
+        env:
+          SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+        run: |
+          # mirror -R: lokale Version → Server; --delete entfernt dort, was es in der Version nicht mehr gibt.
+          # Ausgeschlossenes (.github/deploy/exclude) wird weder hochgeladen noch gelöscht.
+          # use-temp-file: jede Datei erst unter anderem Namen hochladen, dann umbenennen (nie halbe PHP-Dateien live).
+          # Passwort über die Umgebung (LFTP_PASSWORD + --env-password), nicht auf der Kommandozeile.
+          export LFTP_PASSWORD="$SFTP_PASSWORD"
+          lftp --env-password -u "$SFTP_USER" -p "$SFTP_PORT" "sftp://$SFTP_HOST" <<EOF
+          set cmd:fail-exit yes
+          set net:max-retries 3
+          set net:timeout 30
+          set sftp:auto-confirm no
+          set xfer:use-temp-file yes
+          mirror -R --delete --no-perms --parallel=4 --verbose=1 ${{ inputs.dry_run && '--dry-run' || '' }} --exclude-glob-from=.github/deploy/exclude release/website/ "$DEPLOY_PATH/"
+          EOF
+
+      - name: 3. Migrationen einspielen
+        if: ${{ !inputs.dry_run }}
+        run: |
+          # Die Website spielt fehlende Migrationen zwar auch beim nächsten Aufruf selbst ein; hier passiert es sofort,
+          # mit Ausgabe im Log und rotem Job, wenn eine fehlschlägt.
+          status=$(curl -sS -o answer.txt -w '%{http_code}' -X POST -H "X-Deploy-Token: $DEPLOY_TOKEN" \
+            --max-time 300 "$SITE_URL/deploy.php?aktion=migrieren") || true
+          cat answer.txt 2>/dev/null; echo "(HTTP $status)"
+          if [ "$status" != 200 ]; then
+            echo "::error::Migrationen fehlgeschlagen (Sicherung: logic/data/backups/)"; exit 1
+          fi
+
+      - name: 4. Website aufrufen
+        if: ${{ !inputs.dry_run }}
+        run: |
+          for page in / /login.php; do
+            curl -fsS --retry 3 --retry-delay 5 -o /dev/null -w "$page %{http_code}\n" "$SITE_URL$page"
+          done
+
+      - name: Zusammenfassung
+        if: always()
+        run: |
+          echo "${{ inputs.dry_run && 'Probelauf' || 'Ausrollen' }} $TAG nach ${{ inputs.ziel }} ($DEPLOY_PATH) – ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
