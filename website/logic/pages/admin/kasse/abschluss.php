@@ -1,6 +1,6 @@
 <?php
-// Jahresabschluss: ?jahr=…&pdf = Kassenbericht als PDF (Konten mit Anfangs-/Endbestand, Einnahmen und Ausgaben je Kategorie nach
-// steuerlichem Bereich, Mitgliedsbeiträge, Unterschriften Kassier und Kassenprüfer, als Anlage das Kassenbuch des Jahres).
+// Jahresabschluss: ?jahr=…&pdf = Kassenbericht als PDF (Konten mit Anfangs-/Endbestand, Einnahmen und Ausgaben je Kategorie mit Ergebnis
+// (gemeinnütziger Verein, ohne steuerliche Bereiche), Mitgliedsbeiträge, Unterschriften Kassier und Kassenprüfer, als Anlage das Kassenbuch des Jahres).
 // ?jahr=… ohne pdf = Fenster zum Abschließen (danach keine Änderungen mehr in dem Jahr) bzw. Wieder-Öffnen (nur der Admin).
 require __DIR__ . '/../../../kasse.php';
 require __DIR__ . '/../../../pdf.php';
@@ -106,44 +106,32 @@ $pdf->text($l + $w, $y, $eur($sum['end']), 10, true, 'r');
 $y += 5;
 $pdf->text($l, $y, 'Einnahmen und Ausgaben je Konto einschließlich Umbuchungen zwischen den Konten.', 7.5, false, 'l', .45);
 
-// Bereiche und Kategorien
-$y = $room($y + 10, 30);
-$pdf->text($l, $y, 'Einnahmen und Ausgaben', 12, true);
-$y += 6.5;
-$cols = [[$l, 'Kategorie', 'l'], [$l + 117, 'Einnahmen', 'r'], [$l + 143, 'Ausgaben', 'r'], [$l + $w, 'Ergebnis', 'r']];
-$heads = function (float $y) use ($pdf, $cols, $l, $w) {
-    foreach ($cols as [$x, $label, $al]) $pdf->text($x, $y, $label, 8, false, $al, .45);
+// Einnahmen und Ausgaben je Kategorie (gemeinnütziger Verein: ohne steuerliche Bereiche), dann das Ergebnis
+$flat = array_merge(...array_values(array_map(fn($k) => $sum['spheres'][$k] ?? [], [...array_keys(KS_SPHERES), 'ohne'])));
+foreach ([['Einnahmen', 'in', $sum['in']], ['Ausgaben', 'out', $sum['out']]] as [$label, $key, $total]) {
+    $y = $room($y + 10, 24);
+    $pdf->text($l, $y, $label, 12, true);
+    $y += 6.5;
+    $pdf->text($l, $y, 'Kategorie', 8, false, 'l', .45);
+    $pdf->text($l + $w, $y, 'Betrag', 8, false, 'r', .45);
     $pdf->line($l, $y + 1.5, $l + $w, $y + 1.5, .2, .6);
-};
-$heads($y);
-$y += 6;
-foreach (array_merge(KS_SPHERES, ['ohne' => 'Ohne Kategorie']) as $sk => $sname) {
-    if (empty($sum['spheres'][$sk])) continue;
-    $y = $room($y, 14);
-    $pdf->text($l, $y, $sname, 9.5, true);
-    $y += 5.2;
-    $in = 0; $out = 0;
-    foreach ($sum['spheres'][$sk] as $c) {
+    $y += 6;
+    $rows = array_filter($flat, fn($c) => $c[$key] !== 0);
+    foreach ($rows as $c) {
         $y = $room($y, 6);
         $pdf->text($l + 4, $y, $c['name'], 9.5);
-        $pdf->text($l + 117, $y, $c['in'] ? $eur($c['in']) : '', 9.5, false, 'r');
-        $pdf->text($l + 143, $y, $c['out'] ? $eur($c['out']) : '', 9.5, false, 'r');
-        $pdf->text($l + $w, $y, $eur($c['in'] + $c['out']), 9.5, false, 'r');
-        $in += $c['in']; $out += $c['out'];
+        $pdf->text($l + $w, $y, $eur($c[$key]), 9.5, false, 'r');
         $y += 5;
     }
+    if (!$rows) { $pdf->text($l + 4, $y, 'keine', 9.5, false, 'l', .45); $y += 5; }
     $pdf->line($l + 100, $y - 3.4, $l + $w, $y - 3.4, .15, .75);
-    $pdf->text($l + 4, $y, "Summe $sname", 9, false, 'l', .35);
-    $pdf->text($l + 117, $y, $eur($in), 9, true, 'r');
-    $pdf->text($l + 143, $y, $eur($out), 9, true, 'r');
-    $pdf->text($l + $w, $y, $eur($in + $out), 9, true, 'r');
-    $y += 7;
+    $pdf->text($l + 4, $y, "Summe $label", 9.5, true);
+    $pdf->text($l + $w, $y, $eur($total), 9.5, true, 'r');
+    $y += 3;
 }
-$y = $room($y, 10);
+$y = $room($y + 9, 10);
 $pdf->line($l, $y - 4, $l + $w, $y - 4, .3);
-$pdf->text($l, $y, 'Gesamt', 10.5, true);
-$pdf->text($l + 117, $y, $eur($sum['in']), 10.5, true, 'r');
-$pdf->text($l + 143, $y, $eur($sum['out']), 10.5, true, 'r');
+$pdf->text($l, $y, ($sum['in'] + $sum['out'] >= 0 ? 'Überschuss' : 'Fehlbetrag') . " $year (Einnahmen minus Ausgaben)", 10.5, true);
 $pdf->text($l + $w, $y, $eur($sum['in'] + $sum['out']), 10.5, true, 'r');
 $y += 5;
 if ($sum['start'] + $sum['in'] + $sum['out'] !== $sum['end']) {

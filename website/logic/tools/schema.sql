@@ -29,6 +29,8 @@ INSERT IGNORE INTO roles (id, name, permissions) VALUES
     (7, 'Jugendwart',             'termine,uebungen,maengel'),
     (8, 'Gerätewart',             'fahrzeuge,geraete,maengel'),
     (9, 'Kamerad',                'maengel');
+-- Kassenprüfer: Kasse nur lesen (prüfen in kasse/pruefung.php), Mängel melden
+INSERT IGNORE INTO roles (id, name, permissions, read_permissions) VALUES (10, 'Kassenprüfer', 'maengel', 'kasse');
 
 -- Zugriff auf einzelne Dinge nach Rolle, für alle Anwendungen gleich (auth.php: access_allowed, access_roles, access_save).
 -- kind sagt, was gemeint ist (z. B. 'album' = gl_albums.id). Keine Zeile = alle, die das Recht der Anwendung haben; der Admin sieht immer alles.
@@ -690,6 +692,55 @@ CREATE TABLE IF NOT EXISTS ks_fees (
     CONSTRAINT ks_fees_person FOREIGN KEY (person_id) REFERENCES mb_people (id) ON DELETE CASCADE,
     CONSTRAINT ks_fees_booking FOREIGN KEY (booking_id) REFERENCES ks_bookings (id) ON DELETE SET NULL,
     CONSTRAINT ks_fees_run FOREIGN KEY (run_id) REFERENCES ks_sepa_runs (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Eingereichte Rechnungen (kasse/einreichen.php, eingereicht.php); die Datei liegt bei den Dokumenten (disk_name)
+CREATE TABLE IF NOT EXISTS ks_receipts (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id     INT UNSIGNED NOT NULL,
+    date        DATE NOT NULL,
+    amount      BIGINT NOT NULL,
+    text        VARCHAR(255) NOT NULL DEFAULT '',
+    refund      TINYINT(1) NOT NULL DEFAULT 1,
+    file_name   VARCHAR(200) NOT NULL,
+    disk_name   CHAR(32) NOT NULL,
+    size        INT UNSIGNED NOT NULL DEFAULT 0,
+    status      ENUM('eingereicht', 'gebucht', 'abgelehnt') NOT NULL DEFAULT 'eingereicht',
+    booking_id  INT UNSIGNED NULL,
+    note        VARCHAR(500) NOT NULL DEFAULT '',
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    handled_by  INT UNSIGNED NULL,
+    handled_at  DATETIME NULL,
+    KEY ks_receipts_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Regeln für Kontoauszüge (kasse/regeln.php): enthält Gegenseite/Text … → Kategorie (und Mitglied)
+CREATE TABLE IF NOT EXISTS ks_rules (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    field       ENUM('beides', 'gegenseite', 'text') NOT NULL DEFAULT 'beides',
+    pattern     VARCHAR(120) NOT NULL,
+    direction   ENUM('', 'in', 'out') NOT NULL DEFAULT '',
+    category_id INT UNSIGNED NOT NULL,
+    person_id   INT UNSIGNED NULL,
+    sort        SMALLINT NOT NULL DEFAULT 0,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Kassenprüfung (kasse/pruefung.php): abgehakte Stichproben und je Jahr und Prüfer Bestände (JSON), Bemerkung, Abschluss
+CREATE TABLE IF NOT EXISTS ks_audit_checks (
+    booking_id INT UNSIGNED PRIMARY KEY,
+    user_id    INT UNSIGNED NOT NULL,
+    note       VARCHAR(255) NOT NULL DEFAULT '',
+    checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ks_audits (
+    year     SMALLINT UNSIGNED NOT NULL,
+    user_id  INT UNSIGNED NOT NULL,
+    balances TEXT NOT NULL,
+    result   TEXT NOT NULL,
+    done_at  DATETIME NULL,
+    PRIMARY KEY (year, user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Dokumente (Inhalte › Dokumente, logic/dokumente.php): eine Ablage für alles, hochgeladen (source 'upload') oder am Bildschirm

@@ -44,7 +44,8 @@ $apps = [
             return (auth_can(['mitglieder', 'personal', 'uebungen']) ? ['mitglieder/liste.php' => ['Mitglieder', $members]] : [])
                 + (auth_can('termine') ? ['termine/index.php' => ['Termine', ['termine/index.php' => 'Kommende', 'termine/index.php?vergangen' => 'Vergangene']]] : [])
                 + (auth_can('kasse') ? ['kasse/index.php' => ['Kasse', ['kasse/index.php' => 'Kassenbuch', 'kasse/eingereicht.php' => 'Eingereichte Rechnungen', 'kasse/beitraege.php' => 'Mitgliedsbeiträge']
-                    + (auth_can_write('kasse') ? ['kasse/kontoauszug.php' => 'Kontoauszug einlesen'] : []) + ['kasse/einrichtung.php' => 'Konten und Einstellungen']]] : [])
+                    + (auth_can_write('kasse') ? ['kasse/kontoauszug.php' => 'Kontoauszug einlesen'] : []) + ['kasse/regeln.php' => 'Regeln für Kontoauszüge', 'kasse/pruefung.php' => 'Kassenprüfung',
+                    'kasse/einrichtung.php' => 'Konten und Einstellungen']]] : [])
                 + ($content ? [array_key_first($content) => ['Inhalte', $content]] : []);
         },
         'navAs' => ['mitglieder/person.php' => 'mitglieder/liste.php', 'mitglieder/eintrag.php' => 'mitglieder/liste.php', 'termine/termin.php' => 'termine/index.php',

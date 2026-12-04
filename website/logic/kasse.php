@@ -574,6 +574,7 @@ function ks_csv_prepare(array $account, array $rows): array {
             $openFee->execute([$r['person_id'], $r['amount']]);
             if ($openFee->fetchColumn()) $r['category_id'] = KS_FEE_CATEGORY;
         }
+        if (!$r['category_id'] && $rule = ks_rule_match($r)) { $r['category_id'] = (int) $rule['category_id']; $r['person_id'] ??= $rule['person_id'] ? (int) $rule['person_id'] : null; $r['rule'] = $rule['pattern']; } // eigene Regeln vor den gelernten
         if (!$r['category_id']) {
             $learned->execute([$r['counterparty']]);
             if ($l = $learned->fetch()) { $r['category_id'] = (int) $l['category_id']; $r['person_id'] ??= $l['person_id'] ? (int) $l['person_id'] : null; }
@@ -655,4 +656,60 @@ function ks_receipts_open(): int {
 function ks_mail_treasurers(string $subject, string $body): void {
     $to = db()->query("SELECT u.email FROM users u JOIN roles r ON r.id = u.role_id WHERE FIND_IN_SET('kasse', r.permissions)")->fetchAll(PDO::FETCH_COLUMN);
     if ($to) send_mail($to, $subject, $body);
+}
+
+// ---------- Regeln für Kontoauszüge (kasse/regeln.php) ----------
+// „Enthält die Gegenseite/der Text …, dann Kategorie … (und Mitglied …)“. Greifen beim Einlesen (ks_csv_prepare) nach den erkannten
+// Beiträgen und vor den gelernten Vorschlägen; die erste passende (nach Reihenfolge) zählt. Die Tabelle legt die App selbst an.
+const KS_RULE_FIELDS = ['beides' => 'Gegenseite oder Text', 'gegenseite' => 'Gegenseite', 'text' => 'Verwendungszweck'];
+
+function ks_rules(): array {
+    static $rules = null;
+    if ($rules !== null) return $rules;
+    db()->exec("CREATE TABLE IF NOT EXISTS ks_rules (
+        id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        field       ENUM('beides', 'gegenseite', 'text') NOT NULL DEFAULT 'beides',
+        pattern     VARCHAR(120) NOT NULL,
+        direction   ENUM('', 'in', 'out') NOT NULL DEFAULT '',
+        category_id INT UNSIGNED NOT NULL,
+        person_id   INT UNSIGNED NULL,
+        sort        SMALLINT NOT NULL DEFAULT 0,
+        created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    return $rules = db()->query('SELECT * FROM ks_rules ORDER BY sort, id')->fetchAll();
+}
+
+// Die erste Regel, die auf einen Umsatz passt (counterparty, text, amount in Cent), oder null
+function ks_rule_match(array $row): ?array {
+    foreach (ks_rules() as $r) {
+        if ($r['direction'] === 'in' && $row['amount'] <= 0 || $r['direction'] === 'out' && $row['amount'] >= 0) continue;
+        $hay = match ($r['field']) { 'gegenseite' => $row['counterparty'], 'text' => $row['text'], default => $row['counterparty'] . ' ' . $row['text'] };
+        if ($r['pattern'] !== '' && mb_stripos((string) $hay, $r['pattern']) !== false) return $r;
+    }
+    return null;
+}
+
+// ---------- Kassenprüfung (kasse/pruefung.php) ----------
+// Prüfer ist, wer die Kasse nur lesen darf (Rolle „Kassenprüfer“), oder der Admin – nie der Kassier selbst.
+// ks_audit_checks: abgehakte Stichproben (je Buchung), ks_audits: je Jahr und Prüfer festgestellte Bestände, Bemerkung, Abschluss.
+function ks_auditor(): bool { return (auth_can('kasse') && !auth_can_write('kasse')) || auth_can_write('benutzer'); }
+
+function ks_audit_tables(): void {
+    static $done = false;
+    if ($done) return;
+    db()->exec("CREATE TABLE IF NOT EXISTS ks_audit_checks (
+        booking_id INT UNSIGNED PRIMARY KEY,
+        user_id    INT UNSIGNED NOT NULL,
+        note       VARCHAR(255) NOT NULL DEFAULT '',
+        checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    db()->exec("CREATE TABLE IF NOT EXISTS ks_audits (
+        year     SMALLINT UNSIGNED NOT NULL,
+        user_id  INT UNSIGNED NOT NULL,
+        balances TEXT NOT NULL,
+        result   TEXT NOT NULL,
+        done_at  DATETIME NULL,
+        PRIMARY KEY (year, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $done = true;
 }

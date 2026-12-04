@@ -74,7 +74,8 @@ $states = ['neu' => 'neu', 'aehnlich' => 'schon von Hand gebucht?', 'vorhanden' 
 <form class="form wide" method="post" enctype="multipart/form-data"><?= $token ?><input type="hidden" name="action" value="read">
   <label>Bankkonto<select name="account"><?php foreach ($accounts as $a): ?><option value="<?= $a['id'] ?>"><?= $h($a['name']) ?><?= $a['iban'] !== '' ? ' · ' . $h(ks_iban_format($a['iban'])) : '' ?></option><?php endforeach ?></select></label>
   <label>Umsätze als CSV<input type="file" name="file" required accept=".csv,.txt,text/csv">
-    <small>Im Online-Banking die Umsätze des Zeitraums als CSV exportieren (Sparkasse: „CSV-CAMT“, Volksbank: „CSV“). Doppelt eingelesene Umsätze werden erkannt, ein Zeitraum darf sich also überschneiden.</small></label>
+    <small>Im Online-Banking die Umsätze des Zeitraums als CSV exportieren (Sparkasse: „CSV-CAMT“, Volksbank: „CSV“). Doppelt eingelesene Umsätze werden erkannt, ein Zeitraum darf sich also überschneiden.
+      Kategorien schlagen <a href="regeln.php">eigene Regeln</a> vor (z. B. „Telekom“ → Kontoführung), sonst frühere Buchungen derselben Gegenseite.</small></label>
   <p class="actions"><button type="submit" class="cta"><?= icon('upload') ?>Einlesen</button><a href="index.php">Abbrechen</a></p>
 </form>
 <?php else:
@@ -95,7 +96,8 @@ $states = ['neu' => 'neu', 'aehnlich' => 'schon von Hand gebucht?', 'vorhanden' 
       <td><strong><?= $h($r['counterparty'] !== '' ? $r['counterparty'] : '–') ?></strong><br><small><?= $h($r['text']) ?></small></td>
       <td class="num <?= $r['amount'] < 0 ? 'ks-out' : 'ks-in' ?>"><?= ks_eur($r['amount'], true) ?></td>
       <td><select name="cat[<?= $i ?>]"<?= $off ? ' disabled' : '' ?>><option value="">–</option>
-<?php foreach ($cats as $c): ?><option value="<?= $c['id'] ?>"<?= (int) ($_POST['cat'][$i] ?? $r['category_id']) === (int) $c['id'] ? ' selected' : '' ?>><?= $h($c['name']) ?></option><?php endforeach ?></select></td>
+<?php foreach ($cats as $c): ?><option value="<?= $c['id'] ?>"<?= (int) ($_POST['cat'][$i] ?? $r['category_id']) === (int) $c['id'] ? ' selected' : '' ?>><?= $h($c['name']) ?></option><?php endforeach ?></select>
+        <?php if (!empty($r['rule'])): ?><br><small class="muted">Regel „<?= $h($r['rule']) ?>“</small><?php endif ?></td>
       <td><select name="person[<?= $i ?>]"<?= $off ? ' disabled' : '' ?>><option value="">–</option>
 <?php foreach ($people as $pid => $pname): ?><option value="<?= $pid ?>"<?= (int) ($_POST['person'][$i] ?? $r['person_id']) === (int) $pid ? ' selected' : '' ?>><?= $h($pname) ?></option><?php endforeach ?></select></td>
     </tr>
