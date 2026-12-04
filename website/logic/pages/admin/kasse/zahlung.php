@@ -38,8 +38,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Neue Bankverbindung oder neues Mandat: die nächste Lastschrift ist wieder eine Erstlastschrift
         if (empty($m['new']) && ($f['iban'] !== $m['iban'] || $f['mandate_ref'] !== $m['mandate_ref'])) $f['first_used'] = null;
         $cols = array_keys($f);
-        $db->prepare('INSERT INTO ks_members (person_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ') AS n ON DUPLICATE KEY UPDATE '
-            . implode(', ', array_map(fn($c) => "$c = n.$c", $cols)))->execute([$person['id'], ...array_values($f)]);
+        $db->prepare('INSERT INTO ks_members (person_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ') ON DUPLICATE KEY UPDATE '
+            . implode(', ', array_map(fn($c) => "$c = VALUES($c)", $cols)))->execute([$person['id'], ...array_values($f)]);
         ks_redirect($back, 'Zahlungsdaten gespeichert.');
     }
     http_response_code(422);

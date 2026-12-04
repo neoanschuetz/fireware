@@ -84,7 +84,7 @@ function fz_settings(): array {
 }
 
 function fz_setting_save(string $name, int|string|array $value): void {
-    db()->prepare('INSERT INTO gw_settings (name, value) VALUES (?, ?) AS n ON DUPLICATE KEY UPDATE value = n.value')
+    db()->prepare('INSERT INTO gw_settings (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)')
         ->execute([$name, is_array($value) ? implode(',', $value) : (string) $value]);
 }
 

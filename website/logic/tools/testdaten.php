@@ -40,11 +40,11 @@ if (in_array('--neu', $argv, true)) {
 
 // Testrolle, die alles nur lesen darf (zum Prüfen der Lese-/Schreibrechte), Nummer 50, damit sie keiner echten Rolle in die Quere kommt
 $db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie')
-    AS n ON DUPLICATE KEY UPDATE permissions = n.permissions, read_permissions = n.read_permissions");
+    ON DUPLICATE KEY UPDATE permissions = VALUES(permissions), read_permissions = VALUES(read_permissions)");
 
 // Testkonten
 $users = [];
-$q = $db->prepare('INSERT INTO users (email, name, password_hash, role_id) VALUES (?, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE name = n.name, password_hash = n.password_hash, role_id = n.role_id');
+$q = $db->prepare('INSERT INTO users (email, name, password_hash, role_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), password_hash = VALUES(password_hash), role_id = VALUES(role_id)');
 foreach ([['geraetewart', 'Georg Wagner', 8], ['kommandant', 'Konrad Huber', 2], ['stellvertreter', 'Stefan Maier', 3], ['kamerad', 'Karla Bauer', 9], ['vorstand', 'Veronika Schmid', 4], ['jugendwart', 'Julia Lang', 7], ['admin', 'Anton Admin', 1], ['kassier', 'Katrin Kastner', 5], ['leser', 'Lena Leser', 50]] as [$k, $name, $role]) {
     $q->execute(["$k@test.local", $name, password_hash('Test-Passwort-2026!', PASSWORD_DEFAULT), $role]);
     $users[$k] = (int) $db->query("SELECT id FROM users WHERE email = '$k@test.local'")->fetchColumn();

@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $item = $q->fetch();
         header('Content-Type: application/json');
         if (!$item) exit(json_encode(['error' => "Code $code gehört zu keinem Gerät."]));
-        $db->prepare('INSERT INTO gw_inventory_items (inventory_id, item_id, expected, found) VALUES (?, ?, 0, 1) AS n ON DUPLICATE KEY UPDATE found = 1')->execute([$id, $item['id']]);
+        $db->prepare('INSERT INTO gw_inventory_items (inventory_id, item_id, expected, found) VALUES (?, ?, 0, 1) ON DUPLICATE KEY UPDATE found = 1')->execute([$id, $item['id']]);
         $q = $db->prepare('SELECT expected FROM gw_inventory_items WHERE inventory_id = ? AND item_id = ?');
         $q->execute([$id, $item['id']]);
         exit(json_encode(['id' => $item['id'], 'name' => $item['name'], 'expected' => (bool) $q->fetchColumn(), 'where' => gw_location_path($item['location_id']) ?: 'ohne Standort']));

@@ -48,7 +48,7 @@ function tm_feed_token(int $userId, bool $new = false): string {
     $token = $q->fetchColumn();
     if ($token && !$new) return $token;
     $token = bin2hex(random_bytes(16));
-    db()->prepare('INSERT INTO tm_feeds (user_id, token) VALUES (?, ?) AS n ON DUPLICATE KEY UPDATE token = n.token, created_at = NOW(), last_used = NULL')->execute([$userId, $token]);
+    db()->prepare('INSERT INTO tm_feeds (user_id, token) VALUES (?, ?) ON DUPLICATE KEY UPDATE token = VALUES(token), created_at = NOW(), last_used = NULL')->execute([$userId, $token]);
     return $token;
 }
 

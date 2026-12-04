@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/fehlerlog.php';
 // Einstellungen der Website. Zugangsdaten stehen nicht hier, sondern in logic/.env (Vorlage: .env.example), die nur auf dem
 // Server bzw. lokal liegt und nie in Git kommt; lokal überschreibt logic/.env.local einzelne Werte. Umgebungsvariablen des Servers gelten, wenn ein Wert in .env fehlt.
 // Wird mehrfach eingebunden (db.php, mail.php, …): deshalb keine benannten Funktionen hier.

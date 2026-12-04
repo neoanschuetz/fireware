@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'save') {
         if (strlen($body) > 200000) $error = 'Der Text ist zu lang.';
         else {
-            $db->prepare('INSERT INTO ct_pages (page, body, updated_by) VALUES (?, ?, ?) AS n ON DUPLICATE KEY UPDATE body = n.body, updated_by = n.updated_by, updated_at = NOW()')
+            $db->prepare('INSERT INTO ct_pages (page, body, updated_by) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE body = VALUES(body), updated_by = VALUES(updated_by), updated_at = NOW()')
                 ->execute([$page, $body, $user['id']]);
             $go("$pageName ist gespeichert.");
         }

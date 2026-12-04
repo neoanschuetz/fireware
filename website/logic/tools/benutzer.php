@@ -26,7 +26,7 @@ if ($tty) foreach ($roles as $id => $name) echo "  $id  $name\n";
 $role = (int) $ask('Rolle (Nummer, leer = 1 Admin): ') ?: 1;
 if (!isset($roles[$role])) exit("Diese Rolle gibt es nicht.\n");
 
-db()->prepare('INSERT INTO users (email, name, password_hash, role_id) VALUES (?, ?, ?, ?) AS new
-    ON DUPLICATE KEY UPDATE name = IF(new.name = \'\', users.name, new.name), password_hash = new.password_hash, role_id = new.role_id')
+db()->prepare('INSERT INTO users (email, name, password_hash, role_id) VALUES (?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE name = IF(VALUES(name) = \'\', name, VALUES(name)), password_hash = VALUES(password_hash), role_id = VALUES(role_id)')
     ->execute([$email, $name, password_hash($password, PASSWORD_DEFAULT), $role]);
 echo "$email: {$roles[$role]}, Passwort gesetzt.\n";

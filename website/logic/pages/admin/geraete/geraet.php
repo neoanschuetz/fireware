@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($f['name'] === '') $error = 'Bitte einen Namen eingeben.';
         else {
             if ($newCategory !== '') {
-                $db->prepare('INSERT INTO gw_categories (name) VALUES (?) AS n ON DUPLICATE KEY UPDATE name = n.name')->execute([$newCategory]);
+                $db->prepare('INSERT INTO gw_categories (name) VALUES (?) ON DUPLICATE KEY UPDATE name = VALUES(name)')->execute([$newCategory]);
                 $q = $db->prepare('SELECT id FROM gw_categories WHERE name = ?');
                 $q->execute([$newCategory]);
                 $f['category_id'] = (int) $q->fetchColumn();

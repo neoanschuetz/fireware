@@ -43,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mode !== 'list') {
                 $next = max((int) $db->query('SELECT MAX(id) FROM roles')->fetchColumn(), (int) $db->query("SELECT value FROM gw_settings WHERE name = 'role_last_id'")->fetchColumn()) + 1;
                 if ($next > 255) throw new RuntimeException('Keine Rollen-Nummer mehr frei.');
                 $db->prepare('INSERT INTO roles (id, name, permissions, read_permissions) VALUES (?, ?, ?, ?)')->execute([$next, $name, implode(',', $rights), implode(',', $reads)]);
-                $db->prepare("INSERT INTO gw_settings (name, value) VALUES ('role_last_id', ?) AS n ON DUPLICATE KEY UPDATE value = n.value")->execute([$next]);
+                $db->prepare("INSERT INTO gw_settings (name, value) VALUES ('role_last_id', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)")->execute([$next]);
                 $selId = $next;
                 $done = "„{$name}“ ist angelegt.";
             } else {
