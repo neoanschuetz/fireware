@@ -2,7 +2,8 @@
 // Explorer für Geräte und Standorte, wie ein Dateimanager: links der Baum der Standorte, in der Mitte der Inhalt des gewählten
 // Standorts (Standorte darin, Geräte; mit Foto auch als eingezeichnete Bereiche darauf), rechts das Datenblatt des gewählten Geräts.
 // Die Werkzeugleiste oben bezieht sich auf das Gewählte. Auf dem Handy ist immer nur eine Spalte zu sehen.
-// ?ort=… Standort (alle = alle Geräte als Liste), ?geraet=… Gerät, ?q=… Suche (auch Wortteile), ?status=…, ?archiv (ausgemustert)
+// ?ort=… Standort (alle = alle Geräte als Liste), ?geraet=… Gerät, ?q=… Suche (auch Wortteile), ?status=…, ?archiv (ausgemustert),
+// ?ansicht=3d 3D-Modell statt Foto, ?zeige=… Standort, dessen Bereich bzw. Markierung hervorgehoben ist
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
 $db = db();
@@ -42,9 +43,14 @@ $count = function (int $id) use (&$count, $direct): int {
 // Der Weg zum gewählten Standort: diese Zweige sind im Baum offen
 $open = [];
 for ($p = $place; $p !== null && isset($locs[$p]); $p = $locs[$p]['parent_id']) $open[] = $p;
-// Auf dem Foto hervorgehoben: der Bereich, in dem das gewählte Gerät liegt
+// Auf dem Foto bzw. im 3D-Modell hervorgehoben: der Bereich bzw. die Markierung, in der das gewählte Gerät (oder ?zeige=…) liegt
 $itemPath = [];
-for ($p = $item['location_id'] ?? null; $p !== null && isset($locs[$p]); $p = $locs[$p]['parent_id']) $itemPath[] = $p;
+for ($p = $item['location_id'] ?? (isset($_GET['zeige']) ? (int) $_GET['zeige'] : null); $p !== null && isset($locs[$p]); $p = $locs[$p]['parent_id']) $itemPath[] = $p;
+// Foto und/oder 3D-Modell des Standorts; haben beide, schaltet ?ansicht=3d um
+$hasPhoto = !$flat && $place && $locs[$place]['photo'] && gw_photo_path($locs[$place]['photo']);
+$hasModel = !$flat && $place && gw_glb_path($locs[$place]['model']);
+$view = $hasModel && (!$hasPhoto || ($_GET['ansicht'] ?? '') === '3d') ? '3d' : ($hasPhoto ? 'foto' : null);
+$viewUrl = fn(string $v) => '?' . http_build_query(array_merge($_GET, ['ansicht' => $v === '3d' ? '3d' : null]));
 
 $flash = gw_flash();
 $title = $item ? $item['name'] : ($place ? $locs[$place]['name'] : 'Geräte');
@@ -77,7 +83,7 @@ $labelState = function (string $code) use ($h, $token, $write): string {
     return '<form method="post" action="etikett.php" class="label-state">' . $token . '<input type="hidden" name="code" value="' . $h($code) . '">'
         . '<input type="hidden" name="zurueck" value="' . $h('liste.php?' . ($_SERVER['QUERY_STRING'] ?? '')) . '">' . $btn('1', 'i.O.', !$bad) . $btn('0', 'n.i.O.', $bad) . '</form>';
 };
-$labelHint = fn(string $code, string $print) => isset(gw_labels_bad()[$code])
+$labelHint = fn(string $code, string $print) => $write && isset(gw_labels_bad()[$code])
     ? '<p class="hint soon">Etikett nicht lesbar: <a href="' . $print . '" target="_blank">neues Etikett drucken</a> (gleiche ID), über das alte kleben, dann auf i.O. setzen.</p>' : '';
 if ($item && $item['status'] !== 'ausgemustert') {
     if (auth_can_write('maengel')) $tools[] = ['alert', 'Mangel melden', 'maengel.php?geraet=' . $item['id']];
@@ -87,7 +93,7 @@ if ($item && $item['status'] !== 'ausgemustert') {
         $tools[] = $item['holder_id'] ? ['back', 'Rücknahme', "../dokumente/rueckgabe.php?geraet={$item['id']}", false, true] : ['account', 'Ausgeben', "../dokumente/ausgabe.php?geraet={$item['id']}", false, true];
         $tools[] = ['edit', 'Bearbeiten', "geraet.php?id={$item['id']}&bearbeiten"];
     }
-    if ($full) $tools[] = ['print', 'Etikett', "codes.php?pdf&geraete={$item['id']}", true];
+    if ($write) $tools[] = ['print', 'Etikett', "codes.php?pdf&geraete={$item['id']}", true];
 } elseif ($full && !$flat) {
     if ($write) {
         $tools[] = ['plus', 'Neues Gerät', 'geraet.php?neu' . ($place ? "&ort=$place" : '')];
@@ -95,17 +101,22 @@ if ($item && $item['status'] !== 'ausgemustert') {
     }
     if ($place) {
         if ($write) $tools[] = ['edit', 'Bearbeiten', "orte.php?id=$place&bearbeiten"];
-        if ($write && $locs[$place]['photo'] && gw_children($place)) $tools[] = ['shape', 'Bereiche einzeichnen', '#arrange'];
-        $tools[] = ['print', 'Etiketten', "codes.php?pdf&ort=$place&orte=$place", true];
+        if ($write && $view === 'foto' && gw_children($place)) $tools[] = ['shape', 'Auf Foto einzeichnen', '#arrange'];
+        if ($write && $view === '3d' && gw_marker_places($place)) $tools[] = ['pin', 'Markierungen setzen', '#markers'];
+        if ($write) $tools[] = ['print', 'Etiketten', "codes.php?pdf&ort=$place&orte=$place", true];
         if ($write) $tools[] = ['inventory', 'Inventur', "inventur.php?neu&ort=$place"];
     } else {
-        $tools[] = ['print', 'Etiketten', 'codes.php?pdf&ort=alle', true];
+        if ($write) $tools[] = ['print', 'Etiketten', 'codes.php?pdf&ort=alle', true];
         if ($write) $tools[] = ['inventory', 'Inventur', 'inventur.php?neu'];
     }
 }
-// Liegt das Gerät bzw. der Standort in einem Fahrzeug mit 3D-Modell: dort zeigen (das Fach blinkt)
-if ($item && $item['status'] !== 'ausgemustert' && gw_model($item['location_id'])) $tools[] = ['package', '3D-Modell', "modell.php?geraet={$item['id']}"];
-elseif (!$item && !$flat && $place && gw_model($place)) $tools[] = ['package', '3D-Modell', "modell.php?ort=$place"];
+// Liegt das Gerät bzw. der Standort in einem hochgeladenen 3D-Modell: dort zeigen (die Markierung leuchtet).
+// Sonst, im Fahrzeug mit eingebautem Modell (modell.php): dort zeigen (das Fach blinkt)
+$home = $item ? gw_model_home($item['location_id']) : (!$flat && $place && !$hasModel ? gw_model_home($place, false) : null);
+if ($item && $item['status'] !== 'ausgemustert' && $home && !($home === $place && $view === '3d')) $tools[] = ['package', '3D-Modell', gw_explore($home, $item['id']) . '&ansicht=3d'];
+elseif ($item && !$home && $item['status'] !== 'ausgemustert' && gw_model($item['location_id'])) $tools[] = ['package', '3D-Modell', "modell.php?geraet={$item['id']}"];
+elseif (!$item && $home) $tools[] = ['package', '3D-Modell', gw_explore($home) . "&ansicht=3d&zeige=$place"];
+elseif (!$item && !$flat && $place && !$hasModel && gw_model($place)) $tools[] = ['package', '3D-Modell', "modell.php?ort=$place"];
 // Standort eines Fahrzeugs (QR-Code im Fahrzeug): von hier direkt ins Fahrtenbuch und zum Fahrzeug
 if ($place && !$item) {
     $vehicleOf = db()->prepare('SELECT id FROM fz_vehicles WHERE location_id = ? AND archived = 0');
@@ -120,7 +131,7 @@ if ($place && !$item) {
 <?= $topNav ?>
 <div class="toolbar" role="toolbar" aria-label="Werkzeuge">
 <?php foreach ($tools as $t): [$icon, $label, $href] = $t ?>
-  <a href="<?= $h($href) ?>"<?= $href === '#arrange' ? ' id="arrange"' : '' ?><?= !empty($t[3]) ? ' target="_blank"' : '' ?><?= !empty($t[4]) ? ' data-dialog' : '' ?> title="<?= $h($label) ?>"><?= icon($icon) ?><span><?= $h($label) ?></span></a>
+  <a href="<?= $h($href) ?>"<?= str_starts_with($href, '#') ? ' id="' . substr($href, 1) . '"' : '' ?><?= !empty($t[3]) ? ' target="_blank"' : '' ?><?= !empty($t[4]) ? ' data-dialog' : '' ?> title="<?= $h($label) ?>"><?= icon($icon) ?><span><?= $h($label) ?></span></a>
 <?php endforeach ?>
   <form class="find" action="liste.php" role="search"><?= icon('search') ?><input name="q" type="search" value="<?= $h($q) ?>" placeholder="Gerät suchen" aria-label="Gerät suchen"></form>
   <a href="scan.php" title="Scannen"><?= icon('scan') ?><span>Scannen</span></a>
@@ -143,17 +154,52 @@ if ($place && !$item) {
 <?php elseif ($place): ?><?php foreach (array_reverse($open) as $i => $p): ?><?= $i ? ' › ' : '' ?><a href="<?= gw_explore($p) ?>"><?= $h($locs[$p]['name']) ?></a><?php endforeach ?>
 <?php else: ?>Standorte<?php endif ?></h1>
   </header>
-<?php if (!$flat && $place && $locs[$place]['photo'] && gw_photo_path($locs[$place]['photo'])): ?>
+<?php if ($hasPhoto && $hasModel): ?>
+  <nav class="views" aria-label="Ansicht"><a href="<?= $h($viewUrl('foto')) ?>"<?= $view === 'foto' ? ' aria-current="page"' : '' ?>><?= icon('image') ?>Foto</a><a href="<?= $h($viewUrl('3d')) ?>"<?= $view === '3d' ? ' aria-current="page"' : '' ?>><?= icon('package') ?>3D</a></nav>
+<?php endif ?>
+<?php if ($view === '3d'): $markerPlaces = gw_marker_places($place) ?>
+  <div class="stage"><p class="stage-note">3D-Modell wird geladen …</p><div class="pins"></div></div>
+<?php if ($write && $markerPlaces): ?>
+  <div class="area-editor marker-editor" hidden>
+    <p class="hint"></p>
+    <div class="area-places">
+<?php foreach ($markerPlaces as $cid => $path): ?>
+      <button type="button" data-id="<?= $cid ?>" aria-pressed="false"><?= $h($path) ?></button>
+<?php endforeach ?>
+    </div>
+    <p class="actions">
+      <button type="button" class="ghost" data-do="remove">Markierung entfernen</button>
+      <button type="button" class="link" data-do="cancel">Abbrechen</button>
+    </p>
+  </div>
+<?php endif ?>
+<?php $vendor = gw_root_rel() . 'logic/vendor/' ?>
+  <script type="application/json" id="stage-data"><?= json_encode([
+      'src' => "modell-datei.php?ort=$place&v=" . filemtime(gw_glb_path($locs[$place]['model'])),
+      'draco' => $vendor . 'libs/draco/gltf/',
+      'save' => "orte.php?id=$place",
+      'token' => auth_token(),
+      'places' => array_values(array_map(fn($cid, $path) => ['id' => $cid, 'name' => $path, 'count' => $count($cid), 'href' => gw_explore($cid),
+          'marker' => gw_marker($locs[$cid]['marker']), 'hit' => in_array($cid, $itemPath, true)], array_keys($markerPlaces), $markerPlaces)),
+  ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+  <?= fw_importmap() ?>
+  <script type="module" src="<?= $h(gw_root_rel()) ?>logic/szene.js?v=<?= filemtime(__DIR__ . '/../../../szene.js') ?>"></script>
+<?php endif ?>
+<?php if ($view === 'foto'): ?>
   <div class="board" data-place="<?= $place ?>">
     <img src="foto.php?ort=<?= $place ?>&amp;v=<?= filemtime(gw_photo_path($locs[$place]['photo'])) ?>" alt="Foto von <?= $h($locs[$place]['name']) ?>">
 <?php $areas = array_filter(array_map(fn($c) => gw_area($c['area']), gw_children($place))) ?>
     <svg class="areas" viewBox="0 0 100 100" preserveAspectRatio="none">
-<?php foreach ($areas as $cid => $area): ?>
+<?php foreach ($areas as $cid => $area): if (count($area) === 1) continue ?>
       <a class="area<?= in_array($cid, $itemPath, true) ? ' hit' : '' ?>" data-id="<?= $cid ?>" href="<?= gw_explore($cid) ?>" aria-label="<?= $h($locs[$cid]['name']) ?>"><polygon points="<?= implode(' ', array_map(fn($pt) => implode(',', $pt), $area)) ?>"/></a>
 <?php endforeach ?>
     </svg>
 <?php foreach ($areas as $cid => $area): [$cx, $cy] = gw_area_center($area) ?>
+<?php if (count($area) === 1): ?>
+    <a class="pin<?= in_array($cid, $itemPath, true) ? ' hit' : '' ?>" data-id="<?= $cid ?>" href="<?= gw_explore($cid) ?>" style="left:<?= $cx ?>%;top:<?= $cy ?>%"><b><?= $h($locs[$cid]['name']) ?></b><small><?= $count($cid) ?></small></a>
+<?php else: ?>
     <span class="area-label" data-id="<?= $cid ?>" style="left:<?= round($cx, 2) ?>%;top:<?= round($cy, 2) ?>%"><b><?= $h($locs[$cid]['name']) ?></b><small><?= $count($cid) ?></small></span>
+<?php endif ?>
 <?php endforeach ?>
   </div>
 <?php if ($write && gw_children($place)): ?>
@@ -164,10 +210,11 @@ if ($place && !$item) {
       <button type="button" data-id="<?= $c['id'] ?>" aria-pressed="false"><?= $h($c['name']) ?></button>
 <?php endforeach ?>
     </div>
+    <p class="modes" role="group" aria-label="Art"><button type="button" data-mode="area" aria-pressed="true"><?= icon('shape') ?>Bereich</button><button type="button" data-mode="point" aria-pressed="false"><?= icon('pin') ?>Punkt</button></p>
     <p class="actions">
       <button type="button" class="cta" data-do="finish">Bereich schließen</button>
       <button type="button" class="ghost" data-do="redraw">Neu zeichnen</button>
-      <button type="button" class="ghost" data-do="remove">Bereich entfernen</button>
+      <button type="button" class="ghost" data-do="remove">Entfernen</button>
       <button type="button" class="link" data-do="cancel">Abbrechen</button>
     </p>
   </div>
@@ -180,7 +227,7 @@ if ($place && !$item) {
 <?php endforeach; endif ?>
 <?php foreach ($items as $i): ?>
     <li<?= $item && $item['id'] === $i['id'] ? ' class="selected"' : '' ?>><a href="<?= $h(gw_explore($flat ? null : $place, $i['id']) . ($flat ? '&' . http_build_query(array_filter(['q' => $q, 'status' => $status, 'ort' => $everything ? 'alle' : null])) . ($archive ? '&archiv' : '') : '')) ?>">
-      <i class="dot <?= $i['status'] ?>" title="<?= GW_STATUS[$i['status']] ?>"></i><span><?= $h($i['name']) ?><?= $flat ? ' <small>' . $h(gw_location_path($i['location_id']) ?: 'ohne Standort') . '</small>' : '' ?></span><small><?= $h($i['code'] ?? '') ?></small></a></li>
+      <i class="dot <?= $i['status'] ?>" role="img" aria-label="<?= GW_STATUS[$i['status']] ?>" title="<?= GW_STATUS[$i['status']] ?>"></i><span><?= $h($i['name']) ?><?= $flat ? ' <small>' . $h(gw_location_path($i['location_id']) ?: 'ohne Standort') . '</small>' : '' ?></span><small><?= $h($i['code'] ?? '') ?></small></a></li>
 <?php endforeach ?>
   </ul>
 <?php if (!$items && ($flat || !gw_children($place))): ?><p class="muted empty"><?= $flat ? 'Nichts gefunden.' : 'Hier liegt noch nichts.' ?></p><?php endif ?>
@@ -280,177 +327,9 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
 <?php endif ?>
 </section>
 </div>
-<?php if ($write && $place && $locs[$place]['photo'] && gw_children($place)): ?>
+<?php if ($write && $view === 'foto' && gw_children($place)): ?>
 <form id="layout-form" method="post" action="orte.php?id=<?= $place ?>" hidden><?= $token ?><input type="hidden" name="action" value="layout"><input type="hidden" name="layout"></form>
-<script>
-// Bereiche einzeichnen: je Standort darin ein Vieleck auf dem Foto, Ecken in Prozent des Fotos.
-// Neuer Bereich: Ecken nacheinander antippen, schließen über die erste Ecke. Bestehender: Ecken ziehen, die Punkte auf den
-// Kanten fügen eine Ecke ein, doppelt tippen löscht eine, die Fläche ziehen verschiebt alles.
-{
-  const button = document.getElementById('arrange'), board = document.querySelector('.board'), panel = document.querySelector('.area-editor');
-  const data = document.getElementById('area-data');
-  if (button && board && panel && data) {
-    const NS = 'http://www.w3.org/2000/svg', svg = board.querySelector('svg.areas'), hint = panel.querySelector('.hint');
-    const places = JSON.parse(data.textContent), changed = {};
-    let editing = false, sel = null, drawing = null, drag = null, cursor = null, lastTap = {i: -1, t: 0};
-    const place = () => places.find(p => p.id === sel);
-    const round = n => Math.round(Math.min(100, Math.max(0, n)) * 100) / 100;
-    const at = e => { const r = board.getBoundingClientRect(); return [round((e.clientX - r.left) / r.width * 100), round((e.clientY - r.top) / r.height * 100)]; };
-    const points = list => list.map(p => p.join(',')).join(' ');
-    const center = list => {
-      let a = 0, x = 0, y = 0;
-      list.forEach(([x0, y0], i) => { const [x1, y1] = list[(i + 1) % list.length], f = x0 * y1 - x1 * y0; a += f; x += (x0 + x1) * f; y += (y0 + y1) * f; });
-      return Math.abs(a) < 1e-6 ? [list.reduce((s, p) => s + p[0], 0) / list.length, list.reduce((s, p) => s + p[1], 0) / list.length] : [x / (3 * a), y / (3 * a)];
-    };
-    const handle = ([x, y], kind, i) => {
-      const el = document.createElement('span');
-      el.className = 'handle ' + kind;
-      el.dataset.i = i;
-      el.style.left = x + '%'; el.style.top = y + '%';
-      board.append(el);
-    };
-
-    const render = () => {
-      for (const p of places) {
-        let a = svg.querySelector(`a[data-id="${p.id}"]`), label = board.querySelector(`.area-label[data-id="${p.id}"]`);
-        const area = p.id === sel && drawing ? null : p.area;
-        if (!area) { a?.remove(); label?.remove(); continue; }
-        if (!a) {
-          a = document.createElementNS(NS, 'a');
-          a.setAttribute('class', 'area');
-          a.setAttribute('href', 'liste.php?ort=' + p.id);
-          a.dataset.id = p.id;
-          a.append(document.createElementNS(NS, 'polygon'));
-          svg.append(a);
-        }
-        if (!label) {
-          label = document.createElement('span');
-          label.className = 'area-label';
-          label.dataset.id = p.id;
-          label.append(document.createElement('b'));
-          label.firstChild.textContent = p.name;
-          board.append(label);
-        }
-        a.firstChild.setAttribute('points', points(area));
-        a.classList.toggle('selected', editing && p.id === sel);
-        const [x, y] = center(area);
-        label.style.left = x + '%'; label.style.top = y + '%';
-      }
-      board.querySelectorAll('.handle').forEach(el => el.remove());
-      let draft = svg.querySelector('.draft');
-      if (drawing) {
-        if (!draft) { draft = document.createElementNS(NS, 'polyline'); draft.setAttribute('class', 'draft'); svg.append(draft); }
-        draft.setAttribute('points', points(cursor ? [...drawing, cursor] : drawing));
-        drawing.forEach((p, i) => handle(p, i === 0 && drawing.length >= 3 ? 'vertex first' : 'vertex', i));
-      } else {
-        draft?.remove();
-        const area = editing && place()?.area;
-        if (area) area.forEach((p, i) => {
-          const q = area[(i + 1) % area.length];
-          handle(p, 'vertex', i);
-          handle([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 'mid', i);
-        });
-      }
-      panel.querySelectorAll('.area-places button').forEach(b => {
-        const p = places.find(p => p.id === +b.dataset.id);
-        b.setAttribute('aria-pressed', String(p.id === sel));
-        b.classList.toggle('set', !!p.area);
-      });
-      const name = place()?.name;
-      hint.textContent = !sel ? 'Standort wählen, dann seine Ecken nacheinander auf dem Foto antippen.'
-        : drawing ? `Ecken von „${name}“ nacheinander antippen. Zum Schließen die erste Ecke antippen.`
-        : `„${name}“: Ecken ziehen, die kleinen Punkte auf den Kanten fügen eine Ecke ein, doppelt tippen löscht eine. Die Fläche ziehen verschiebt den Bereich.`;
-      panel.querySelector('[data-do="finish"]').hidden = !drawing;
-      panel.querySelector('[data-do="finish"]').disabled = !drawing || drawing.length < 3;
-      panel.querySelector('[data-do="redraw"]').hidden = !sel || !!drawing || !place().area;
-      panel.querySelector('[data-do="remove"]').hidden = !sel || !!drawing || !place().area;
-    };
-    const touch = p => { changed[p.id] = p.area; };
-    const select = id => { sel = id; drawing = place().area ? null : []; cursor = null; render(); };
-    const finish = () => {
-      if (!drawing || drawing.length < 3) return;
-      const p = place();
-      p.area = drawing; drawing = null; cursor = null;
-      touch(p); render();
-    };
-
-    button.addEventListener('click', async e => {
-      e.preventDefault();
-      if (!editing) {
-        editing = true;
-        board.classList.add('editing');
-        panel.hidden = false;
-        button.querySelector('span').textContent = 'Bereiche speichern';
-        return render();
-      }
-      if (drawing && drawing.length >= 3) finish();
-      if (!Object.keys(changed).length) return location.reload();
-      const form = document.getElementById('layout-form');
-      form.layout.value = JSON.stringify(changed);
-      const r = await fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form)}).catch(() => null);
-      if (r?.ok) { for (const k in changed) delete changed[k]; location.reload(); }
-      else hint.textContent = 'Speichern hat nicht geklappt. Bitte noch einmal versuchen.';
-    });
-    panel.addEventListener('click', e => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      if (b.dataset.id) return select(+b.dataset.id);
-      const p = place();
-      if (b.dataset.do === 'finish') finish();
-      if (b.dataset.do === 'redraw') { drawing = []; render(); }
-      if (b.dataset.do === 'remove') { p.area = null; touch(p); sel = null; drawing = null; render(); }
-      if (b.dataset.do === 'cancel') { for (const k in changed) delete changed[k]; location.reload(); }
-    });
-    board.addEventListener('click', e => { if (editing) e.preventDefault(); });
-    board.addEventListener('pointerdown', e => {
-      if (!editing) return;
-      e.preventDefault();
-      const h = e.target.closest('.handle'), a = e.target.closest('a.area'), pos = at(e);
-      if (drawing) {
-        if (h && +h.dataset.i === 0 && drawing.length >= 3) return finish();
-        drawing.push(pos);
-        return render();
-      }
-      const area = place()?.area;
-      if (h && h.classList.contains('mid')) { area.splice(+h.dataset.i + 1, 0, pos); drag = {i: +h.dataset.i + 1}; touch(place()); }
-      else if (h) {
-        const i = +h.dataset.i;
-        if (lastTap.i === i && e.timeStamp - lastTap.t < 400 && area.length > 3) {
-          area.splice(i, 1); touch(place()); lastTap = {i: -1, t: 0};
-          return render();
-        }
-        lastTap = {i, t: e.timeStamp};
-        drag = {i};
-      } else if (a && +a.dataset.id === sel) drag = {from: pos, start: area.map(p => [...p])};
-      else if (a) return select(+a.dataset.id);
-      else return;
-      board.setPointerCapture(e.pointerId);
-      render();
-    });
-    board.addEventListener('pointermove', e => {
-      if (drawing && editing) { cursor = at(e); return render(); }
-      if (!drag) return;
-      const p = place(), pos = at(e);
-      if (drag.from) {
-        const xs = drag.start.map(q => q[0]), ys = drag.start.map(q => q[1]);
-        const dx = Math.max(-Math.min(...xs), Math.min(100 - Math.max(...xs), pos[0] - drag.from[0]));
-        const dy = Math.max(-Math.min(...ys), Math.min(100 - Math.max(...ys), pos[1] - drag.from[1]));
-        p.area = drag.start.map(([x, y]) => [round(x + dx), round(y + dy)]);
-      } else p.area[drag.i] = pos;
-      touch(p);
-      render();
-    });
-    board.addEventListener('pointerup', () => { drag = null; });
-    board.addEventListener('pointerleave', () => { if (drawing) { cursor = null; render(); } });
-    document.addEventListener('keydown', e => {
-      if (!editing) return;
-      if (e.key === 'Enter' && drawing) { e.preventDefault(); finish(); }
-      if (e.key === 'Escape' && drawing) { drawing = place().area ? null : []; cursor = null; render(); }
-    });
-    addEventListener('beforeunload', e => { if (Object.keys(changed).length) e.preventDefault(); });
-  }
-}
-</script>
+<script src="<?= $base ?>logic/geraeteliste.js?v=<?= @filemtime(__DIR__ . '/../../../geraeteliste.js') ?: 1 ?>"></script>
 <?php endif ?>
 </main>
 <?php require __DIR__ . '/../../../footer.php'; ?>

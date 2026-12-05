@@ -1,7 +1,8 @@
 <?php
 // Einen Standort anlegen (?neu&parent=…) oder bearbeiten (?id=…&bearbeiten): Name, Beschreibung, Lage im Baum, Foto, löschen.
 // Angezeigt wird ein Standort im Explorer (liste.php); ein Aufruf ohne neu/bearbeiten leitet dorthin.
-// Nimmt außerdem die Bereiche der Standorte darin auf dem Foto entgegen (action=layout, aus dem Explorer).
+// Nimmt außerdem die Bereiche der Standorte darin auf dem Foto entgegen (action=layout, aus dem Explorer), ihre Markierungen im
+// 3D-Modell (action=markers) und ein aus dem Code-Modell erzeugtes 3D-Modell samt Markierungen (action=model-import, aus modell.php?export).
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
 $db = db();
@@ -20,15 +21,30 @@ $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? 'save';
-    $name = trim((string) ($_POST['name'] ?? ''));
-    $description = trim((string) ($_POST['description'] ?? ''));
-    $parent = (int) ($_POST['parent'] ?? 0) ?: null;
+    $name = mb_substr(trim((string) ($_POST['name'] ?? '')), 0, 120);
+    $description = mb_substr(trim((string) ($_POST['description'] ?? '')), 0, 80);
+    $parent = isset(gw_locations()[(int) ($_POST['parent'] ?? 0)]) ? (int) $_POST['parent'] : null;
     if ($loc && $action === 'layout') {
         // {Standort-id: [[x, y], …] oder null}; null = Bereich entfernt
         $q = $db->prepare('UPDATE gw_locations SET area = ?, x = NULL, y = NULL, w = NULL, h = NULL WHERE id = ? AND parent_id = ?');
         foreach (json_decode((string) ($_POST['layout'] ?? ''), true) ?: [] as $cid => $area) {
             $area = gw_area($area);
             $q->execute([$area ? json_encode($area) : null, (int) $cid, $id]);
+        }
+        exit(json_encode(['ok' => true]));
+    } elseif ($loc && ($action === 'markers' || $action === 'model-import')) {
+        // {Standort-id: [x, y, z] oder null}; nur Standorte, die in diesem Modell markiert werden
+        if ($action === 'model-import') {
+            if ($err = gw_save_glb($_FILES['model'] ?? [], "ort-$id")) { http_response_code(422); exit(json_encode(['error' => $err])); }
+            $db->prepare('UPDATE gw_locations SET model = ? WHERE id = ?')->execute(["ort-$id", $id]);
+            gw_flash('Das 3D-Modell ist übernommen.');
+        }
+        $allowed = gw_marker_places($id);
+        $q = $db->prepare('UPDATE gw_locations SET marker = ? WHERE id = ?');
+        foreach (json_decode((string) ($_POST['markers'] ?? ''), true) ?: [] as $cid => $m) {
+            if (!isset($allowed[(int) $cid])) continue;
+            $m = gw_marker($m);
+            $q->execute([$m ? json_encode($m) : null, (int) $cid]);
         }
         exit(json_encode(['ok' => true]));
     } elseif ($action === 'save') {
@@ -43,13 +59,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = (int) $db->lastInsertId();
                 gw_assign_code('location', $id);
             } else {
-                // area zuerst: der Bereich gilt nur auf dem Foto des bisherigen übergeordneten Standorts
-                $db->prepare('UPDATE gw_locations SET area = IF(parent_id <=> ?, area, NULL), name = ?, description = ?, parent_id = ?, sort = ? WHERE id = ?')
-                    ->execute([$parent, $name, $description, $parent, (int) ($_POST['sort'] ?? 0), $id]);
+                // area und marker zuerst: beide gelten nur auf dem Foto bzw. im Modell der bisherigen übergeordneten Standorte
+                $db->prepare('UPDATE gw_locations SET area = IF(parent_id <=> ?, area, NULL), marker = IF(parent_id <=> ?, marker, NULL), name = ?, description = ?, parent_id = ?, sort = ? WHERE id = ?')
+                    ->execute([$parent, $parent, $name, $description, $parent, (int) ($_POST['sort'] ?? 0), $id]);
             }
-            $error = gw_save_photo($_FILES['photo'] ?? [], "ort-$id");
+            $error = gw_save_photo($_FILES['photo'] ?? [], "ort-$id") ?? gw_save_glb($_FILES['model'] ?? [], "ort-$id");
             if (!$error) {
                 if (($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) $db->prepare('UPDATE gw_locations SET photo = ? WHERE id = ?')->execute(["ort-$id", $id]);
+                if (($_FILES['model']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) $db->prepare('UPDATE gw_locations SET model = ? WHERE id = ?')->execute(["ort-$id", $id]);
                 gw_redirect(gw_explore($id), $new ? "$name ist angelegt." : 'Gespeichert.');
             }
         }
@@ -57,12 +74,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($loc['photo']) @unlink((string) gw_photo_path($loc['photo']));
         $db->prepare('UPDATE gw_locations SET photo = NULL WHERE id = ?')->execute([$id]);
         gw_redirect("orte.php?id=$id&bearbeiten", 'Das Foto ist entfernt.');
+    } elseif ($loc && $action === 'model-remove') {
+        if ($f = gw_glb_path($loc['model'])) @unlink($f);
+        $db->prepare('UPDATE gw_locations SET model = NULL WHERE id = ?')->execute([$id]);
+        gw_redirect("orte.php?id=$id&bearbeiten", 'Das 3D-Modell ist entfernt.');
     } elseif ($loc && $action === 'delete') {
         $q = $db->prepare('SELECT (SELECT COUNT(*) FROM gw_locations WHERE parent_id = ?) + (SELECT COUNT(*) FROM gw_items WHERE location_id = ?)');
         $q->execute([$id, $id]);
         if ($q->fetchColumn() > 0) $error = 'Hier liegen noch Standorte oder Geräte. Bitte zuerst verschieben oder löschen.';
         else {
             if ($loc['photo']) @unlink((string) gw_photo_path($loc['photo']));
+            if ($f = gw_glb_path($loc['model'])) @unlink($f);
             $db->prepare("DELETE FROM gw_codes WHERE target = 'location' AND target_id = ?")->execute([$id]);
             $db->prepare('DELETE FROM gw_locations WHERE id = ?')->execute([$id]);
             gw_redirect(gw_explore($loc['parent_id']), "{$loc['name']} ist gelöscht.");
@@ -87,13 +109,20 @@ $parentNow = (int) ($_POST['parent'] ?? ($loc ? $loc['parent_id'] : ($_GET['pare
 <?php if (!$new): ?>
   <label>Reihenfolge<input name="sort" type="number" value="<?= (int) $v('sort', 0) ?>"><small>Kleinere Zahlen stehen weiter vorne.</small></label>
 <?php endif ?>
-  <label>Foto<input type="file" name="photo" accept="image/*"><small>Die Standorte darin lassen sich im Explorer als Bereiche auf dem Foto einzeichnen, z. B. Räume auf einem Grundriss.</small></label>
+  <label>Foto<input type="file" name="photo" accept="image/*"><small>Die Standorte darin lassen sich im Explorer als Bereiche auf dem Foto einzeichnen, z. B. Räume auf einem Grundriss, oder als Punkte markieren.</small></label>
+  <label>3D-Modell<input type="file" name="model" accept=".glb,model/gltf-binary"><small>.glb-Datei bis 12 MB, z. B. aus einer 3D-Scan-App oder Blender. Die Standorte darin lassen sich im Explorer im Modell markieren.</small></label>
   <p class="actions"><button type="submit" class="cta"><?= $new ? 'Anlegen' : 'Speichern' ?></button><a href="<?= $h(gw_explore($new ? $parentNow : $id)) ?>">Abbrechen</a></p>
 </form>
 <?php if (!$new): ?>
 <?php if ($loc['photo'] && gw_photo_path($loc['photo'])): ?>
 <form method="post" class="inline-form"><?= $token ?><img class="thumb" src="foto.php?ort=<?= $id ?>" alt="Foto von <?= $h($loc['name']) ?>"><button type="submit" name="action" value="photo-remove" class="link">Foto entfernen</button></form>
 <?php endif ?>
-<form class="delete" method="post" onsubmit="return confirm('<?= $h($loc['name']) ?> löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Standort löschen</button></form>
+<?php if (gw_glb_path($loc['model'])): ?>
+<form method="post" class="inline-form"><?= $token ?><span>3D-Modell vorhanden (<?= $h(number_format(filesize(gw_glb_path($loc['model'])) / 1048576, 1, ',', '')) ?> MB)</span><button type="submit" name="action" value="model-remove" class="link" data-confirm="3D-Modell entfernen? Die Markierungen darin gehen verloren.">3D-Modell entfernen</button></form>
+<?php endif ?>
+<?php if (($code = gw_model($id)) && $code['root'] === $id): ?>
+<p><a href="modell.php?ort=<?= $id ?>&amp;export"><?= icon('package') ?>3D-Modell aus dem eingebauten Modell <?= $h($loc['name']) ?> übernehmen</a> <small class="muted">(Fächer aufgeklappt, Fächer werden markiert)</small></p>
+<?php endif ?>
+<form class="delete" method="post" data-confirm="<?= $h($loc['name'] . ' löschen?') ?>"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Standort löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

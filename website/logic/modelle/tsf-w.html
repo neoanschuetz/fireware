@@ -1007,6 +1007,21 @@ if (FW) {
   $('bScan').hidden = false;
 }
 
+// Als hochgeladenes 3D-Modell übernehmen (admin/geraete/modell.php?export): echte Ansicht, alle Fächer offen, ohne Leuchteffekte.
+// Die Markierungen sitzen knapp vor der Öffnung jedes Fachs, das in der Inventur einen Standort hat.
+if (FW?.export) {
+  setMode('solid');
+  for (const c of comps) { c.open = true; c.amt = 1; c.anim?.(1); }
+  window.FW_EXPORT = {
+    vehicle,
+    markers: Object.fromEntries(comps.filter(c => c.ort && c.center).map(c => [c.ort, c.center.clone().addScaledVector(c.normal, 0.08).toArray()])),
+    prepare() {
+      vehicle.traverse(o => { const m = o.material; if (m && (m.blending === THREE.AdditiveBlending || (m.transparent && m.opacity === 0))) o.visible = false; });
+    },
+  };
+  dispatchEvent(new Event('fw-export'));
+}
+
 // QR-Code scannen (nur in FIREWARE, dort gibt es die Codes): Gerät oder Fach erkennen, Fach öffnen und blinken lassen.
 // Der Scanner ist derselbe wie in der Inventur (logic/scanner.js); er wird erst beim ersten Antippen geladen.
 let stopScan = null;

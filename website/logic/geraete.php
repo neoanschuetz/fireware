@@ -15,6 +15,11 @@ const GW_CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // ohne 0/O, 1/I/L: les
 // Für jede Seite der App: Anmeldung und Berechtigung prüfen; 'maengel' dürfen alle Kameraden, 'geraete' nur Gerätewart & Co.
 function gw_page(string $permission = 'maengel'): array {
     $user = auth_require(gw_root_rel() . 'login.php', $permission);
+    // Zu große Uploads: PHP verwirft dann das ganze Formular samt Token
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$_POST && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        http_response_code(413);
+        exit('Die Dateien sind zusammen zu groß (höchstens ' . ini_get('post_max_size') . ' je Speichern). Bitte zurückgehen und einzeln hochladen.');
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) {
         http_response_code(400);
         exit('Die Seite war zu lange offen. Bitte zurückgehen, neu laden und noch einmal versuchen.');
@@ -326,7 +331,7 @@ function gw_photo_path(string $name): ?string {
     return is_file($f) ? $f : null;
 }
 
-// Bereich eines Standorts auf dem Foto des übergeordneten: Ecken [[x, y], …] in Prozent des Fotos.
+// Bereich eines Standorts auf dem Foto des übergeordneten: Ecken [[x, y], …] in Prozent des Fotos; eine einzige Ecke ist ein Punkt.
 // Nimmt auch vier Zahlen [x, y, Breite, Höhe] als Rechteck an (Import). Ungültig oder leer = null.
 function gw_area(mixed $v): ?array {
     if (is_string($v)) $v = json_decode($v, true);
@@ -337,7 +342,7 @@ function gw_area(mixed $v): ?array {
         [$x, $y, $w, $h] = array_map('floatval', $v);
         $v = [[$x, $y], [$x + $w, $y], [$x + $w, $y + $h], [$x, $y + $h]];
     }
-    if (count($v) < 3 || count($v) > 200) return null;
+    if (count($v) === 2 || !$v || count($v) > 200) return null;
     $out = [];
     foreach ($v as $p) {
         $p = is_array($p) ? array_values($p) : [];
@@ -357,6 +362,64 @@ function gw_area_center(array $pts): array {
     }
     if (abs($a) < 1e-6) return [array_sum(array_column($pts, 0)) / count($pts), array_sum(array_column($pts, 1)) / count($pts)];
     return [$cx / (3 * $a), $cy / (3 * $a)];
+}
+
+// ---------- 3D-Modelle (hochgeladen) ----------
+// Ein Standort kann neben dem Foto ein 3D-Modell haben (.glb, glTF 2.0 binär), abgelegt in logic/data/modelle/ und über
+// pages/admin/geraete/modell-datei.php ausgeliefert. Die Standorte darunter tragen eine Markierung (marker, [x, y, z]) in
+// diesem Modell, und zwar alle bis zum nächsten Standort mit eigenem Modell (siehe gw_marker_places).
+const GW_GLB_MAX = 12 * 1024 * 1024;
+
+// Speichert eine hochgeladene oder erzeugte .glb-Datei; prüft Kopf und Länge. Fehlertext oder null.
+function gw_save_glb(array $file, string $name): ?string {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return null;
+    if ($file['error'] !== UPLOAD_ERR_OK || filesize($file['tmp_name']) > GW_GLB_MAX) return 'Das 3D-Modell ist zu groß (höchstens 12 MB) oder kam nicht vollständig an.';
+    $head = (string) file_get_contents($file['tmp_name'], false, null, 0, 12);
+    $h = strlen($head) === 12 ? unpack('a4magic/Vversion/Vlength', $head) : null;
+    if (!$h || $h['magic'] !== 'glTF' || $h['version'] !== 2 || $h['length'] !== filesize($file['tmp_name'])) return 'Das 3D-Modell muss eine .glb-Datei sein (glTF 2.0, binär).';
+    $dir = __DIR__ . '/data/modelle';
+    if (!is_dir($dir)) mkdir($dir, 0770, true);
+    $to = "$dir/" . basename($name) . '.glb';
+    if (!(is_uploaded_file($file['tmp_name']) ? move_uploaded_file($file['tmp_name'], $to) : rename($file['tmp_name'], $to))) return 'Das 3D-Modell ließ sich nicht speichern.';
+    return null;
+}
+
+function gw_glb_path(?string $name): ?string {
+    if ($name === null || $name === '') return null;
+    $f = __DIR__ . '/data/modelle/' . basename($name) . '.glb';
+    return is_file($f) ? $f : null;
+}
+
+// Markierung im Modell: [x, y, z] oder null
+function gw_marker(mixed $v): ?array {
+    if (is_string($v)) $v = json_decode($v, true);
+    if (!is_array($v) || count($v) !== 3) return null;
+    $v = array_values($v);
+    foreach ($v as $n) if (!is_numeric($n) || !is_finite((float) $n) || abs((float) $n) > 1e6) return null;
+    return array_map(fn($n) => round((float) $n, 4), $v);
+}
+
+// Der nächste Standort mit hochgeladenem Modell: $id selbst oder darüber; null = keiner
+function gw_model_home(?int $id, bool $self = true): ?int {
+    $locs = gw_locations();
+    for ($p = $self ? $id : ($locs[$id]['parent_id'] ?? null), $n = 0; $p !== null && isset($locs[$p]) && $n < 30; $p = $locs[$p]['parent_id'], $n++) {
+        if (gw_glb_path($locs[$p]['model'])) return $p;
+    }
+    return null;
+}
+
+// Die Standorte, die im Modell von $home markiert werden: alles darunter, bis zu (einschließlich) Standorten mit eigenem Modell.
+// [id => Weg ab $home, z. B. „Links › G1“], in Baumreihenfolge
+function gw_marker_places(int $home): array {
+    $out = [];
+    $walk = function (int $id, string $prefix) use (&$walk, &$out) {
+        foreach (gw_children($id) as $c) {
+            $out[$c['id']] = $prefix . $c['name'];
+            if (!gw_glb_path($c['model'])) $walk($c['id'], $prefix . $c['name'] . ' › ');
+        }
+    };
+    $walk($home, '');
+    return $out;
 }
 
 // Adresse eines Standorts oder Geräts im Explorer (liste.php)

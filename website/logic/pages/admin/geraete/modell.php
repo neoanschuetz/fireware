@@ -1,12 +1,16 @@
 <?php
 // Interaktives 3D-Modell eines Fahrzeugs mit der Beladung aus der Inventur. ?ort=… Standort im Fahrzeug, ?geraet=… Gerät:
 // das Fach öffnet sich und blinkt. Das Modell selbst steht in logic/modelle/<slug>.html; hier kommen nur die Daten dazu.
+// ?ort=…&export (Fahrzeug-Standort, Schreibrecht): das Modell mit offenen Fächern als .glb an den Standort übernehmen, die Fächer
+// werden darin markiert; danach zeigt der Explorer es wie jedes hochgeladene 3D-Modell.
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
 $item = isset($_GET['geraet']) ? gw_item((int) $_GET['geraet']) : null;
 if ($item && $item['status'] === 'ausgemustert') $item = null;
 $place = $item ? $item['location_id'] : ((int) ($_GET['ort'] ?? 0) ?: null);
 $model = gw_model($place);
+$export = isset($_GET['export']) && $model && $model['root'] === $place;
+if ($export) gw_need_write();
 
 if (!$model) {
     http_response_code(404);
@@ -39,6 +43,7 @@ $data = [
         'scanner' => gw_root_rel() . 'logic/scanner.js', 'jsqr' => $vendor . 'jsqr/jsQR.js'], // QR-Scanner der Inventur
     'status' => GW_STATUS,
 ];
+if ($export) $data += ['export' => true, 'upload' => ['url' => "orte.php?id=$place", 'token' => auth_token(), 'back' => gw_explore($place) . '&ansicht=3d']];
 
 $html = (string) file_get_contents(__DIR__ . "/../../../modelle/{$model['slug']}.html");
 // three.js aus logic/vendor/ statt von unpkg.com (wie beim Spiel): kein Abruf bei fremden Servern
@@ -46,4 +51,29 @@ $html = str_replace(['https://unpkg.com/three@0.170.0/build/three.module.js', 'h
 $inject = '<script>window.FW = ' . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) . ";</script>\n";
 header('Cache-Control: private, no-store');
 $at = strpos($html, '<script type="importmap">');
-echo $at === false ? $html : substr_replace($html, $inject, $at, 0); // kein preg_replace: \ und $ in Gerätenamen blieben sonst nicht heil
+$html = $at === false ? $html : substr_replace($html, $inject, $at, 0); // kein preg_replace: \ und $ in Gerätenamen blieben sonst nicht heil
+if ($export) $html = str_replace('</body>', <<<'HTML'
+<div id="fwExport" style="position:fixed;inset:auto 1rem 1rem;z-index:99;padding:.8rem 1rem;background:#191e28;color:#fff;font:600 1rem system-ui">3D-Modell wird übernommen …</div>
+<script type="module">
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+const note = document.getElementById('fwExport'), FW = window.FW;
+try {
+  if (!window.FW_EXPORT) await new Promise(ok => addEventListener('fw-export', ok, { once: true }));
+  const X = window.FW_EXPORT;
+  X.prepare();
+  const glb = await new GLTFExporter().parseAsync(X.vehicle, { binary: true, onlyVisible: true });
+  const fd = new FormData();
+  fd.append('token', FW.upload.token);
+  fd.append('action', 'model-import');
+  fd.append('model', new Blob([glb], { type: 'model/gltf-binary' }), 'modell.glb');
+  fd.append('markers', JSON.stringify(X.markers));
+  const r = await fetch(FW.upload.url, { method: 'POST', body: fd });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Fehler ' + r.status);
+  location.href = FW.upload.back;
+} catch (e) {
+  note.textContent = 'Übernehmen hat nicht geklappt: ' + e.message;
+}
+</script>
+</body>
+HTML, $html);
+echo $html;

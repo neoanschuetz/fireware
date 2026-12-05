@@ -26,7 +26,7 @@ if (gw_full()) {
         [$unready, 'Geräte nicht einsatzbereit', 'liste.php?status=defekt', $unready > 0],
         [$defects, $defects === 1 ? 'offener Mangel' : 'offene Mängel', 'maengel.php', false],
         [$ilsTodo, $ilsTodo === 1 ? 'Meldung an die ILS offen' : 'Meldungen an die ILS offen', 'ils.php', $ilsTodo > 0],
-        [$labelsBad, $labelsBad === 1 ? 'Etikett zu tauschen' : 'Etiketten zu tauschen', 'etikett.php', $labelsBad > 0],
+        ...(gw_full(true) ? [[$labelsBad, $labelsBad === 1 ? 'Etikett zu tauschen' : 'Etiketten zu tauschen', 'etikett.php', $labelsBad > 0]] : []),
         [$items, 'Geräte im Bestand', 'liste.php', false],
     ];
 } else {
@@ -51,7 +51,7 @@ require __DIR__ . '/../../../admin.php';
 <?php endforeach ?>
   <li><a href="inventur.php"><span class="lettering"><?= $lastInventory ? date('d.m.', strtotime($lastInventory['started_at'])) : '–' ?></span><?= $lastInventory ? 'letzte Inventur: ' . $h(gw_location_path($lastInventory['location_id']) ?: 'alle Standorte') : 'noch keine Inventur' ?></a></li>
 <?php foreach ($models as $m): ?>
-  <li><a href="modell.php?ort=<?= $m['root'] ?>"><span class="lettering">3D</span>Modell <?= $h($m['name']) ?> mit Beladung</a></li>
+  <li><a href="<?= $h(gw_glb_path(gw_locations()[$m['root']]['model']) ? gw_explore($m['root']) . '&ansicht=3d' : "modell.php?ort={$m['root']}") ?>"><span class="lettering">3D</span>Modell <?= $h($m['name']) ?> mit Beladung</a></li>
 <?php endforeach ?>
 </ul>
 

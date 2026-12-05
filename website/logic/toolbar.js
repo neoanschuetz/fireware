@@ -3,6 +3,14 @@
 {
   const bar = document.querySelector('.toolbar');
   if (bar) {
+    // Seiten mit eigener Leiste: Aktionen wie bei fw_toolbar() in .tools fassen, damit sie auf dem Handy in einer Zeile wischbar sind
+    const loose = [...bar.children].filter(el => el.tagName === 'A');
+    if (loose.length && !bar.querySelector(':scope>.tools')) {
+      const tools = document.createElement('div');
+      tools.className = 'tools';
+      loose[0].before(tools);
+      tools.append(...loose);
+    }
     const fold = document.createElement('button');
     fold.type = 'button';
     fold.className = 'fold';

@@ -47,7 +47,7 @@ Felder:
 | `fahrzeug` | ja | Name des Fahrzeugs, wie in der App gewünscht (darf noch nicht existieren) |
 | `seiten[].name` | ja | Name der Seite |
 | `faecher[].name` | ja | Name des Fachs |
-| `faecher[].lage` | nein | Bereich auf dem Foto der Seite in Prozent (0–100): Rechteck `[x, y, Breite, Höhe]` oder Ecken `[[x, y], …]` (mindestens drei). Weglassen = noch nicht eingezeichnet. Lässt sich später im Explorer einzeichnen und anpassen. |
+| `faecher[].lage` | nein | Bereich auf dem Foto der Seite in Prozent (0–100): Rechteck `[x, y, Breite, Höhe]`, Punkt `[[x, y]]` oder Ecken `[[x, y], …]` (mindestens drei). Weglassen = noch nicht eingezeichnet. Lässt sich später im Explorer einzeichnen und anpassen. |
 | `geraete[].name` | ja | Gerätename |
 | `geraete[].kategorie` | nein | Kategorie; wird angelegt, falls neu. Prüfvorlagen der Kategorie gelten automatisch. |
 | `geraete[].hersteller`, `seriennummer`, `notizen` | nein | Texte |
