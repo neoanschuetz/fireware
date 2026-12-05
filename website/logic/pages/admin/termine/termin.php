@@ -20,14 +20,14 @@ $go = function (string $flash, string $to = 'index.php') {
     header("Location: $to", true, 303);
     exit;
 };
-$back = $entry && $entry['date'] < date('Y-m-d') ? 'index.php?vergangen' : 'index.php';
+$back = $entry ? 'index.php?id=' . $entry['id'] : 'index.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!auth_token_ok()) $error = 'Die Seite war zu lange offen. Bitte noch einmal versuchen.';
     elseif (($_POST['action'] ?? '') === 'delete' && $entry) {
         $db->prepare('DELETE FROM tm_dates WHERE id = ?')->execute([$entry['id']]);
         tm_roles_save((int) $entry['id'], []);
-        $go("{$entry['title']} ist gelöscht.", $back);
+        $go("{$entry['title']} ist gelöscht.");
     } else {
         $date = fn(string $k) => fw_date($_POST[$k] ?? null) ?? '';
         $f = [
@@ -49,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         elseif ($entry) {
             $db->prepare('UPDATE tm_dates SET ' . implode(', ', array_map(fn($k) => "$k = ?", array_keys($f))) . ' WHERE id = ?')->execute([...array_values($f), $entry['id']]);
             tm_roles_save((int) $entry['id'], $forRoles);
-            $go("{$f['title']} ist gespeichert.", $f['date'] < date('Y-m-d') ? 'index.php?vergangen' : 'index.php');
+            $go("{$f['title']} ist gespeichert.", $back);
         } else {
             // Immer vom ersten Termin aus rechnen. Monatlich bleibt der Tag, in kürzeren Monaten wird es der letzte (31.01. → 28.02. → 31.03.).
             $dates = [$f['date']];

@@ -42,7 +42,7 @@ $apps = [
                 'mitglieder/kataloge.php' => 'Kataloge',
             ] : (auth_can('jugend') ? ['mitglieder/anwesenheit.php' => ['Übungs-/Einsatzliste Jugend', [], true]] : []));
             return (auth_can(['mitglieder', 'personal', 'jugend']) ? ['mitglieder/liste.php' => ['Mitglieder', $members]] : [])
-                + (auth_can('termine') ? ['termine/index.php' => ['Termine', ['termine/index.php' => 'Kommende', 'termine/index.php?vergangen' => 'Vergangene']]] : [])
+                + (auth_can('termine') ? ['termine/index.php' => 'Termine'] : [])
                 + (auth_can('kasse') ? ['kasse/index.php' => ['Kasse', ['kasse/index.php' => 'Kassenbuch', 'kasse/eingereicht.php' => 'Eingereichte Rechnungen', 'kasse/beitraege.php' => 'Mitgliedsbeiträge']
                     // Werkzeuge nur mit Schreibrecht: wer nur lesen darf, sieht sie gar nicht
                     + (auth_can_write('kasse') ? ['kasse/kontoauszug.php' => 'Kontoauszug einlesen', 'kasse/regeln.php' => 'Regeln für Kontoauszüge'] : []) + ['kasse/pruefung.php' => 'Kassenprüfung']

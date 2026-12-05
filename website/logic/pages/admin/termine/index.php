@@ -1,35 +1,39 @@
 <?php
-// Termine als Explorer (fw_explorer in admin.php): links Kommende und Vergangene, darunter je Art (Feuerwehr, Jugendfeuerwehr,
-// Verein) als Filter; in der Mitte die Termine (kommende: der nächste zuerst, vergangene: der letzte zuerst), rechts der gewählte.
-// ?vergangen, ?art=…, ?id=…; Anlegen und Bearbeiten als Fenster (termin.php). Öffentliche stehen auch auf der Website.
+// Termine als Explorer (fw_explorer in admin.php): eine Liste aller Termine, links als Filter der Zeitraum (alle, kommende,
+// vergangene) und die Art (Feuerwehr, Jugendfeuerwehr, Verein), beide kombinierbar. Kommende stehen oben (der nächste zuerst),
+// darunter die vergangenen (der letzte zuerst). ?zeit=kommend|vergangen, ?art=…, ?id=…; ?vergangen (alte Links) = ?zeit=vergangen.
+// Anlegen und Bearbeiten als Fenster (termin.php). Öffentliche stehen auch auf der Website.
 require __DIR__ . '/../../../auth.php';
 require __DIR__ . '/../../../termine.php';
 $user = auth_require('../../login.php', 'termine');
-$past = isset($_GET['vergangen']);
+$zeit = isset($_GET['vergangen']) ? 'vergangen' : (in_array($_GET['zeit'] ?? '', ['kommend', 'vergangen'], true) ? $_GET['zeit'] : null);
 $kind = isset(TM_KINDS[$_GET['art'] ?? '']) ? $_GET['art'] : null;
 $upcoming = tm_list(true);
 $before = tm_list(false);
-$list = array_values(array_filter($past ? $before : $upcoming, fn($d) => !$kind || $d['kind'] === $kind));
+$today = date('Y-m-d');
+$byTime = fn(?string $z) => $z === 'kommend' ? $upcoming : ($z === 'vergangen' ? $before : array_merge($upcoming, $before));
+$ofKind = fn(array $rows, ?string $k) => array_values(array_filter($rows, fn($d) => !$k || $d['kind'] === $k));
+$list = $ofKind($byTime($zeit), $kind);
 $sel = null;
 if (isset($_GET['id'])) foreach (array_merge($upcoming, $before) as $d) if ((int) $d['id'] === (int) $_GET['id']) $sel = $d;
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
-$title = $sel ? $sel['title'] : ($past ? 'Vergangene Termine' : 'Termine');
+$title = $sel ? $sel['title'] : 'Termine';
 $bare = true;
 require __DIR__ . '/../../../admin.php';
 
 $days = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
-$keep = fn(array $p) => 'index.php?' . http_build_query(array_filter($p + ['vergangen' => $past ? '' : null, 'art' => $kind], fn($v) => $v !== null));
-$branch = function (bool $isPast, array $rows) use ($past, $kind) {
-    $base = $isPast ? 'index.php?vergangen' : 'index.php';
-    $children = [];
-    foreach (TM_KINDS as $k => $label) {
-        $n = count(array_filter($rows, fn($d) => $d['kind'] === $k));
-        if ($n) $children[] = [$label, $base . ($isPast ? '&' : '?') . "art=$k", 'folder', 'count' => $n, 'current' => $past === $isPast && $kind === $k];
-    }
-    return [$isPast ? 'Vergangene' : 'Kommende', $base, $isPast ? 'archive' : 'calendar', 'count' => count($rows), 'current' => $past === $isPast && !$kind,
-        'children' => $past === $isPast ? $children : []];
-};
+$url = fn(array $p) => 'index.php' . (($q = http_build_query(array_filter($p, fn($v) => $v !== null))) ? "?$q" : '');
+$keep = fn(array $p) => $url($p + ['zeit' => $zeit, 'art' => $kind]);
+// Zeitraum und Art als zwei Filtergruppen; die Zahlen gelten jeweils mit dem anderen Filter. Die gewählte Art nochmals antippen hebt sie auf.
+$filters = [];
+foreach (['' => ['Alle', 'calendar'], 'kommend' => ['Kommende', 'clock'], 'vergangen' => ['Vergangene', 'archive']] as $z => [$label, $icon])
+    $filters[] = [$label, $url(['zeit' => $z ?: null, 'art' => $kind]), $icon, 'count' => count($ofKind($byTime($z ?: null), $kind)), 'current' => $zeit === ($z ?: null)];
+$first = true;
+foreach (TM_KINDS as $k => $label) {
+    $filters[] = [$label, $url(['zeit' => $zeit, 'art' => $kind === $k ? null : $k]), 'folder', 'count' => count($ofKind($byTime($zeit), $k)), 'current' => $kind === $k, 'sep' => $first];
+    $first = false;
+}
 
 $roleMap = tm_role_map();
 $roleNames = roles();
@@ -56,13 +60,14 @@ $tools[] = ['website', 'Auf der Website', $kind === 'verein' ? '../../verein/ver
 <?= fw_explorer([
     'tools' => $tools,
     'flash' => $flash,
-    'tree' => ['label' => 'Termine', 'items' => [$branch(false, $upcoming), $branch(true, $before)]],
-    'list' => ['label' => 'Termine', 'title' => ($past ? 'Vergangene' : 'Kommende') . ($kind ? ' · ' . TM_KINDS[$kind] : ''), 'back' => $keep(['baum' => '']),
+    'tree' => ['label' => 'Filter', 'items' => $filters],
+    'list' => ['label' => 'Termine', 'title' => implode(' · ', array_filter([['kommend' => 'Kommende Termine', 'vergangen' => 'Vergangene Termine'][$zeit ?? ''] ?? 'Termine', $kind ? TM_KINDS[$kind] : ''])),
+        'back' => $keep(['baum' => '']),
         'items' => array_map(fn($d) => [$d['title'], $keep(['id' => $d['id']]), 'calendar',
             'sub' => implode(' · ', array_filter([$d['place'], $kind ? '' : TM_KINDS[$d['kind']], ($r = $for($d)) ? "für $r" : ''])),
             'meta' => date('d.m.Y', strtotime($d['date'])) . ($d['time'] ? ' ' . substr($d['time'], 0, 5) : '') . ($d['is_public'] ? '' : ' · intern'),
-            'selected' => $sel && (int) $sel['id'] === (int) $d['id']], $list),
-        'empty' => $past ? 'Keine vergangenen Termine.' : 'Keine kommenden Termine.'],
+            'class' => $d['date'] < $today ? 'past' : '', 'selected' => $sel && (int) $sel['id'] === (int) $d['id']], $list),
+        'empty' => ['kommend' => 'Keine kommenden Termine.', 'vergangen' => 'Keine vergangenen Termine.'][$zeit ?? ''] ?? 'Keine Termine.'],
     'detail' => $detail,
     'detailEmpty' => 'Termin wählen.',
     'pane' => $sel ? 'detail' : (isset($_GET['baum']) ? 'tree' : 'list'),

@@ -231,6 +231,7 @@ footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:1.5rem
 .pane-head .back{display:none}
 .entries a{padding:.45em .9em;border-bottom:1px solid var(--line)}
 .entries a>span small{margin-left:.4em;color:var(--muted)}
+.entries .past:not(.selected) a{color:var(--muted)}
 .tree-pane [aria-current] small,.entries .selected small{color:inherit;opacity:.8}
 .dot{flex:none;width:.6em;height:.6em;border-radius:50%;background:#3d9a50}
 .dot.mangel{background:#e0a100}

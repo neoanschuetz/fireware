@@ -38,7 +38,7 @@ if (mb_strlen($q) >= 2) {
     }
     if (fw_area_on('termine') && auth_can('termine')) {
         $groups['Termine'] = array_map(fn($r) => [$r['title'], date('d.m.Y', strtotime($r['date'])) . ($r['place'] !== '' ? ' · ' . $r['place'] : ''),
-            'termine/index.php?' . ($r['date'] < date('Y-m-d') ? 'vergangen&' : '') . 'id=' . $r['id']],
+            'termine/index.php?id=' . $r['id']],
             $find("SELECT id, date, title, place FROM tm_dates WHERE CONCAT_WS(' ', title, place, note) LIKE ? ORDER BY date DESC LIMIT 20"));
     }
     if (fw_area_on('kasse') && auth_can('kasse')) {
