@@ -13,6 +13,7 @@ if (isset($_GET['datei'])) {
     if (!$r || ((int) $r['user_id'] !== (int) $user['id'] && !auth_can('kasse'))) { http_response_code(404); exit('Diese Datei gibt es nicht.'); }
     $path = dc_dir() . '/' . basename($r['disk_name']);
     if (!is_file($path)) { http_response_code(404); exit('Die Datei fehlt.'); }
+    fw_audit('dokument-abruf', 'beleg', (int) $_GET['datei']);
     header('Content-Type: ' . (DC_TYPES[strtolower(pathinfo($r['file_name'], PATHINFO_EXTENSION))] ?? 'application/octet-stream'));
     header('Content-Disposition: inline; filename="' . str_replace('"', '', $r['file_name']) . '"');
     header('X-Content-Type-Options: nosniff');
@@ -27,11 +28,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $date = (string) ($_POST['date'] ?? '');
     $text = mb_substr(trim((string) ($_POST['text'] ?? '')), 0, 255);
     $file = $_FILES['file'] ?? ['error' => UPLOAD_ERR_NO_FILE];
+    // Obergrenze offener Einreichungen je Benutzer: jede Einreichung belegt Speicher und mailt alle Kassiere
+    $q = $db->prepare("SELECT COUNT(*) FROM ks_receipts WHERE user_id = ? AND status = 'eingereicht'");
+    $q->execute([$user['id']]);
+    $open = (int) $q->fetchColumn();
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) $error = 'Bitte ein Foto der Rechnung machen oder die Datei auswählen.';
     elseif ($file['error'] !== UPLOAD_ERR_OK) $error = 'Die Datei ist zu groß oder kam nicht vollständig an.';
     elseif ($amount === null || $amount <= 0) $error = 'Bitte den Betrag eingeben (z. B. 24,90).';
-    elseif (!preg_match('/^\d{4}-\d\d-\d\d$/', $date) || $date > date('Y-m-d')) $error = 'Bitte das Rechnungsdatum eingeben (nicht in der Zukunft).';
+    elseif (!fw_date($date) || $date > date('Y-m-d')) $error = 'Bitte das Rechnungsdatum eingeben (nicht in der Zukunft).';
     elseif ($text === '') $error = 'Bitte kurz angeben, wofür (z. B. Getränke Übungsabend).';
+    elseif ($open >= KS_RECEIPTS_OPEN) $error = 'Du hast schon ' . KS_RECEIPTS_OPEN . ' Rechnungen eingereicht, die noch nicht gebucht sind. Bitte warten, bis der Kassier sie bearbeitet hat.';
     else {
         $stored = dc_store($file['tmp_name'], (string) $file['name']);
         if (is_string($stored)) $error = $stored;

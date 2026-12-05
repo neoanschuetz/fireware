@@ -41,11 +41,11 @@ if (!isset($_GET['pdf'])) {
 </ul>
 <?php if ($closed): ?>
 <p>Das Jahr ist abgeschlossen: Buchungen, Konten-Anfangsbestände und Beitragszahlungen mit Datum in <?= $year ?> lassen sich nicht mehr ändern.</p>
-<?php if ($canReopen): ?><form method="post"><?= $token ?><button type="submit" name="action" value="reopen" class="ghost" onclick="return confirm('Jahr <?= $year ?> wieder öffnen? Danach lässt es sich wieder ändern.')">Wieder öffnen</button></form>
+<?php if ($canReopen): ?><form method="post"><?= $token ?><button type="submit" name="action" value="reopen" class="ghost" data-confirm="Jahr <?= $year ?> wieder öffnen? Danach lässt es sich wieder ändern.">Wieder öffnen</button></form>
 <?php else: ?><p class="muted">Wieder öffnen kann nur der Admin.</p><?php endif ?>
 <?php else: ?>
 <p>Erst abschließen, wenn die Kassenprüfer geprüft haben und der Kassenbericht <a href="abschluss.php?jahr=<?= $year ?>&amp;pdf" target="_blank">(PDF)</a> stimmt. Danach lässt sich in <?= $year ?> nichts mehr ändern<?= $year >= (int) date('Y') ? ' – auch keine Buchung mehr hinzufügen, das Jahr läuft noch' : '' ?>.</p>
-<form method="post"><?= $token ?><p class="actions"><button type="submit" name="action" value="close" class="cta" onclick="return confirm('Jahr <?= $year ?> abschließen?')">Abschließen</button><a href="index.php?jahr=<?= $year ?>">Abbrechen</a></p></form>
+<form method="post"><?= $token ?><p class="actions"><button type="submit" name="action" value="close" class="cta" data-confirm="Jahr <?= $year ?> abschließen?">Abschließen</button><a href="index.php?jahr=<?= $year ?>">Abbrechen</a></p></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php';
     exit;

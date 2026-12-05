@@ -18,17 +18,18 @@ $cols = ['Nachname' => 'last_name', 'Vorname' => 'first_name', 'Geburtsdatum' =>
 if (mb_club()) $cols += ['Mitgliedschaft' => 'club_kind', 'Eintritt Verein' => 'club_since', 'Austritt Verein' => 'club_until'];
 if (mb_service() || mb_youth()) $cols += ['Abteilung' => 'division', 'Im Dienst seit' => 'service_since', 'Ausgeschieden' => 'service_until'];
 if (mb_service()) { $cols += ['Dienstgrad' => 'rank', 'Führerschein' => 'licence']; $ranks = mb_ranks(); }
+fw_audit('export-csv', fw_audit_page());
 header('Content-Type: text/csv; charset=utf-8');
 header('Content-Disposition: attachment; filename="mitglieder-' . $filter . '-' . date('Y-m-d') . '.csv"');
 $out = fopen('php://output', 'w');
 fwrite($out, "\xEF\xBB\xBF"); // damit Excel die Umlaute richtig liest
 fputcsv($out, array_keys($cols), ';', '"', '');
 foreach ($stmt as $p) {
-    fputcsv($out, array_map(fn($c) => match (true) {
+    fputcsv($out, array_map(fn($c) => fw_csv_cell(match (true) {
         $c === 'rank' => $ranks[$p['id']] ?? '',
         $c === 'club_kind' => MB_CLUB[$p[$c]] ?? '',
         $c === 'division' => MB_DIVISIONS[$p[$c]] ?? '',
         str_ends_with($c, '_date') || str_ends_with($c, '_since') || str_ends_with($c, '_until') => $p[$c] ? mb_date($p[$c]) : '',
         default => $p[$c],
-    }, $cols), ';', '"', '');
+    }), $cols), ';', '"', '');
 }

@@ -25,14 +25,14 @@ $apps = [
             'jugendfeuerwehr/datei.php' => 'jugendfeuerwehr/index.php'],
     ],
     // Verwaltung: Inhalte (Textseiten 'inhalte', Galerie 'galerie', Dokumente 'dokumente'), Termine ('termine'), Kasse ('kasse') und Mitglieder
-    // ('mitglieder', 'personal', Jugendwart mit 'uebungen' nur Kinder und Jugend). Jeder sieht die Unterpunkte, für die er das Recht hat.
+    // ('mitglieder', 'personal', Jugendwart mit 'jugend' nur Kinder und Jugend). Jeder sieht die Unterpunkte, für die er das Recht hat.
     // Die Übungs-/Einsatzliste ist ein PDF (neuer Tab): alle drei für den Dienst, der Jugendwart nur die der Jugend.
     // Unterschrieben wird in Akte und Inventur (dokumente/ausgabe, rueckgabe, unterschreiben.php als Fenster); diese prüfen ihre Rechte selbst.
     'verwaltung' => [
         'name' => 'Verwaltung',
         'icon' => 'folder',
         'text' => 'Mitglieder, Termine, Kasse, Textseiten, Galerie und Dokumente',
-        'can' => ['inhalte', 'galerie', 'dokumente', 'termine', 'mitglieder', 'personal', 'uebungen', 'kasse'],
+        'can' => ['inhalte', 'galerie', 'dokumente', 'termine', 'mitglieder', 'personal', 'jugend', 'kasse'],
         'pages' => function () {
             $content = (auth_can('inhalte') ? ['inhalte/index.php' => 'Textseiten'] : []) + (auth_can('galerie') ? ['galerie/index.php' => 'Galerie'] : [])
                 + (auth_can('dokumente') ? ['dokumente/index.php' => 'Dokumente'] : []);
@@ -40,12 +40,13 @@ $apps = [
                 'mitglieder/anwesenheit.php' => ['Übungs-/Einsatzliste', ['mitglieder/anwesenheit.php?gruppe=jugend' => ['Jugend', [], true],
                     'mitglieder/anwesenheit.php?gruppe=aktiv' => ['Aktiver Dienst', [], true], 'mitglieder/anwesenheit.php?gruppe=gemeinsam' => ['Gemeinsam', [], true]], true],
                 'mitglieder/kataloge.php' => 'Kataloge',
-            ] : (auth_can('uebungen') ? ['mitglieder/anwesenheit.php' => ['Übungs-/Einsatzliste Jugend', [], true]] : []));
-            return (auth_can(['mitglieder', 'personal', 'uebungen']) ? ['mitglieder/liste.php' => ['Mitglieder', $members]] : [])
+            ] : (auth_can('jugend') ? ['mitglieder/anwesenheit.php' => ['Übungs-/Einsatzliste Jugend', [], true]] : []));
+            return (auth_can(['mitglieder', 'personal', 'jugend']) ? ['mitglieder/liste.php' => ['Mitglieder', $members]] : [])
                 + (auth_can('termine') ? ['termine/index.php' => ['Termine', ['termine/index.php' => 'Kommende', 'termine/index.php?vergangen' => 'Vergangene']]] : [])
                 + (auth_can('kasse') ? ['kasse/index.php' => ['Kasse', ['kasse/index.php' => 'Kassenbuch', 'kasse/eingereicht.php' => 'Eingereichte Rechnungen', 'kasse/beitraege.php' => 'Mitgliedsbeiträge']
-                    + (auth_can_write('kasse') ? ['kasse/kontoauszug.php' => 'Kontoauszug einlesen'] : []) + ['kasse/regeln.php' => 'Regeln für Kontoauszüge', 'kasse/pruefung.php' => 'Kassenprüfung',
-                    'kasse/einrichtung.php' => 'Konten und Einstellungen']]] : [])
+                    // Werkzeuge nur mit Schreibrecht: wer nur lesen darf, sieht sie gar nicht
+                    + (auth_can_write('kasse') ? ['kasse/kontoauszug.php' => 'Kontoauszug einlesen', 'kasse/regeln.php' => 'Regeln für Kontoauszüge'] : []) + ['kasse/pruefung.php' => 'Kassenprüfung']
+                    + (auth_can_write('kasse') ? ['kasse/einrichtung.php' => 'Konten und Einstellungen'] : [])]] : [])
                 + ($content ? [array_key_first($content) => ['Inhalte', $content]] : []);
         },
         'navAs' => ['mitglieder/person.php' => 'mitglieder/liste.php', 'mitglieder/eintrag.php' => 'mitglieder/liste.php', 'termine/termin.php' => 'termine/index.php',
@@ -64,8 +65,8 @@ $apps = [
         'href' => 'geraete/',
         'can' => 'maengel',
         'pages' => fn() => ['geraete/index.php' => 'Übersicht', 'geraete/scan.php' => 'Scannen'] + (auth_can('geraete') ? [
-            'geraete/liste.php' => ['Geräte', ['geraete/liste.php' => 'Geräte und Standorte', 'geraete/maengel.php' => 'Mängel', 'geraete/ils.php' => 'ILS-Meldungen',
-                'geraete/codes.php' => 'QR-Etiketten', 'geraete/etikett.php' => 'Etiketten tauschen'] + (auth_can_write('geraete') ? ['geraete/import.php' => 'Fahrzeug importieren'] : [])],
+            'geraete/liste.php' => ['Geräte', ['geraete/liste.php' => 'Geräte und Standorte', 'geraete/maengel.php' => 'Mängel', 'geraete/ils.php' => 'ILS-Meldungen']
+                + (auth_can_write('geraete') ? ['geraete/codes.php' => 'QR-Etiketten', 'geraete/etikett.php' => 'Etiketten tauschen', 'geraete/import.php' => 'Fahrzeug importieren'] : [])],
             'geraete/faellig.php' => ['Prüfungen', ['geraete/faellig.php' => 'Offene Prüfungen'] + (auth_can_write('geraete') ? ['geraete/sammelpruefung.php' => 'Sammelprüfung'] : []) + ['geraete/pruefungen.php' => 'Prüfprotokolle', 'geraete/vorlagen.php' => 'Prüfvorlagen']],
             'geraete/inventur.php' => ['Inventuren', ['geraete/inventur.php' => 'Alle Inventuren'] + (auth_can_write('geraete') ? ['geraete/inventur.php?neu' => 'Neue Inventur'] : [])],
         ] : []),
@@ -79,7 +80,7 @@ $apps = [
         'text' => 'Benutzer, Rollen, Einstellungen und Importe',
         // Importe (Altdaten über Datei oder MCP, logic/import.php) sieht, wer das Recht für mindestens einen Bereich hat
         'can' => ['benutzer', 'geraete', 'mitglieder', 'personal', 'einsaetze', 'fahrzeuge', 'termine'],
-        'pages' => fn() => (auth_can('benutzer') ? ['benutzer.php' => 'Benutzer', 'rollen.php' => 'Rollen'] : []) + (auth_can_write('benutzer') ? ['bereiche.php' => 'Bereiche'] : [])
+        'pages' => fn() => (auth_can('benutzer') ? ['benutzer.php' => 'Benutzer', 'rollen.php' => 'Rollen'] : []) + (auth_can_write('benutzer') ? ['bereiche.php' => 'Bereiche', 'protokoll.php' => 'Protokoll'] : [])
             + (auth_can_write(fw_area_on('inventur') ? 'geraete' : 'benutzer') ? ['einstellungen.php' => 'Einstellungen'] : []) // Inventur aus: nur der Admin
             + (auth_can_write(['mitglieder', 'personal', 'geraete', 'einsaetze', 'fahrzeuge', 'termine']) ? ['importe/index.php' => 'Importe'] : []),
     ],
@@ -99,14 +100,21 @@ if (!function_exists('fw_nav_filter')) {
     }
 }
 // Beschreibung auf der Startseite ohne abgeschaltete Bereiche („Mitglieder, Termine, Kasse …“ → „Mitglieder, Termine …“)
+// und ohne das, was die Rolle nicht sieht (Vorstand ohne Kasse: kein „Kasse“); bleibt nichts übrig, stehen dort die sichtbaren Unterpunkte
 $offNames = array_map(fn($k) => FW_AREAS[$k][0], fw_areas_off());
+$join = fn(array $parts) => count($parts) > 1 ? implode(', ', array_slice($parts, 0, -1)) . ' und ' . end($parts) : (string) ($parts[0] ?? '');
+$names = function (array $pages) use (&$names): array {
+    $out = [];
+    foreach ($pages as $entry) $out = array_merge($out, is_array($entry) ? [$entry[0], ...$names($entry[1])] : [$entry]);
+    return $out;
+};
 foreach ($apps as &$a) {
     $pages = $a['pages'];
     $a['pages'] = fn() => fw_nav_filter($pages());
-    if ($offNames) {
-        $parts = array_values(array_filter(preg_split('/, | und /', $a['text']), fn($p) => !array_filter($offNames, fn($n) => str_starts_with($p, $n))));
-        $a['text'] = count($parts) > 1 ? implode(', ', array_slice($parts, 0, -1)) . ' und ' . end($parts) : (string) ($parts[0] ?? '');
-    }
+    $visible = $names($a['pages']());
+    $parts = array_filter(preg_split('/, | und /', $a['text']), fn($p) => !array_filter($offNames, fn($n) => str_starts_with($p, $n))
+        && array_filter($visible, fn($n) => mb_stripos($n, strtok($p, ' ')) === 0));
+    $a['text'] = $join(array_values($parts ?: $visible));
 }
 unset($a);
 return $apps;

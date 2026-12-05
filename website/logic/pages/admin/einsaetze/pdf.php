@@ -101,7 +101,7 @@ if ($images = ez_images($e['id'])) {
         $rowH = min($rowH, 110);
         $y = $room($y, $rowH + 8);
         foreach ($pair as $i => $img) {
-            $path = gl_dir() . '/' . $img['name'] . '-klein.jpg';
+            $path = gl_path($img, true);
             $imgW = min($col, $rowH * $img['width'] / $img['height']);
             $pdf->image($l + $i * ($col + 6), $y, $imgW, $path);
             $caption = $img['alt'] . ($img['credit'] !== '' ? ' (Foto: ' . $img['credit'] . ')' : '');

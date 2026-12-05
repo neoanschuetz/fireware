@@ -51,8 +51,8 @@ $km = $vehicle ? fz_km($vehicle['id']) : null;
   <ul<?= $archived ? ' class="archived"' : '' ?>>
 <?php foreach ($list as $v): $hu = $archived ? '' : fz_hu_state($v['hu_due']) ?>
     <li><a href="<?= $h($link($v['id'], $tab)) ?>"<?= $vehicle && $vehicle['id'] === $v['id'] ? ' aria-current="page"' : '' ?>><?= icon($archived ? 'archive' : 'truck') ?><span><?= $h($v['short']) ?></span>
-<?php if (isset($outOfService[$v['id']])): ?>      <i class="dot defekt" title="außer Dienst"></i>
-<?php elseif ($hu): ?>      <i class="dot <?= $hu === 'soon' ? 'mangel' : 'defekt' ?>" title="HU <?= $hu === 'soon' ? 'bald fällig' : 'überfällig' ?>"></i>
+<?php if (isset($outOfService[$v['id']])): ?>      <i class="dot defekt" role="img" aria-label="außer Dienst" title="außer Dienst"></i>
+<?php elseif ($hu): ?>      <i class="dot <?= $hu === 'soon' ? 'mangel' : 'defekt' ?>" role="img" aria-label="HU <?= $hu === 'soon' ? 'bald fällig' : 'überfällig' ?>" title="HU <?= $hu === 'soon' ? 'bald fällig' : 'überfällig' ?>"></i>
 <?php endif ?>
     </a></li>
 <?php endforeach ?>
@@ -154,7 +154,7 @@ $km = $vehicle ? fz_km($vehicle['id']) : null;
     <p class="muted">Mit diesem Fahrzeug ist noch kein Standort der Inventur verknüpft.<?= fz_manage() ? ' Unter „Bearbeiten“ einen wählen; ein neues Fahrzeug samt Fächern lässt sich unter Inventur › Geräte › Fahrzeug importieren anlegen.' : '' ?></p>
 <?php endif ?>
 
-<?php elseif ($tab === 'einsaetze'): $calls = ez_list(true, $vehicle['id']) ?>
+<?php elseif ($tab === 'einsaetze'): $calls = ez_list(auth_can('einsaetze'), $vehicle['id']) // ohne Recht „Einsätze“ nur die öffentlichen, wie auf der Website ?>
     <h2>Einsätze<?php if (auth_can_write('einsaetze')): ?> <a class="add" data-dialog href="../einsaetze/einsatz.php?neu&amp;fahrzeug=<?= $vehicle['id'] ?>"><?= icon('plus') ?>Neuer Einsatz</a><?php endif ?></h2>
 <?php if ($calls): ?>
     <ul class="mini">
@@ -178,7 +178,7 @@ $km = $vehicle ? fz_km($vehicle['id']) : null;
     <h2>Bilder<?php if (fz_manage() && auth_can_write('galerie')): ?> <a class="add" data-dialog href="../galerie/waehlen.php?fahrzeug=<?= $vehicle['id'] ?>"><?= icon('plus') ?>Bilder hinzufügen</a><?php endif ?></h2>
 <?php if ($images): ?>
     <ul class="shots">
-<?php foreach ($images as $i => $img): ?>      <li><?= fz_manage() ? '<a data-dialog href="bild.php?fahrzeug=' . $vehicle['id'] . '&amp;bild=' . $h($img['name']) . '">' : '' ?><img src="../../assets/galerie/<?= $h($img['name']) ?>-klein.jpg" alt="" loading="lazy"><?= fz_manage() ? '</a>' : '' ?><span><?= $i === 0 ? '<strong>Titelbild</strong> · ' : '' ?><?= $h($img['alt'] ?: 'ohne Beschreibung') ?></span></li>
+<?php foreach ($images as $i => $img): ?>      <li><?= fz_manage() ? '<a data-dialog href="bild.php?fahrzeug=' . $vehicle['id'] . '&amp;bild=' . $h($img['name']) . '">' : '' ?><img src="<?= $h(gl_url($img['name'], '../../', true)) ?>" alt="" loading="lazy"><?= fz_manage() ? '</a>' : '' ?><span><?= $i === 0 ? '<strong>Titelbild</strong> · ' : '' ?><?= $h($img['alt'] ?: 'ohne Beschreibung') ?></span></li>
 <?php endforeach ?>
     </ul>
 <?php else: ?>    <p class="muted">Noch keine Bilder. Das erste Bild steht groß oben und in der Übersicht der Website.<?= fz_manage() && auth_can_write('galerie') ? '' : ' Bilder hinzufügen kann, wer Fahrzeuge und Galerie bearbeiten darf.' ?></p>

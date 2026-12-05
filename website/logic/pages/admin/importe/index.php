@@ -2,13 +2,14 @@
 // Importe (logic/import.php) als Explorer: links die Stapel nach Zustand, in der Mitte die Stapel bzw. die Zeilen des gewählten,
 // rechts Stapel oder Zeile. Stapel kommen über den MCP-Zugang (pages/mcp.php) oder als Datei (?neu: CSV/Excel im Format des Exports).
 // Übernehmen, Verwerfen, Zurücknehmen und Neu prüfen fragen in einem Fenster nach (?id=…&tun=…). ?vorlage=… / ?export=… liefern die CSV.
-// Sehen und übernehmen darf jeder die Stapel der Bereiche, für die er das Recht hat (im_can).
+// Sehen und übernehmen darf jeder die eigenen Stapel der Bereiche, für die er das Recht hat, fremde nur mit allen Rechten des Bereichs (im_can_batch).
 require __DIR__ . '/../../../auth.php';
 require __DIR__ . '/../../../import.php';
 $user = auth_require('../../login.php');
 $mine = array_filter(im_areas(), fn($k) => im_can($k, $user), ARRAY_FILTER_USE_KEY);
-if (!$mine) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!$mine) auth_deny();
 $db = db();
+if ($_SERVER['REQUEST_METHOD'] === 'GET') im_expire_rows();
 
 foreach (['vorlage', 'export'] as $kind) {
     if (!isset($_GET[$kind])) continue;
@@ -18,7 +19,7 @@ foreach (['vorlage', 'export'] as $kind) {
 }
 
 $batch = isset($_GET['id']) ? im_batch((int) $_GET['id']) : null;
-if ($batch && !isset($mine[$batch['area']])) $batch = null;
+if ($batch && !im_can_batch($batch, $user)) $batch = null;
 $batchId = $batch ? (int) $batch['id'] : 0;
 $error = null;
 $go = function (string $flash, string $to) {
@@ -47,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($batch && $do === 'row') {
         $row = (int) ($_POST['row'] ?? 0);
-        $error = im_set_action($row, (string) ($_POST['choice'] ?? ''));
+        $error = im_set_action($row, $batchId, (string) ($_POST['choice'] ?? ''));
         if (!$error) $go('Gespeichert.', "index.php?id=$batchId&zeile=$row");
     } elseif ($batch && $do === 'recheck') {
         im_recheck($batchId, $user);
@@ -128,10 +129,10 @@ if ($ask && $batch['status'] === $ask[0]) {
 
 // Stapel für den Baum
 $areaKeys = array_keys($mine);
-$q = $db->prepare('SELECT b.id, b.area, b.title, b.source, b.status, b.created_at, (SELECT COUNT(*) FROM im_rows r WHERE r.batch_id = b.id) AS n
+$q = $db->prepare('SELECT b.id, b.area, b.title, b.source, b.status, b.created_at, b.created_by, (SELECT COUNT(*) FROM im_rows r WHERE r.batch_id = b.id) AS n
     FROM im_batches b WHERE b.area IN (' . implode(',', array_fill(0, count($areaKeys), '?')) . ') ORDER BY b.id DESC LIMIT 500');
 $q->execute($areaKeys);
-$batches = $q->fetchAll();
+$batches = array_values(array_filter($q->fetchAll(), fn($b) => im_can_batch($b, $user)));
 $status = $batch['status'] ?? (isset(IM_STATUS[$_GET['zustand'] ?? '']) ? $_GET['zustand'] : 'offen');
 $shown = array_values(array_filter($batches, fn($b) => $b['status'] === $status));
 $rowSel = null;

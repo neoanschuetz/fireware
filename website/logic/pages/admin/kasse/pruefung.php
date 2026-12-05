@@ -1,11 +1,15 @@
 <?php
 // Kassenprüfung je Jahr (?jahr=…): Bestände feststellen (Bank: Stand laut Kontoauszug; Barkasse: Kassensturz mit Zählprotokoll),
 // Buchungen ohne Beleg, Stichproben abhaken (alle ab 250 € und zehn zufällige, je Jahr immer dieselben), Bemerkung, Abschluss je Prüfer.
+// Die zehn zufälligen hängen an einem Zufallswert, den das erste Öffnen durch einen Prüfer erzeugt; der Kassier sieht sie erst nach einem Abschluss.
 // ?pdf = Prüfbericht zum Unterschreiben. Prüfen darf, wer die Kasse nur lesen darf (Rolle „Kassenprüfer“), oder der Admin – nie der Kassier;
 // der Kassier sieht den Stand. Fehlt die Rolle „Kassenprüfer“, legt der Admin sie hier mit einem Klick an.
 require __DIR__ . '/../../../kasse.php';
 require __DIR__ . '/../../../pdf.php';
-$user = ks_page('../../login.php');
+// Nicht über ks_page(): die fordert für jeden POST Schreibrecht auf die Kasse, der Prüfer darf sie aber nur lesen (Schranke: ks_auditor() unten)
+$user = auth_require('../../login.php', null);
+if (!auth_can('kasse')) auth_deny();
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) { http_response_code(400); exit('Die Seite war zu lange offen. Bitte zurückgehen, neu laden und noch einmal versuchen.'); }
 $db = db();
 $auditor = ks_auditor();
 $years = ks_years();
@@ -63,7 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     http_response_code(422);
 }
 
-// Buchungen des Jahres, Belege, Stichproben (ab 250 € alle, dazu zehn zufällige – fester Zufall je Jahr)
+// Buchungen des Jahres, Belege, Stichproben (ab 250 € alle, dazu zehn zufällige – gespeicherter Zufallswert je Jahr)
 $q = $db->prepare('SELECT b.*, c.name AS category, (SELECT COUNT(*) FROM documents d WHERE d.booking_id = b.id) AS receipts, k.note AS check_note, k.checked_at, u.name AS checker
     FROM ks_bookings b LEFT JOIN ks_categories c ON c.id = b.category_id LEFT JOIN ks_audit_checks k ON k.booking_id = b.id LEFT JOIN users u ON u.id = k.user_id
     WHERE YEAR(b.date) = ? AND b.transfer_id IS NULL ORDER BY b.date, b.nr');
@@ -72,10 +76,14 @@ $bookings = $q->fetchAll();
 $noReceipt = count(array_filter($bookings, fn($b) => !$b['receipts']));
 $big = array_filter($bookings, fn($b) => abs((int) $b['amount']) >= 25000);
 $rest = array_values(array_filter($bookings, fn($b) => abs((int) $b['amount']) < 25000));
-mt_srand($year);
-shuffle($rest);
-mt_srand();
-$samples = array_merge($big, array_slice($rest, 0, 10));
+if ($auditor) $db->prepare('INSERT IGNORE INTO gw_settings (name, value) VALUES (?, ?)')->execute(["ks_sample_$year", bin2hex(random_bytes(16))]);
+$q = $db->prepare('SELECT value FROM gw_settings WHERE name = ?');
+$q->execute(["ks_sample_$year"]);
+$seed = (string) $q->fetchColumn();
+// Je Buchung ein Rang aus Zufallswert und Nummer: neue Kleinbuchungen würfeln die Auswahl nicht neu
+usort($rest, fn($a, $b) => hash_hmac('sha256', (string) $a['id'], $seed) <=> hash_hmac('sha256', (string) $b['id'], $seed));
+$randomShown = $seed !== '' && ($auditor || array_filter($audits, fn($a) => $a['done_at']));
+$samples = array_merge($big, $randomShown ? array_slice($rest, 0, 10) : []);
 usort($samples, fn($a, $b) => [$a['date'], $a['nr']] <=> [$b['date'], $b['nr']]);
 $checked = count(array_filter($samples, fn($b) => $b['checked_at']));
 $latest = $audits ? end($audits) : null; // für den Bericht: die zuletzt abgeschlossene bzw. gespeicherte Feststellung
@@ -200,13 +208,13 @@ $dis = !$auditor || $locked ? ' disabled' : '';
 <label class="result">Ergebnis der Prüfung, Empfehlung an die Versammlung<textarea name="result" rows="4" placeholder="z. B. Kasse ordentlich geführt, Belege vollständig. Wir empfehlen die Entlastung des Kassiers."<?= $dis ?>><?= $h($mine['result'] ?? '') ?></textarea></label>
 <?php if ($auditor): ?>
 <p class="actions"><?php if (!$locked): ?><button type="submit" name="action" value="save" class="ghost">Speichern</button>
-  <button type="submit" name="action" value="finish" class="cta" onclick="return confirm('Deine Prüfung für <?= $year ?> abschließen?')"><?= icon('check') ?>Prüfung abschließen</button>
+  <button type="submit" name="action" value="finish" class="cta" data-confirm="Deine Prüfung für <?= $year ?> abschließen?"><?= icon('check') ?>Prüfung abschließen</button>
 <?php else: ?><button type="submit" name="action" value="reopen" class="ghost">Wieder öffnen</button><?php endif ?></p>
 <?php endif ?>
 </form>
 
 <h2 id="stichproben">Stichproben (<?= $checked ?> von <?= count($samples) ?> geprüft)</h2>
-<p class="muted">Alle Buchungen ab 250 € und zehn zufällig gewählte. Beleg ansehen, mit Kontoauszug vergleichen, abhaken.</p>
+<p class="muted">Alle Buchungen ab 250 € und zehn zufällig gewählte. Beleg ansehen, mit Kontoauszug vergleichen, abhaken.<?= $randomShown ? '' : ' Die zufällig gewählten erscheinen hier erst, wenn ein Prüfer abgeschlossen hat.' ?></p>
 <ul class="rows samples">
 <?php foreach ($samples as $b): ?>
   <li<?= $b['checked_at'] ? ' class="done"' : '' ?>><span><a href="index.php?jahr=<?= $year ?>&amp;id=<?= $b['id'] ?>"><strong><?= ks_nr($b) ?></strong></a> · <?= date('d.m.Y', strtotime($b['date'])) ?> · <?= $h(implode(' · ', array_filter([$b['category'], $b['counterparty'], $b['text']]))) ?><br>
@@ -222,18 +230,5 @@ $dis = !$auditor || $locked ? ' disabled' : '';
 <?php endforeach ?>
 </ul>
 <?php if (!$samples): ?><p class="muted">Keine Buchungen in <?= $year ?>.</p><?php endif ?>
-<script>
-// Zählprotokoll: Summe aus Stückelung, Vergleich mit dem Soll
-document.querySelectorAll('.denoms').forEach(box => {
-  const out = box.querySelector('.sum strong'), soll = +box.dataset.soll;
-  const eur = c => (c / 100).toLocaleString('de-DE', {style: 'currency', currency: 'EUR'});
-  const upd = () => {
-    const c = [...box.querySelectorAll('input')].reduce((s, i) => s + (+i.dataset.d) * (parseInt(i.value) || 0), 0);
-    out.textContent = eur(c) + (c === soll ? ' · stimmt' : ' · Differenz ' + eur(c - soll));
-    out.className = c === soll ? '' : 'ks-warn';
-  };
-  box.addEventListener('input', upd);
-  upd();
-});
-</script>
+<script src="<?= $base ?>logic/kassenpruefung.js?v=<?= @filemtime(__DIR__ . '/../../../kassenpruefung.js') ?: 1 ?>"></script>
 <?php require __DIR__ . '/../../../footer.php'; ?>

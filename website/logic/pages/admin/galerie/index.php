@@ -9,6 +9,7 @@ $user = auth_require('../../login.php', 'galerie');
 $json = !empty($_POST['json']);
 $mode = isset($_GET['neu']) || $json ? 'new' : 'list';
 $write = auth_can_write('galerie');
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !$json) gl_sync();
 if ($mode === 'new' && !$write) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 $albums = gl_my_albums();
 $album = isset($albums[(int) ($_GET['album'] ?? 0)]) ? (int) $_GET['album'] : null;
@@ -22,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $into = (int) ($_POST['album'] ?? 1);
         if (!isset($albums[$into])) $into = (int) array_key_first($albums);
         [$name, $error] = gl_add($_FILES['file'] ?? [], $alt, (string) ($_POST['credit'] ?? ''), $user['id'], $into);
-        if ($name && $json) { header('Content-Type: application/json'); exit(json_encode(['name' => $name, 'alt' => $alt, 'thumb' => "../../assets/galerie/$name-klein.jpg"])); }
+        if ($name && $json) { header('Content-Type: application/json'); exit(json_encode(['name' => $name, 'alt' => $alt, 'thumb' => gl_url($name, '../../', true)])); }
         if ($name) { $_SESSION['flash'] = 'Das Bild ist hochgeladen.'; header('Location: index.php?album=' . $into . '&bild=' . $name, true, 303); exit; }
     }
     if ($json) { http_response_code(422); header('Content-Type: application/json'); exit(json_encode(['error' => $error])); }
@@ -50,11 +51,11 @@ require __DIR__ . '/../../../admin.php';
     $detail = null;
     if ($sel) {
         if ($write) $tools[] = ['edit', 'Bild bearbeiten', 'bild.php?name=' . $sel['name'], false, true];
-        $tools[] = ['website', 'Groß öffnen', '../../assets/galerie/' . $sel['name'] . '.jpg', true];
+        $tools[] = ['website', 'Groß öffnen', gl_url($sel['name'], '../../'), true];
         $used = gl_used($sel['name']);
         $locked = access_roles('album', (int) $sel['album_id']);
         $detail = ['title' => $sel['alt'] ?: $sel['name'], 'back' => $keep([]), 'html' =>
-            '<img class="preview" src="../../assets/galerie/' . $h($sel['name']) . '-klein.jpg" alt="">'
+            '<img class="preview" src="' . $h(gl_url($sel['name'], '../../', true)) . '" alt="">'
             . '<dl><dt>Beschreibung</dt><dd>' . $h($sel['alt'] ?: '–') . '</dd>'
             . '<dt>Bildquelle</dt><dd>' . $h($sel['credit'] ?: '–') . '</dd>'
             . '<dt>Album</dt><dd>' . $h(gl_albums()[$sel['album_id']]['name'] ?? '–') . ($locked ? ' <small class="muted">sichtbar für ' . $h(implode(', ', array_intersect_key(roles(), array_flip($locked)))) . '</small>' : '') . '</dd>'
@@ -72,7 +73,7 @@ require __DIR__ . '/../../../admin.php';
     'tree' => ['label' => 'Alben', 'items' => $tree],
     'list' => ['label' => 'Bilder', 'title' => $album ? $albums[$album]['name'] : 'Alle Bilder', 'back' => $keep(['baum' => '']),
         'items' => array_map(fn($i) => [$i['alt'] ?: $i['name'], $keep(['bild' => $i['name']]),
-            'html' => '<img class="thumb" src="../../assets/galerie/' . $h($i['name']) . '-klein.jpg" alt="" loading="lazy">' . $h($i['alt'] ?: $i['name']),
+            'html' => '<img class="thumb" src="' . $h(gl_url($i['name'], '../../', true)) . '" alt="" loading="lazy">' . $h($i['alt'] ?: $i['name']),
             'sub' => $i['credit'] !== '' ? 'Foto: ' . $i['credit'] : '', 'meta' => $album ? '' : ($albums[$i['album_id']]['name'] ?? ''),
             'selected' => $sel && $sel['name'] === $i['name']], array_values($shown)),
         'empty' => 'Noch keine Bilder.'],

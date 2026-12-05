@@ -27,6 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($album) { db()->prepare('UPDATE gl_albums SET name = ? WHERE id = ?')->execute([$name, $album['id']]); $id = (int) $album['id']; }
             else { db()->prepare('INSERT INTO gl_albums (name, sort) VALUES (?, (SELECT s FROM (SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM gl_albums) x))')->execute([$name]); $id = (int) db()->lastInsertId(); }
             access_save('album', $id, (array) ($_POST['roles'] ?? []));
+            gl_sync($id);
             $go("Album „{$name}“ ist gespeichert.", "index.php?album=$id");
         } catch (PDOException $e) {
             if ($e->errorInfo[1] !== 1062) throw $e;
@@ -51,7 +52,7 @@ $chosen = $_SERVER['REQUEST_METHOD'] === 'POST' ? array_map('intval', (array) ($
   <p class="actions"><button type="submit" class="cta"><?= $album ? 'Speichern' : 'Anlegen' ?></button><a href="index.php">Abbrechen</a></p>
 </form>
 <?php if ($album && !$count && (int) $album['id'] !== 1): ?>
-<form class="delete" method="post" onsubmit="return confirm('Album löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Album löschen</button></form>
+<form class="delete" method="post" data-confirm="Album löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Album löschen</button></form>
 <?php elseif ($album): ?><p class="muted"><?= $count ?> Bild<?= $count === 1 ? '' : 'er' ?> in diesem Album<?= (int) $album['id'] === 1 ? '; „Allgemein“ bleibt immer.' : '; löschen geht, wenn es leer ist.' ?></p>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

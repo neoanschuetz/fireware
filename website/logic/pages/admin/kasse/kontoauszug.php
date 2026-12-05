@@ -86,7 +86,7 @@ $states = ['neu' => 'neu', 'aehnlich' => 'schon von Hand gebucht?', 'vorhanden' 
   (<?= implode(', ', array_map(fn($k, $n) => "$n " . $states[$k], array_keys($count), $count)) ?>). Vorgewählt sind die neuen; Kategorie und Mitglied sind Vorschläge.</p>
 <form method="post" class="ks-import"><?= $token ?>
 <div class="wide-table"><table class="log-table">
-  <thead><tr><th><input type="checkbox" checked aria-label="Alle" onclick="for (const c of this.closest('table').querySelectorAll('tbody input[type=checkbox]:not(:disabled)')) c.checked = this.checked"></th>
+  <thead><tr><th><input type="checkbox" checked aria-label="Alle" data-check-all></th>
     <th>Datum</th><th>Gegenseite / Verwendungszweck</th><th class="num">Betrag</th><th>Kategorie</th><th>Mitglied</th></tr></thead>
   <tbody>
 <?php foreach ($rows as $i => $r): $off = in_array($r['state'], ['vorhanden', 'gesperrt'], true) ?>

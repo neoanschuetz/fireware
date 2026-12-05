@@ -41,6 +41,7 @@ if (isset($_GET['baum'])) $pane = 'tree';
 // Anlegen und Bearbeiten nur mit Schreibrecht auf den jeweiligen Teil der Akte (mb_tab_write)
 $tools = mb_tab_write('neu') ? [['plus', 'Neue Person', 'person.php?neu']] : [];
 if ($person && $tab !== 'dokumente' && mb_tab_write($tab, $person)) $tools[] = ['edit', 'Bearbeiten', "person.php?id={$person['id']}&teil=$tab"];
+if ($person && auth_can_write(['personal', 'mitglieder'])) $tools[] = ['shield', 'Datenauskunft', "auskunft.php?id={$person['id']}", true];
 $tools[] = ['print', 'Export', 'export.php?' . http_build_query(['f' => $filter, 'q' => $q]), true];
 $respLabels = ['soon' => 'Atemschutz läuft bald ab', 'overdue' => 'Atemschutz abgelaufen', 'unfit' => 'Atemschutz: nicht geeignet'];
 ?>
@@ -71,7 +72,7 @@ $respLabels = ['soon' => 'Atemschutz läuft bald ab', 'overdue' => 'Atemschutz a
   <ul class="entries">
 <?php foreach ($people as $p): ?>
     <li<?= $person && $person['id'] === $p['id'] ? ' class="selected"' : '' ?>><a href="<?= $h($link(['id' => $p['id'], 'tab' => $tab !== 'stamm' ? $tab : null])) ?>">
-<?php if (isset($flags[$p['id']])): ?>      <i class="dot <?= $flags[$p['id']] === 'soon' ? 'mangel' : 'defekt' ?>" title="<?= $respLabels[$flags[$p['id']]] ?>"></i>
+<?php if (isset($flags[$p['id']])): ?>      <i class="dot <?= $flags[$p['id']] === 'soon' ? 'mangel' : 'defekt' ?>" role="img" aria-label="<?= $respLabels[$flags[$p['id']]] ?>" title="<?= $respLabels[$flags[$p['id']]] ?>"></i>
 <?php endif ?>
       <span><?= $h(mb_name($p, true)) ?><?= $q !== '' || $filter === 'alle' || $filter === 'ehemalig' ? ' <small>' . $h(implode(', ', array_filter([MB_DIVISIONS[$p['division']] ?? '', mb_club() ? MB_CLUB[$p['club_kind']] ?? '' : '']))) . '</small>' : '' ?></span><small><?= $h($ranks[$p['id']] ?? '') ?></small></a></li>
 <?php endforeach ?>

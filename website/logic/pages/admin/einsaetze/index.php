@@ -39,8 +39,8 @@ if ($sel) {
     $html .= '<h2>Fahrten</h2>' . ($trips ? '<ul class="mini">' . implode('', array_map(fn($t) => '<li><span>' . $h($t['short']) . ' · ' . $h($t['driver'] ?? '–') . '</span><span>'
         . number_format($t['km_end'] - $t['km_start'], 0, ',', '.') . ' km</span></li>', $trips)) . '</ul>' : '<p class="muted">Keine Fahrt im Fahrtenbuch.</p>');
     $html .= '<h2>Bericht</h2>' . ($sel['text'] !== '' ? '<p class="note">' . nl2br($h($sel['text'])) . '</p>' : '<p class="muted">Kein Bericht.</p>');
-    $html .= '<h2>Bilder</h2>' . ($images ? '<ul class="shots">' . implode('', array_map(fn($i) => '<li><a href="../../assets/galerie/' . $h($i['name']) . '.jpg" target="_blank"><img src="../../assets/galerie/'
-        . $h($i['name']) . '-klein.jpg" alt="" loading="lazy"></a><span>' . $h($i['alt']) . '</span></li>', $images)) . '</ul>' : '<p class="muted">Keine Bilder.</p>');
+    $html .= '<h2>Bilder</h2>' . ($images ? '<ul class="shots">' . implode('', array_map(fn($i) => '<li><a href="' . $h(gl_url($i['name'], '../../')) . '" target="_blank"><img src="'
+        . $h(gl_url($i['name'], '../../', true)) . '" alt="" loading="lazy"></a><span>' . $h($i['alt']) . '</span></li>', $images)) . '</ul>' : '<p class="muted">Keine Bilder.</p>');
     $html .= '<h2>Dokumente</h2>' . dc_mini(dc_list('d.incident_id = ?', [$id]), '../');
     $detail = ['title' => $sel['keyword'], 'back' => "index.php?jahr=$year", 'html' => $html];
 }

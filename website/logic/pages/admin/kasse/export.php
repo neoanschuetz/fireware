@@ -1,21 +1,23 @@
 <?php
 // CSV für Excel (Semikolon, deutsche Zahlen): ?jahr=… das Kassenbuch des Jahres, ?beitraege=…[&status=offen] die Beiträge
-// eines Jahres mit Kontaktdaten (z. B. zum Erinnern). Lesen genügt.
+// eines Jahres mit Kontaktdaten (z. B. zum Erinnern). Kassenbuch: Lesen genügt; Beiträge mit Kontaktdaten nur mit Schreibrecht.
 require __DIR__ . '/../../../kasse.php';
 $user = ks_page('../../login.php');
 $db = db();
 $num = fn(int $c) => number_format($c / 100, 2, ',', '');
 $send = function (string $file, array $head, array $rows) {
+    fw_audit('export-csv', fw_audit_page() . (isset($_GET['beitraege']) ? ' beitraege' : ''));
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $file . '"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
     fputcsv($out, $head, ';', '"', '');
-    foreach ($rows as $r) fputcsv($out, array_map(fn($v) => is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'$v" : $v, $r), ';', '"', '');
+    foreach ($rows as $r) fputcsv($out, array_map('fw_csv_cell', $r), ';', '"', '');
     exit;
 };
 
 if (isset($_GET['beitraege'])) {
+    ks_need_write();
     $year = (int) $_GET['beitraege'];
     $status = isset(KS_FEE_STATUS[$_GET['status'] ?? '']) ? $_GET['status'] : null;
     $q = $db->prepare('SELECT f.*, p.first_name, p.last_name, p.street, p.zip, p.city, p.email, p.phone, p.mobile, p.club_kind, m.method FROM ks_fees f

@@ -46,7 +46,7 @@ $chosen = (array) ($_POST['images'] ?? []);
 <?php $free = array_diff_key(gl_my_images(), array_flip($have)) ?>
 <?php if ($free): ?>
     <ul class="pick">
-<?php foreach ($free as $img): ?>      <li><label><input type="checkbox" name="images[]" value="<?= $h($img['name']) ?>"<?= in_array($img['name'], $chosen, true) ? ' checked' : '' ?>><img src="../../assets/galerie/<?= $h($img['name']) ?>-klein.jpg" alt="" loading="lazy"><span><?= $h($img['alt'] ?: $img['name']) ?></span></label></li>
+<?php foreach ($free as $img): ?>      <li><label><input type="checkbox" name="images[]" value="<?= $h($img['name']) ?>"<?= in_array($img['name'], $chosen, true) ? ' checked' : '' ?>><img src="<?= $h(gl_url($img['name'], '../../', true)) ?>" alt="" loading="lazy"><span><?= $h($img['alt'] ?: $img['name']) ?></span></label></li>
 <?php endforeach ?>
     </ul>
 <?php else: ?>    <p class="muted">Alle Bilder der Galerie sind schon dabei.</p>

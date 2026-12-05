@@ -32,13 +32,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $db->prepare('DELETE FROM fz_trips WHERE id = ?')->execute([$trip['id']]);
         gw_redirect($back, 'Die Fahrt ist gelöscht.');
     }
+    // km-Stand: ganze Zahl, Punkt oder Leerzeichen als Tausendertrenner erlaubt (12.345); sonst null (Kommazahl, Buchstaben)
+    $kmValue = function (string $k): ?int {
+        $v = str_replace(['.', ' ', "\u{a0}"], '', trim((string) ($_POST[$k] ?? '')));
+        return preg_match('/^\d{1,7}$/', $v) ? (int) $v : null;
+    };
     $f = [
-        'date' => preg_match('~^\d{4}-\d{2}-\d{2}$~', (string) ($_POST['date'] ?? '')) ? $_POST['date'] : '',
+        'date' => fw_date($_POST['date'] ?? null) ?? '',
         'driver_id' => isset($drivers[(int) ($_POST['driver_id'] ?? 0)]) ? (int) $_POST['driver_id'] : ($trip && (int) ($_POST['driver_id'] ?? 0) === $trip['driver_id'] ? $trip['driver_id'] : null),
         'purpose' => isset(FZ_PURPOSES[$_POST['purpose'] ?? '']) ? $_POST['purpose'] : '',
         'reason' => mb_substr(trim((string) ($_POST['reason'] ?? '')), 0, 255),
-        'km_start' => (int) preg_replace('~\D~', '', (string) ($_POST['km_start'] ?? '')),
-        'km_end' => (int) preg_replace('~\D~', '', (string) ($_POST['km_end'] ?? '')),
+        'km_start' => $kmValue('km_start'),
+        'km_end' => $kmValue('km_end'),
         'incident_id' => null,
     ];
     if ($f['purpose'] === 'einsatz' && in_array((int) ($_POST['incident_id'] ?? 0), array_column($incidents, 'id'), true)) $f['incident_id'] = (int) $_POST['incident_id'];
@@ -47,6 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif ($f['reason'] === '') $error = 'Bitte die Begründung eintragen: wohin und wozu.';
     elseif (!$f['driver_id']) $error = 'Bitte den Fahrer wählen.';
     elseif (trim((string) ($_POST['km_start'] ?? '')) === '' || trim((string) ($_POST['km_end'] ?? '')) === '') $error = 'Bitte beide km-Stände eintragen.';
+    elseif ($f['km_start'] === null || $f['km_end'] === null) $error = 'Die km-Stände bitte als ganze Zahl eintragen (z. B. 12345 oder 12.345).';
     elseif ($f['km_end'] < $f['km_start']) $error = 'Der km-Stand am Ende ist kleiner als am Anfang.';
     elseif ($f['km_end'] - $f['km_start'] > 2000) $error = 'Mehr als 2.000 km auf einer Fahrt? Bitte die km-Stände prüfen.';
     else {
@@ -94,6 +100,6 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <p class="actions"><button type="submit" class="cta"><?= $trip ? 'Speichern' : 'Eintragen' ?></button><a href="<?= $h($back) ?>">Abbrechen</a></p>
 </form>
 <?php if ($trip): ?>
-<form class="delete" method="post" onsubmit="return confirm('Diese Fahrt löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Fahrt löschen</button></form>
+<form class="delete" method="post" data-confirm="Diese Fahrt löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Fahrt löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

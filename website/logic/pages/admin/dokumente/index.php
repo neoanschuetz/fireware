@@ -85,7 +85,7 @@ $icons = ['allgemein' => 'folder', 'person' => 'users', 'fahrzeug' => 'truck', '
   <ul class="entries">
 <?php foreach ($list as $d): $state = $d['voided_at'] ? '' : dc_valid_state($d['valid_until']) ?>
     <li class="<?= $doc && $doc['id'] === $d['id'] ? 'selected' : '' ?><?= $d['voided_at'] ? ' void' : '' ?>"><a href="<?= $h($link(['doc' => $d['id']])) ?>">
-<?php if ($state): ?>      <i class="dot <?= $state === 'soon' ? 'mangel' : 'defekt' ?>" title="<?= $state === 'soon' ? 'läuft bald ab' : 'abgelaufen' ?>"></i>
+<?php if ($state): ?>      <i class="dot <?= $state === 'soon' ? 'mangel' : 'defekt' ?>" role="img" aria-label="<?= $state === 'soon' ? 'läuft bald ab' : 'abgelaufen' ?>" title="<?= $state === 'soon' ? 'läuft bald ab' : 'abgelaufen' ?>"></i>
 <?php endif ?>
       <?= icon($d['source'] === 'signed' ? 'file-pen' : 'text') ?><span><?= $h($d['title']) ?> <small><?= $h($d['category']) ?><?= $zu && $tid ? '' : ' · ' . $h(dc_target_label($d)) ?></small></span><small><?= mb_date($d['signed_at'] ?? $d['created_at']) ?></small></a></li>
 <?php endforeach ?>

@@ -4,6 +4,8 @@
 // übernommen wird nur in FIREWARE (Admin ▸ Importe). Anmeldung mit „Authorization: Bearer <Schlüssel>“ (Konto ▸ MCP-Zugang), ohne Sitzung.
 // Claude Code: claude mcp add --transport http fireware https://<adresse>/mcp.php --header "Authorization: Bearer <Schlüssel>"
 require __DIR__ . '/../import.php';
+require_once __DIR__ . '/../bereiche.php';
+const MCP_KEY_MONTHS = 12;
 
 ini_set('display_errors', '0'); // Warnungen ins Log, nicht in die JSON-Antwort
 header('Cache-Control: no-store');
@@ -28,7 +30,9 @@ if ($origin !== '' && parse_url($origin, PHP_URL_HOST) !== parse_url('//' . ($_S
 $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
 $user = null;
 if (preg_match('/^Bearer\s+([A-Za-z0-9_-]{20,})$/', $auth, $m)) {
-    $q = db()->prepare('SELECT t.id AS token_id, u.id, u.email, u.name, r.permissions FROM api_tokens t JOIN users u ON u.id = t.user_id JOIN roles r ON r.id = u.role_id WHERE t.token_hash = ?');
+    // Schlüssel verfallen nach MCP_KEY_MONTHS Monaten ohne Benutzung
+    $q = db()->prepare('SELECT t.id AS token_id, u.id, u.email, u.name, r.permissions FROM api_tokens t JOIN users u ON u.id = t.user_id JOIN roles r ON r.id = u.role_id
+        WHERE t.token_hash = ? AND COALESCE(t.last_used, t.created_at) > NOW() - INTERVAL ' . MCP_KEY_MONTHS . ' MONTH');
     $q->execute([hash('sha256', $m[1])]);
     $user = $q->fetch() ?: null;
 }
@@ -36,7 +40,8 @@ if (!$user) {
     header('WWW-Authenticate: Bearer realm="FIREWARE"');
     mcp_out(401, ['error' => 'Schlüssel fehlt oder ist ungültig. Anlegen in FIREWARE unter Konto › MCP-Zugang.']);
 }
-$user['permissions'] = $user['permissions'] === '' ? [] : explode(',', $user['permissions']);
+// Wie im Browser (auth_user): Rechte abgeschalteter Bereiche (Admin › Bereiche) gelten nicht
+$user['permissions'] = array_values(array_diff($user['permissions'] === '' ? [] : explode(',', $user['permissions']), fw_rights_off()));
 // Der Schlüssel gilt nur, solange die Rolle das Recht „MCP-Zugang“ (Schreiben) hat
 if (!in_array('mcp', $user['permissions'], true)) mcp_out(403, ['error' => 'Deiner Rolle fehlt das Recht „MCP-Zugang“. Der Admin vergibt es unter Admin › Rollen.']);
 db()->prepare('UPDATE api_tokens SET last_used = NOW() WHERE id = ?')->execute([$user['token_id']]);
@@ -64,12 +69,20 @@ $tools = [
         'inputSchema' => ['type' => 'object', 'properties' => ['id' => ['type' => 'integer']]], 'annotations' => ['readOnlyHint' => true]],
 ];
 
-$instructions = 'FIREWARE ist die Verwaltung der Freiwilligen Feuerwehr Mariakirchen. Dieser Zugang importiert Altdaten (Excel, CSV …), die beim Benutzer liegen: '
-    . '1. „bereiche“ aufrufen, dann „bereiche“ mit dem passenden Bereich. 2. Die Datei selbst lesen und je Zeile ein Objekt mit den Feldschlüsseln bilden; '
-    . 'Werte so übernehmen, wie sie in der Datei stehen, nichts erfinden; was sich nicht zuordnen lässt, mit dem Benutzer klären. Eine Excel-Zeile kann mehrere '
-    . 'Einträge ergeben (z. B. je Lehrgang eine Zeile im Bereich „akte“). 3. „pruefen“ als Probelauf, Fehler mit dem Benutzer besprechen. 4. „stapel_anlegen“ '
-    . 'und dem Benutzer den Link geben: übernommen wird nur in FIREWARE. Reihenfolge: Personen vor Akte, Geräte vor Prüfungen und Mängeln, Einsätze vor Fahrten '
-    . '(der Folgebereich findet die Datensätze erst, wenn der vorige Stapel übernommen ist).';
+$instructions = 'FIREWARE ist die Verwaltung der Freiwilligen Feuerwehr Mariakirchen. Dieser Zugang importiert Altdaten (Excel, CSV …), die beim Benutzer liegen. '
+    . 'Datenschutz geht vor: die Dateien enthalten Personendaten, lies ihre Inhalte möglichst NICHT selbst. So vorgehen: '
+    . '1. „bereiche“ aufrufen, dann „bereiche“ mit dem passenden Bereich (Felder, Pflicht, erlaubte Werte). '
+    . '2. Von der Datei nur den Aufbau ansehen (Tabellenblätter, Kopfzeile, Spaltentypen), mit einem kleinen Skript, das keine Zellinhalte ausgibt. '
+    . '3. Ein Umwandlungsskript schreiben (z. B. Python mit openpyxl), das die Datei beim Benutzer liest, je Zeile ein Objekt mit den Feldschlüsseln bildet '
+    . '(_zeile = Zeilennummer; Werte so, wie sie in der Datei stehen, nichts erfinden; eine Excel-Zeile kann mehrere Einträge ergeben, z. B. je Lehrgang eine Zeile im Bereich „akte“) '
+    . 'und die Zeilen selbst per HTTP-POST an ' . $base . '/mcp.php schickt: JSON-RPC {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pruefen","arguments":{"bereich":…,"zeilen":[…]}}}, '
+    . 'Kopf „Authorization: Bearer <Schlüssel>“ (den Schlüssel gibt der Benutzer als Umgebungsvariable FIREWARE_SCHLUESSEL, nie in die Datei schreiben), höchstens ' . IM_MAX_ROWS . ' Zeilen je Aufruf. '
+    . 'Das Skript gibt nur Zählung, Zeilennummern und Meldungen aus, keine Inhalte. Das Skript dem Benutzer zeigen, bevor es läuft; erst „pruefen“, Fehler klären, dann „stapel_anlegen“. '
+    . '4. Nur wenn das nicht geht und der Benutzer ausdrücklich zustimmt: die Datei selbst lesen und „pruefen“/„stapel_anlegen“ direkt aufrufen. '
+    . '5. Dem Benutzer den Link zum Stapel geben: übernommen wird nur in FIREWARE. '
+    . 'Nicht über diesen Zugang: Kinder und Jugendliche (Abteilung Kinder/Jugend oder unter 18) und G 26 (Gesundheitsdaten). Solche Zeilen weglassen; '
+    . 'die liest der Benutzer über den Datei-Import in FIREWARE ein (Admin › Importe). '
+    . 'Reihenfolge: Personen vor Akte, Geräte vor Prüfungen und Mängeln, Einsätze vor Fahrten (der Folgebereich findet die Datensätze erst, wenn der vorige Stapel übernommen ist).';
 
 // Zusammenfassung eines Probelaufs: Zählung und nur die Zeilen, zu denen es etwas zu sagen gibt
 function mcp_report(array $check): array {
@@ -93,6 +106,10 @@ function mcp_call(string $name, array $a, array $user, callable $link): array {
         if (!isset(im_areas()[$area])) throw new InvalidArgumentException("Unbekannter Bereich „{$area}“. Erlaubt: " . implode(', ', array_keys(im_areas())));
         if (!im_can($area, $user)) throw new InvalidArgumentException("Für den Bereich „{$area}“ fehlt dir das Recht.");
     };
+    $mcpBlocked = function (array $r) use ($area, $user) {
+        if ($nr = im_mcp_blocked($area, $r, $user)) throw new InvalidArgumentException('Zeile ' . implode(', ', array_slice($nr, 0, 50)) . (count($nr) > 50 ? ' …' : '')
+            . ': Kinder und Jugendliche sowie G 26 (Gesundheitsdaten) nicht über MCP. Diese Zeilen weglassen; der Benutzer liest sie über den Datei-Import in FIREWARE ein (Admin › Importe).');
+    };
     $rows = fn() => is_array($a['zeilen'] ?? null) ? array_values($a['zeilen']) : throw new InvalidArgumentException('zeilen fehlt (Liste von Objekten).');
     switch ($name) {
         case 'bereiche':
@@ -108,24 +125,27 @@ function mcp_call(string $name, array $a, array $user, callable $link): array {
             $needArea();
             $r = $rows();
             if (count($r) > IM_MAX_ROWS) throw new InvalidArgumentException('Höchstens ' . IM_MAX_ROWS . ' Zeilen auf einmal.');
+            $mcpBlocked($r);
             return mcp_report(im_check_rows($area, $r, $user));
         case 'stapel_anlegen':
             $needArea();
+            $mcpBlocked($rows());
             $made = im_create($area, (string) ($a['titel'] ?? ''), (string) ($a['quelle'] ?? ''), $rows(), $user);
             return ['id' => $made['id'], 'link' => $link($made['id']), 'hinweis' => 'Angelegt, noch nicht übernommen. Übernehmen in FIREWARE unter dem Link.'] + mcp_report($made['check']);
         case 'stapel':
             if (isset($a['id'])) {
                 $b = im_batch((int) $a['id']);
-                if (!$b || !im_can($b['area'], $user)) throw new InvalidArgumentException('Diesen Stapel gibt es nicht (oder er gehört zu einem Bereich ohne dein Recht).');
+                if (!$b || !im_can_batch($b, $user)) throw new InvalidArgumentException('Diesen Stapel gibt es nicht (oder er gehört zu einem Bereich ohne dein Recht).');
                 return ['id' => (int) $b['id'], 'bereich' => $b['area'], 'titel' => $b['title'], 'quelle' => $b['source'], 'zustand' => IM_STATUS[$b['status']],
                     'angelegt' => $b['created_at'], 'erledigt' => $b['done_at'], 'link' => $link((int) $b['id']),
                     'zaehlung' => array_combine(array_map(fn($k) => IM_STATES[$k], array_keys(IM_STATES)), array_values(im_counts((int) $b['id'])))];
             }
             $areas = array_keys(array_filter(im_areas(), fn($k) => im_can($k, $user), ARRAY_FILTER_USE_KEY));
             if (!$areas) return ['stapel' => []];
-            $q = db()->prepare('SELECT id, area, title, status, created_at FROM im_batches WHERE area IN (' . implode(',', array_fill(0, count($areas), '?')) . ') ORDER BY id DESC LIMIT 20');
+            $q = db()->prepare('SELECT id, area, title, status, created_at, created_by FROM im_batches WHERE area IN (' . implode(',', array_fill(0, count($areas), '?')) . ') ORDER BY id DESC LIMIT 200');
             $q->execute($areas);
-            return ['stapel' => array_map(fn($b) => ['id' => (int) $b['id'], 'bereich' => $b['area'], 'titel' => $b['title'], 'zustand' => IM_STATUS[$b['status']], 'angelegt' => $b['created_at']], $q->fetchAll())];
+            $list = array_slice(array_filter($q->fetchAll(), fn($b) => im_can_batch($b, $user)), 0, 20);
+            return ['stapel' => array_map(fn($b) => ['id' => (int) $b['id'], 'bereich' => $b['area'], 'titel' => $b['title'], 'zustand' => IM_STATUS[$b['status']], 'angelegt' => $b['created_at']], array_values($list))];
     }
     throw new BadFunctionCallException("Unbekanntes Werkzeug „{$name}“.");
 }

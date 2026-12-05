@@ -14,6 +14,7 @@ const KS_METHODS = ['lastschrift' => 'Lastschrift', 'ueberweisung' => 'Überweis
 const KS_FEE_STATUS = ['offen' => 'Offen', 'bezahlt' => 'Bezahlt', 'erlassen' => 'Erlassen'];
 const KS_MEMBER_SQL = "p.club_kind <> '' AND p.club_until IS NULL";
 const KS_IMPORT_MAX = 1000;
+const KS_RECEIPTS_OPEN = 10; // so viele eingereichte, noch nicht gebuchte Rechnungen darf jeder haben
 
 function ks_page(string $login): array {
     $user = auth_require($login, 'kasse');
@@ -63,9 +64,11 @@ function ks_eur(int $cents, bool $sign = false): string {
     return ($cents < 0 ? '−' : ($sign && $cents > 0 ? '+' : '')) . $s;
 }
 
-// „1.234,56“, „1234.56“, „-12,5“, „12 €“ → Cent; null, wenn es keine Zahl ist
+const KS_AMOUNT_MAX = 1_000_000_000; // 10 Mio. € in Cent: mehr ist ein Tippfehler (und passt nicht mehr sicher in die Spalten)
+
+// „1.234,56“, „1234.56“, „-12,5“, „12 €“ → Cent; null, wenn es keine Zahl ist oder über ± 10 Mio. € liegt
 function ks_parse_amount(string|int|float $raw): ?int {
-    if (is_int($raw) || is_float($raw)) return (int) round($raw * 100);
+    if (is_int($raw) || is_float($raw)) return abs($raw * 100) > KS_AMOUNT_MAX ? null : (int) round($raw * 100);
     $s = str_replace(['−', '–', "\u{a0}", ' ', '€', 'EUR'], ['-', '-', '', '', '', ''], trim($raw));
     if ($s === '') return null;
     $neg = false;
@@ -75,6 +78,7 @@ function ks_parse_amount(string|int|float $raw): ?int {
     if (preg_match('/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/', $s) || preg_match('/^\d+(,\d{1,2})?$/', $s)) $s = str_replace(['.', ','], ['', '.'], $s);
     elseif (preg_match('/^\d{1,3}(,\d{3})+\.\d{1,2}$/', $s)) $s = str_replace(',', '', $s); // englisch nur mit Dezimalpunkt, „12,345“ bleibt ungültig
     elseif (!preg_match('/^\d+(\.\d{1,2})?$/', $s)) return null;
+    if ((float) $s * 100 > KS_AMOUNT_MAX) return null;
     $c = (int) round((float) $s * 100);
     return $neg ? -$c : $c;
 }
@@ -93,6 +97,8 @@ function ks_iban_ok(string $iban): bool {
 }
 
 function ks_iban_format(string $iban): string { return trim(chunk_split(ks_iban_norm($iban), 4, ' ')); }
+// IBAN eines Mitglieds zum Anzeigen: ganz nur mit Schreibrecht Kasse, sonst gekürzt (Kassenprüfer braucht sie nicht)
+function ks_iban_show(string $iban): string { return ks_write() ? ks_iban_format($iban) : substr(ks_iban_norm($iban), 0, 4) . ' … ' . substr(ks_iban_norm($iban), -4); }
 
 function ks_bic_ok(string $bic): bool { return (bool) preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/', strtoupper($bic)); }
 
@@ -142,6 +148,11 @@ function ks_years(): array {
 }
 
 function ks_closed(int $year): bool { return in_array($year, ks_settings()['ks_closed'], true); }
+// Erstes abgeschlossene Jahr ab dem Jahr dieses Tages: ein Konto, das dann schon lief, steckt im Abschluss jenes Jahres
+function ks_closed_since(string $date): ?int {
+    $years = array_filter(ks_settings()['ks_closed'], fn($y) => $y >= (int) substr($date, 0, 4));
+    return $years ? min($years) : null;
+}
 
 // ---------- Buchungen ----------
 
@@ -181,7 +192,7 @@ function ks_booking_label(array $b): string {
 
 // Warum sich eine Buchung an diesem Tag auf diesem Konto nicht anlegen/ändern lässt, oder null
 function ks_date_problem(array $account, string $date): ?string {
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !strtotime($date)) return 'Bitte ein gültiges Datum eingeben.';
+    if (!fw_date($date)) return 'Bitte ein gültiges Datum eingeben.';
     if ($date < $account['start_date']) return "Das Konto {$account['name']} beginnt am " . mb_date($account['start_date']) . '; davor gibt es keine Buchungen.';
     if (ks_closed((int) substr($date, 0, 4))) return 'Das Jahr ' . substr($date, 0, 4) . ' ist abgeschlossen.';
     return null;

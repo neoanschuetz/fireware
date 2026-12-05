@@ -62,7 +62,7 @@ $dirs = ['' => 'Ein- und Ausgang', 'in' => 'nur Eingang (+)', 'out' => 'nur Ausg
     <form method="post" class="inline"><?= $token ?><input type="hidden" name="id" value="<?= $r['id'] ?>">
       <?php if ($n > 0): ?><button type="submit" name="action" value="up" class="link" title="Nach oben">↑</button><?php endif ?>
       <?php if ($n < count($rules) - 1): ?><button type="submit" name="action" value="down" class="link" title="Nach unten">↓</button><?php endif ?>
-      <button type="submit" name="action" value="delete" class="link" onclick="return confirm('Regel löschen?')">löschen</button></form>
+      <button type="submit" name="action" value="delete" class="link" data-confirm="Regel löschen?">löschen</button></form>
 <?php endif ?>
   </li>
 <?php endforeach ?>

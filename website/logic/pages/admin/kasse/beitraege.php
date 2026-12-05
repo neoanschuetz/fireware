@@ -46,7 +46,7 @@ $link = fn(array $p = []) => 'beitraege.php?' . http_build_query(array_filter($p
 $tools = [];
 if ($write && $missingCount) $tools[] = ['plus', "Beiträge $year anlegen ($missingCount)", "beitrag.php?anlegen=$year", false, true];
 if ($write) $tools[] = ['bank', 'SEPA-Lastschrift', "lastschrift.php?jahr=$year", false, true];
-$tools[] = ['install', 'Offene (CSV)', "export.php?beitraege=$year&status=offen"];
+if ($write) $tools[] = ['install', 'Offene (CSV)', "export.php?beitraege=$year&status=offen"];
 $detail = null;
 $feeLabel = fn(array $f) => KS_FEE_STATUS[$f['status']] . ($f['status'] === 'bezahlt' && $f['paid_on'] ? ' am ' . mb_date($f['paid_on']) . ($f['run_id'] ? ' (Lastschrift)' : '') : '');
 
@@ -65,7 +65,7 @@ if ($person) {
         . '<dt>Jahresbeitrag</dt><dd>' . ks_eur($amount) . ($m['fee'] !== null ? ' (eigener Betrag)' : ' (Satz der Mitgliedsart)') . '</dd>'
         . '<dt>Zahlt per</dt><dd>' . $h(KS_METHODS[$m['method']]) . '</dd>';
     if ($m['method'] === 'lastschrift' || $m['iban'] !== '') {
-        $html .= '<dt>IBAN</dt><dd>' . ($m['iban'] !== '' ? $h(ks_iban_format($m['iban'])) . (ks_iban_ok($m['iban']) ? '' : ' <strong class="ks-warn">ungültig</strong>') : '–') . '</dd>'
+        $html .= '<dt>IBAN</dt><dd>' . ($m['iban'] !== '' ? $h(ks_iban_show($m['iban'])) . (ks_iban_ok($m['iban']) ? '' : ' <strong class="ks-warn">ungültig</strong>') : '–') . '</dd>'
             . ($m['holder'] !== '' ? '<dt>Kontoinhaber</dt><dd>' . $h($m['holder']) . '</dd>' : '')
             . '<dt>Mandat</dt><dd>' . ($m['mandate_ref'] !== '' ? $h($m['mandate_ref']) . ($m['mandate_date'] ? ' vom ' . mb_date($m['mandate_date']) : '') : '–')
             . ($m['first_used'] ? '<br><small class="muted">erste Lastschrift ' . mb_date($m['first_used']) . '</small>' : '') . '</dd>';
@@ -83,7 +83,7 @@ if ($person) {
     $q = $db->prepare("SELECT f.amount, CONCAT(p.last_name, ', ', p.first_name) AS name, f.person_id, f.status FROM ks_fees f JOIN mb_people p ON p.id = f.person_id WHERE f.run_id = ? ORDER BY p.last_name, p.first_name");
     $q->execute([$run['id']]);
     $members = $q->fetchAll();
-    $tools[] = ['install', 'SEPA-Datei', "lastschrift.php?lauf={$run['id']}&xml"];
+    if ($write) $tools[] = ['install', 'SEPA-Datei', "lastschrift.php?lauf={$run['id']}&xml"];
     $html = '<dl><dt>Einzug am</dt><dd>' . mb_date($run['collect_date']) . '</dd><dt>Lastschriften</dt><dd>' . (int) $run['count'] . '</dd><dt>Summe</dt><dd>' . ks_eur((int) $run['total']) . '</dd>'
         . '<dt>Erzeugt</dt><dd>' . date('d.m.Y, H:i', strtotime($run['created_at'])) . ' Uhr' . ($run['user_name'] ? ', ' . $h($run['user_name']) : '') . '</dd>'
         . '<dt>Buchung</dt><dd>' . ($run['booking_id'] ? '<a href="index.php?id=' . $run['booking_id'] . '">Sammelbuchung</a>' : 'gelöscht') . '</dd></dl>'

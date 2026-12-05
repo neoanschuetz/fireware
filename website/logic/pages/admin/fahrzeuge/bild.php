@@ -4,7 +4,7 @@
 require __DIR__ . '/../../../fahrzeuge.php';
 require __DIR__ . '/../../../geraete.php';
 $user = fz_page('../../login.php');
-if (!fz_manage()) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!fz_manage()) auth_deny();
 $vehicle = fz_vehicle((int) ($_GET['fahrzeug'] ?? 0));
 $images = $vehicle ? fz_images($vehicle['id']) : [];
 $image = array_values(array_filter($images, fn($i) => $i['name'] === ($_GET['bild'] ?? '')))[0] ?? null;
@@ -25,7 +25,7 @@ $title = "Bild von {$vehicle['short']}";
 require __DIR__ . '/../../../admin.php';
 $first = $images[0]['name'] === $image['name'];
 ?>
-<img class="preview" src="../../assets/galerie/<?= $h($image['name']) ?>-klein.jpg" alt="">
+<img class="preview" src="<?= $h(gl_url($image['name'], '../../', true)) ?>" alt="">
 <p><?= $h($image['alt'] ?: 'ohne Beschreibung') ?><?= $image['credit'] !== '' ? ' <span class="muted">· Foto: ' . $h($image['credit']) . '</span>' : '' ?></p>
 <form method="post" class="actions"><input type="hidden" name="token" value="<?= $h(auth_token()) ?>">
 <?php if (!$first): ?>  <button type="submit" name="action" value="front" class="cta">Als Titelbild</button>

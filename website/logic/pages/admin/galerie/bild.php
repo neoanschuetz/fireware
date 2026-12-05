@@ -24,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $into = isset($albums[(int) ($_POST['album'] ?? 0)]) ? (int) $_POST['album'] : (int) $image['album_id'];
         db()->prepare('UPDATE gl_images SET alt = ?, credit = ?, album_id = ? WHERE name = ?')->execute([mb_substr(trim((string) ($_POST['alt'] ?? '')), 0, 255), mb_substr(trim((string) ($_POST['credit'] ?? '')), 0, 120), $into, $image['name']]);
+        gl_sync($into);
         $go('Gespeichert.', 'index.php?bild=' . urlencode($image['name']));
     }
     http_response_code(422);
@@ -33,8 +34,8 @@ require __DIR__ . '/../../../admin.php';
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 ?>
 <?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
-<img class="preview" src="../../assets/galerie/<?= $h($image['name']) ?>-klein.jpg" alt="">
-<p class="muted"><?= $image['width'] ?> × <?= $image['height'] ?> px · <a href="../../assets/galerie/<?= $h($image['name']) ?>.jpg" target="_blank">groß öffnen</a> · im Text: <code>![<?= $h($image['alt']) ?>](<?= $h($image['name']) ?>)</code></p>
+<img class="preview" src="<?= $h(gl_url($image['name'], '../../', true)) ?>" alt="">
+<p class="muted"><?= $image['width'] ?> × <?= $image['height'] ?> px · <a href="<?= $h(gl_url($image['name'], '../../')) ?>" target="_blank">groß öffnen</a> · im Text: <code>![<?= $h($image['alt']) ?>](<?= $h($image['name']) ?>)</code></p>
 <form class="form wide" method="post"><?= $token ?><input type="hidden" name="action" value="save">
   <label>Beschreibung<input name="alt" maxlength="255" value="<?= $h($image['alt']) ?>"></label>
   <label>Bildquelle<input name="credit" maxlength="120" value="<?= $h($image['credit']) ?>"><small>Steht im Impressum unter Bildnachweis.</small></label>
@@ -42,6 +43,6 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="index.php">Abbrechen</a></p>
 </form>
 <p><?= $used ? 'Verwendet: ' . $h(implode(', ', $used)) . '.' : 'Wird nirgends verwendet.' ?></p>
-<?php if (!$inText): ?><form class="delete" method="post" onsubmit="return confirm('<?= $used ? 'Bild löschen? Es verschwindet auch bei: ' . $h(implode(', ', $used)) : 'Bild löschen?' ?>')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Bild löschen</button></form>
+<?php if (!$inText): ?><form class="delete" method="post" data-confirm="<?= $used ? 'Bild löschen? Es verschwindet auch bei: ' . $h(implode(', ', $used)) : 'Bild löschen?' ?>"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Bild löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

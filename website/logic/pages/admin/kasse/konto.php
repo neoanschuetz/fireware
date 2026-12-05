@@ -14,6 +14,7 @@ $error = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['action'] ?? '') === 'delete' && $acc) {
         if ($used) $error = 'Das Konto hat Buchungen; bitte archivieren statt löschen.';
+        elseif ($y = ks_closed_since($acc['start_date'])) $error = "Das Konto steckt im abgeschlossenen Jahr $y; bitte archivieren statt löschen.";
         else {
             $db->prepare('DELETE FROM ks_accounts WHERE id = ?')->execute([$acc['id']]);
             ks_redirect('einrichtung.php?bereich=konten', "Konto {$acc['name']} gelöscht.");
@@ -35,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         elseif (!ks_csv_date($f['start_date'])) $error = 'Bitte den Tag eingeben, ab dem das Konto geführt wird.';
         elseif ($first && $f['start_date'] > $first) $error = 'Es gibt schon Buchungen ab ' . mb_date($first) . '; der Beginn muss davor liegen.';
         elseif ($f['start_balance'] === null) $error = 'Bitte den Anfangsbestand als Betrag eingeben (z. B. 1.234,56; ein Minus für einen Dispo).';
+        elseif (!$acc && ($y = ks_closed_since($f['start_date']))) $error = "Ein neues Konto muss nach dem abgeschlossenen Jahr $y beginnen.";
         elseif ($acc && ks_closed((int) substr(min($acc['start_date'], $f['start_date']), 0, 4)) && ($f['start_date'] !== $acc['start_date'] || $f['start_balance'] !== (int) $acc['start_balance'])) $error = 'Beginn und Anfangsbestand liegen in einem abgeschlossenen Jahr.';
         else {
             try {
@@ -69,6 +71,6 @@ $kind = $v('kind', 'bank');
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="einrichtung.php?bereich=konten">Abbrechen</a></p>
 </form>
 <?php if ($acc && !$used): ?>
-<form class="delete" method="post" onsubmit="return confirm('Konto löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Konto löschen</button></form>
+<form class="delete" method="post" data-confirm="Konto löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Konto löschen</button></form>
 <?php elseif ($acc): ?><p class="muted"><?= $used ?> Buchungen; löschen geht nicht, archivieren schon.</p><?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

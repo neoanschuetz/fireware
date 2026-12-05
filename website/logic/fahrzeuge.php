@@ -13,7 +13,7 @@ const FZ_PURPOSES = ['einsatz' => 'Einsatz', 'uebung' => 'Übung', 'werkstatt' =
 
 function fz_page(string $login): array {
     $user = auth_require($login);
-    if (!auth_can(FZ_ANY)) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+    if (!auth_can(FZ_ANY)) auth_deny();
     auth_require_write(FZ_ANY); // Fahrten eintragen usw. nur mit Schreiben
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) {
         http_response_code(400);

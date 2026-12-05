@@ -5,7 +5,7 @@
 // ?zurueck=akte|inventur bestimmt, wohin es danach geht.
 require __DIR__ . '/../../../dokumente.php';
 $user = auth_require('../../login.php');
-if (!auth_can(['personal', 'geraete'])) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!auth_can(['personal', 'geraete'])) auth_deny();
 if (!doc_can_issue()) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) { http_response_code(400); exit('Die Seite war zu lange offen. Bitte neu laden.'); }
 $db = db();

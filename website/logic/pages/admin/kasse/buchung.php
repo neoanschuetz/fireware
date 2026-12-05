@@ -66,15 +66,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         elseif (!$f['category_id']) $error = 'Bitte eine Kategorie wählen.';
         elseif ($file['error'] !== UPLOAD_ERR_NO_FILE && !isset(DC_TYPES[strtolower(pathinfo((string) $file['name'], PATHINFO_EXTENSION))])) $error = 'Der Beleg muss ein PDF, Bild oder Office-Dokument sein.';
         else {
-            if ($booking) { ks_update($booking, $f); $id = (int) $booking['id']; }
-            else $id = ks_book($f);
+            // Buchung, Beleg aus der Einreichung und deren Status gelingen nur zusammen: sonst bucht ein zweiter Versuch doppelt
+            $db->beginTransaction();
+            try {
+                if ($booking) { ks_update($booking, $f); $id = (int) $booking['id']; }
+                else $id = ks_book($f);
+                if ($receipt) {
+                    // Die eingereichte Datei wird der Beleg der Buchung (gleiche Datei, keine Kopie)
+                    $b = ks_booking($id);
+                    dc_insert(['number' => '', 'source' => 'upload', 'file_name' => $receipt['file_name'], 'disk_name' => $receipt['disk_name'], 'size' => $receipt['size'],
+                        'user_id' => $receipt['user_id'], 'title' => 'Beleg ' . ks_nr($b) . " {$receipt['text']}", 'category_id' => 9, 'booking_id' => $id]);
+                    $db->prepare("UPDATE ks_receipts SET status = 'gebucht', booking_id = ?, handled_by = ?, handled_at = NOW() WHERE id = ?")->execute([$id, $user['id'], $receipt['id']]);
+                }
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
             $note = '';
             if ($receipt) {
-                // Die eingereichte Datei wird der Beleg der Buchung (gleiche Datei, keine Kopie)
-                $b = ks_booking($id);
-                dc_insert(['number' => '', 'source' => 'upload', 'file_name' => $receipt['file_name'], 'disk_name' => $receipt['disk_name'], 'size' => $receipt['size'],
-                    'user_id' => $receipt['user_id'], 'title' => 'Beleg ' . ks_nr($b) . " {$receipt['text']}", 'category_id' => 9, 'booking_id' => $id]);
-                $db->prepare("UPDATE ks_receipts SET status = 'gebucht', booking_id = ?, handled_by = ?, handled_at = NOW() WHERE id = ?")->execute([$id, $user['id'], $receipt['id']]);
                 if ($receipt['email']) send_mail([$receipt['email']], 'FIREWARE Kasse: Rechnung gebucht', "Deine eingereichte Rechnung „{$receipt['text']}“ (" . ks_eur((int) $receipt['amount']) . ') ist gebucht'
                     . ($receipt['refund'] ? ' und wird dir erstattet.' : '.'));
                 $note = ' Eingereichte Rechnung als Beleg abgelegt.';
@@ -141,7 +151,7 @@ $accountSelect = function (string $name, int $chosen) use ($accounts, $h) {
   <p class="actions"><button type="submit" class="cta"><?= $booking ? 'Speichern' : 'Buchen' ?></button><a href="<?= $booking ? 'index.php?id=' . (int) $booking['id'] : 'index.php' ?>">Abbrechen</a></p>
 </form>
 <?php if ($booking): ?>
-<form class="delete" method="post" onsubmit="return confirm('<?= $transfer ? 'Umbuchung (beide Seiten)' : 'Buchung' ?> löschen? Die Belegnummer bleibt frei. Ein damit bezahlter Beitrag ist danach wieder offen.')"><?= $token ?>
+<form class="delete" method="post" data-confirm="<?= $transfer ? 'Umbuchung (beide Seiten)' : 'Buchung' ?> löschen? Die Belegnummer bleibt frei. Ein damit bezahlter Beitrag ist danach wieder offen."><?= $token ?>
   <button type="submit" name="action" value="delete" class="ghost"><?= $transfer ? 'Umbuchung löschen' : 'Buchung löschen' ?></button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

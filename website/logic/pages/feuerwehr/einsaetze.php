@@ -14,7 +14,7 @@ foreach ($calls as $call) $years[substr($call['date'], 0, 4)][] = $call;
 <h2><?= $year ?></h2>
 <ul class="log">
 <?php foreach ($list as $call): ?>
-  <li><time datetime="<?= $h($call['date']) ?>"><?= day($call['date']) ?></time><div><strong><?= $h($call['keyword']) ?></strong><?= empty($call['place']) ? '' : ', ' . $h($call['place']) ?><?= empty($call['text']) ? '' : '<p>' . $h($call['text']) . '</p>' ?><?php if ($pics = ez_images((int) $call['id'])): ?><p class="call-pics"><?php foreach ($pics as $img): ?><a href="<?= $base ?>assets/galerie/<?= $h($img['name']) ?>.jpg"><?= gl_img($img, $base, '10rem') ?></a><?php endforeach ?></p><?php endif ?></div></li>
+  <li><time datetime="<?= $h($call['date']) ?>"><?= day($call['date']) ?></time><div><strong><?= $h($call['keyword']) ?></strong><?= empty($call['place']) ? '' : ', ' . $h($call['place']) ?><?= empty($call['text']) ? '' : '<p>' . $h($call['text']) . '</p>' ?><?php if ($pics = ez_images((int) $call['id'])): ?><p class="call-pics"><?php foreach ($pics as $img): ?><a href="<?= $h(gl_url($img['name'], $base)) ?>"><?= gl_img($img, $base, '10rem') ?></a><?php endforeach ?></p><?php endif ?></div></li>
 <?php endforeach ?>
 </ul>
 <?php endforeach ?>

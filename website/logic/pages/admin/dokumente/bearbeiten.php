@@ -9,7 +9,7 @@ $doc = isset($_GET['id']) ? doc_get((int) $_GET['id']) : null;
 if (isset($_GET['id']) && (!$doc || $doc['source'] !== 'upload' || !doc_visible($doc))) { http_response_code(404); exit('Dieses Dokument gibt es nicht.'); }
 $preset = ['person' => (int) ($_GET['person'] ?? 0), 'fahrzeug' => (int) ($_GET['fahrzeug'] ?? 0), 'geraet' => (int) ($_GET['geraet'] ?? 0), 'einsatz' => (int) ($_GET['einsatz'] ?? 0), 'buchung' => (int) ($_GET['buchung'] ?? 0)];
 [$type, $tid] = $doc ? dc_target($doc) : (array_filter($preset) ? [array_key_first(array_filter($preset)), (int) current(array_filter($preset))] : ['allgemein', 0]);
-if (!dc_can_edit($type, $tid)) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!dc_can_edit($type, $tid)) auth_deny();
 // Wohin es gehören kann: mit „Dokumente“ alles, sonst nur das Vorbelegte
 $targets = ['allgemein:0' => ['Allgemein', 'Allgemein']];
 if (doc_manage(true)) {
@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'title' => mb_substr(trim((string) ($_POST['title'] ?? '')), 0, 160),
         'category_id' => isset($categories[(int) ($_POST['category'] ?? 0)]) ? (int) $_POST['category'] : 1,
         'note' => trim((string) ($_POST['note'] ?? '')) ?: null,
-        'valid_until' => preg_match('~^\d{4}-\d{2}-\d{2}$~', (string) ($_POST['valid_until'] ?? '')) ? $_POST['valid_until'] : null,
+        'valid_until' => fw_date($_POST['valid_until'] ?? null),
         'person_id' => $toType === 'person' ? (int) $toId : null, 'vehicle_id' => $toType === 'fahrzeug' ? (int) $toId : null,
         'item_id' => $toType === 'geraet' ? (int) $toId : null, 'incident_id' => $toType === 'einsatz' ? (int) $toId : null,
         'booking_id' => $toType === 'buchung' ? (int) $toId : null,
@@ -66,16 +66,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = $r;
     } else {
         if ($f['title'] === '') $f['title'] = $doc['title'];
-        // Neue Datei ersetzt die alte; eine Person bleibt beim Nachweis an ihrem Akteneintrag nur, solange sie dieselbe ist
+        // Neue Datei ersetzt die alte; eine Person bleibt beim Nachweis an ihrem Akteneintrag nur, solange sie dieselbe ist.
+        // Die alte Datei geht erst, wenn der Datensatz gespeichert ist; scheitert das, verschwindet die neue wieder.
         if (($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
             $stored = dc_store($_FILES['file']['tmp_name'], $_FILES['file']['name']);
             if (is_string($stored)) $error = $stored;
-            else { @unlink(dc_dir() . '/' . basename($doc['disk_name'])); [$f['disk_name'], $f['file_name'], $f['size']] = $stored; }
+            else [$f['disk_name'], $f['file_name'], $f['size']] = $stored;
         }
         if (!$error) {
             if ($f['valid_until'] !== $doc['valid_until']) $f['reminded'] = null;
             if ((int) $doc['person_id'] !== (int) $f['person_id']) $f['entry_id'] = null;
-            $db->prepare('UPDATE documents SET ' . implode(', ', array_map(fn($k) => "$k = ?", array_keys($f))) . ' WHERE id = ?')->execute([...array_values($f), $doc['id']]);
+            try {
+                $db->prepare('UPDATE documents SET ' . implode(', ', array_map(fn($k) => "$k = ?", array_keys($f))) . ' WHERE id = ?')->execute([...array_values($f), $doc['id']]);
+            } catch (Throwable $e) {
+                if (isset($f['disk_name'])) @unlink(dc_dir() . '/' . basename($f['disk_name']));
+                throw $e;
+            }
+            if (isset($f['disk_name']) && $doc['disk_name']) @unlink(dc_dir() . '/' . basename($doc['disk_name']));
             $go('Gespeichert.', (int) $doc['id']);
         }
     }
@@ -105,6 +112,6 @@ $chosen = (string) ($_POST['target'] ?? $preTarget);
   <p class="actions"><button type="submit" class="cta"><?= $doc ? 'Speichern' : 'Ablegen' ?></button><a href="<?= $h($backUrl ?? 'index.php') ?>">Abbrechen</a></p>
 </form>
 <?php if ($doc): ?>
-<form class="delete" method="post" onsubmit="return confirm('Dokument mit Datei endgültig löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Dokument löschen</button></form>
+<form class="delete" method="post" data-confirm="Dokument mit Datei endgültig löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Dokument löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

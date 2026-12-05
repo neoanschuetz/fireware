@@ -170,6 +170,12 @@ function im_areas(): array {
 function im_can(string $area, array $user): bool {
     return isset(im_areas()[$area]) && array_intersect(im_areas()[$area]['can'], $user['permissions'] ?? []);
 }
+// Einen Stapel sehen und bearbeiten: der eigene, solange man den Bereich darf; fremde nur mit allen Rechten des Bereichs
+// (Personen/Akte: Verein und Dienst). Sonst sähe der Vorstand über den Stapel des Kommandanten Dienstdaten, die ihm die Kartei verbirgt.
+function im_can_batch(array $batch, array $user): bool {
+    if (!im_can($batch['area'], $user)) return false;
+    return (int) $batch['created_by'] === (int) $user['id'] || !array_diff(im_areas()[$batch['area']]['can'], $user['permissions'] ?? []);
+}
 function im_has(array $user, string $permission): bool { return in_array($permission, $user['permissions'] ?? [], true); }
 
 // Vergleichsform: klein, Umlaute ausgeschrieben, nur Buchstaben und Ziffern
@@ -246,13 +252,14 @@ function im_value(array $f, mixed $raw, ?string &$problem): mixed {
 
 // Welche Personen der Benutzer sieht (wie mb_scope in mitglieder.php)
 function im_person_scope(array $user): string {
+    if (!empty($user['driver'])) return "p.division = 'aktiv'"; // Fahrer (im_driver_user)
     $club = im_has($user, 'mitglieder');
     $service = im_has($user, 'personal');
     if ($club && $service) return '1';
     $or = [];
     if ($club) $or[] = "p.club_kind <> ''";
     if ($service) $or[] = "p.division <> ''";
-    if (im_has($user, 'uebungen')) $or[] = "p.division IN ('kinder', 'jugend')";
+    if (im_has($user, 'jugend')) $or[] = "p.division IN ('kinder', 'jugend')";
     return $or ? '(' . implode(' OR ', $or) . ')' : '0';
 }
 
@@ -490,8 +497,9 @@ function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
     return null;
 }
 
-// Fahrer sucht jeder, der Fahrten importieren darf, unter allen, die je im Dienst waren (wie die Fahrerauswahl im Fahrtenbuch)
-function im_driver_user(): array { return ['permissions' => ['personal']]; }
+// Fahrer sucht jeder, der Fahrten importieren darf, wie die Fahrerauswahl im Fahrtenbuch nur im aktiven Dienst (für alte Fahrten
+// auch schon Ausgeschiedene), nie unter Kindern, Jugend oder bloßen Vereinsmitgliedern
+function im_driver_user(): array { return ['permissions' => [], 'driver' => true]; }
 
 // Spaltennamen der Zeile auf die Felder des Bereichs abbilden (Schlüssel oder Bezeichnung, Groß-/Kleinschreibung egal)
 function im_columns(string $area): array {
@@ -563,7 +571,7 @@ function im_check_rows(string $area, array $rows, array $user): array {
         $key = im_row_key($area, $c['v']);
         if ($key !== null && isset($seen[$key])) {
             $c['m'][] = ['warnung', "Steht schon in Zeile {$seen[$key]} dieser Liste."];
-            if ($c['state'] === 'ok') $c['state'] = 'warnung';
+            if ($c['state'] !== 'fehler') $c['state'] = 'dublette'; // „Schon vorhanden“: wird übersprungen (im_default_action), wie beim Übernehmen
         } elseif ($key !== null) $seen[$key] = $nr;
         $out[] = $c;
     }
@@ -574,21 +582,53 @@ function im_default_action(string $state): string { return in_array($state, ['fe
 
 // ---------- Stapel ----------
 
+// Rohdaten (die Zeilen wie aus der Datei) abgeschlossener Stapel nach 30 Tagen löschen; bei verworfenen und zurückgenommenen auch
+// das Protokoll. Übernommene behalten das Protokoll, damit Zurücknehmen weiter geht.
+function im_expire_rows(): void {
+    db()->exec("UPDATE im_rows r JOIN im_batches b ON b.id = r.batch_id SET r.data = '{}', r.log = IF(b.status = 'uebernommen', r.log, NULL)
+        WHERE b.status <> 'offen' AND b.done_at < NOW() - INTERVAL 30 DAY AND (JSON_LENGTH(r.data) > 0 OR (b.status <> 'uebernommen' AND r.log IS NOT NULL))");
+}
+
+// Kinder, Jugendliche und G 26 (Gesundheitsdaten) nicht über MCP (das Sprachmodell läuft bei einem Anbieter außerhalb der EU):
+// die Zeilennummern, die das betrifft. Sie gehen nur über den Datei-Import in FIREWARE.
+function im_mcp_blocked(string $area, array $rows, array $user): array {
+    if (!in_array($area, ['personen', 'akte'], true)) return [];
+    $adult = date('Y-m-d', strtotime('-18 years'));
+    $youth = db()->prepare("SELECT 1 FROM mb_people WHERE first_name = ? AND last_name = ? AND (division IN ('kinder', 'jugend') OR birth_date > ?) LIMIT 1");
+    $out = [];
+    foreach (im_check_rows($area, $rows, $user)['rows'] as $r) {
+        $v = $r['v'];
+        $minor = in_array($v['abteilung'] ?? null, ['kinder', 'jugend'], true) || ($v['geburtsdatum'] && $v['geburtsdatum'] > $adult);
+        if (!$minor && $area === 'akte' && $v['vorname'] !== null && $v['nachname'] !== null) {
+            $youth->execute([$v['vorname'], $v['nachname'], $adult]);
+            $minor = (bool) $youth->fetchColumn();
+        }
+        if ($minor || ($area === 'akte' && ($v['art'] === 'g26' || ($v['tauglich'] ?? null) !== null))) $out[] = $r['nr'];
+    }
+    return $out;
+}
+
 function im_create(string $area, string $title, string $source, array $rows, array $user): array {
     if (!im_can($area, $user)) throw new InvalidArgumentException("Für den Bereich „{$area}“ fehlt dir das Recht.");
     if (!$rows) throw new InvalidArgumentException('Keine Zeilen.');
     if (count($rows) > IM_MAX_ROWS) throw new InvalidArgumentException('Höchstens ' . IM_MAX_ROWS . ' Zeilen je Stapel.');
+    im_expire_rows();
     $check = im_check_rows($area, $rows, $user);
     $db = db();
     $db->beginTransaction();
-    $db->prepare('INSERT INTO im_batches (area, title, source, created_by) VALUES (?, ?, ?, ?)')
-        ->execute([$area, mb_substr(trim($title) ?: im_areas()[$area]['name'] . ' vom ' . date('d.m.Y'), 0, 160), mb_substr(trim($source), 0, 255), $user['id']]);
-    $id = (int) $db->lastInsertId();
-    $q = $db->prepare('INSERT INTO im_rows (batch_id, nr, data, state, messages, match_id, action) VALUES (?, ?, ?, ?, ?, ?, ?)');
-    foreach ($check['rows'] as $r) {
-        $q->execute([$id, $r['nr'], json_encode($r['raw'], JSON_UNESCAPED_UNICODE), $r['state'], json_encode($r['m'], JSON_UNESCAPED_UNICODE), $r['match'], im_default_action($r['state'])]);
+    try {
+        $db->prepare('INSERT INTO im_batches (area, title, source, created_by) VALUES (?, ?, ?, ?)')
+            ->execute([$area, mb_substr(trim($title) ?: im_areas()[$area]['name'] . ' vom ' . date('d.m.Y'), 0, 160), mb_substr(trim($source), 0, 255), $user['id']]);
+        $id = (int) $db->lastInsertId();
+        $q = $db->prepare('INSERT INTO im_rows (batch_id, nr, data, state, messages, match_id, action) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        foreach ($check['rows'] as $r) {
+            $q->execute([$id, $r['nr'], json_encode($r['raw'], JSON_UNESCAPED_UNICODE), $r['state'], json_encode($r['m'], JSON_UNESCAPED_UNICODE), $r['match'], im_default_action($r['state'])]);
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
     }
-    $db->commit();
     return ['id' => $id, 'check' => $check];
 }
 
@@ -632,9 +672,9 @@ function im_recheck(int $batch, array $user): void {
     }
 }
 
-function im_set_action(int $rowId, string $action): ?string {
-    $q = db()->prepare('SELECT r.state, r.match_id, b.status, b.area FROM im_rows r JOIN im_batches b ON b.id = r.batch_id WHERE r.id = ?');
-    $q->execute([$rowId]);
+function im_set_action(int $rowId, int $batchId, string $action): ?string {
+    $q = db()->prepare('SELECT r.state, r.match_id, b.status, b.area FROM im_rows r JOIN im_batches b ON b.id = r.batch_id WHERE r.id = ? AND r.batch_id = ?');
+    $q->execute([$rowId, $batchId]);
     $r = $q->fetch();
     if (!$r || $r['status'] !== 'offen') return 'Der Stapel ist nicht mehr offen.';
     if (!isset(IM_ACTIONS[$action])) return 'Unbekannte Aktion.';
@@ -868,37 +908,51 @@ function im_undo(int $batch, array $user): ?array {
     foreach (im_rows($batch) as $r) foreach ($r['log'] ?? [] as $op) $ops[] = $op + ['nr' => $r['nr']];
     $problems = [];
     $db->beginTransaction();
-    foreach (array_reverse($ops) as $op) {
-        $t = $op['t'];
-        $where = implode(' AND ', array_map(fn($c) => "$c = ?", array_keys($op['k'])));
-        $label = (IM_LABELS[$t] ?? $t) . " aus Zeile {$op['nr']}";
-        if (!empty($op['neu'])) {
-            if (isset($op['k']['id'])) {
-                foreach (im_references($t) as [$rt, $rc]) {
-                    if ($rt === 'gw_item_templates') continue; // fällt mit dem Gerät (Prüfvorlagen der Kategorie)
-                    $q = $db->prepare("SELECT COUNT(*) FROM $rt WHERE $rc = ?");
-                    $q->execute([$op['k']['id']]);
-                    if ($q->fetchColumn() > 0) { $problems[] = "$label wird inzwischen benutzt ($rt)."; continue 2; }
+    try {
+        foreach (array_reverse($ops) as $op) {
+            $t = $op['t'];
+            $where = implode(' AND ', array_map(fn($c) => "$c = ?", array_keys($op['k'])));
+            $label = (IM_LABELS[$t] ?? $t) . " aus Zeile {$op['nr']}";
+            if (!empty($op['neu'])) {
+                if (isset($op['k']['id'])) {
+                    foreach (im_references($t) as [$rt, $rc]) {
+                        if ($rt === 'gw_item_templates') continue; // fällt mit dem Gerät (Prüfvorlagen der Kategorie)
+                        $q = $db->prepare("SELECT COUNT(*) FROM $rt WHERE $rc = ?");
+                        $q->execute([$op['k']['id']]);
+                        if ($q->fetchColumn() > 0) { $problems[] = "$label wird inzwischen benutzt ($rt)."; continue 2; }
+                    }
+                    // Eine Person, die inzwischen Verein- oder Dienstdaten außerhalb der eigenen Rechte hat, löscht nur, wer beide Teile darf
+                    if ($t === 'mb_people') {
+                        $q = $db->prepare('SELECT club_kind, division FROM mb_people WHERE id = ?');
+                        $q->execute([$op['k']['id']]);
+                        $p = $q->fetch();
+                        if ($p && (($p['club_kind'] !== '' && !im_has($user, 'mitglieder')) || ($p['division'] !== '' && !im_has($user, 'personal')))) {
+                            $problems[] = "$label gehört inzwischen auch zu einem Teil der Kartei, für den dir das Recht fehlt."; continue;
+                        }
+                    }
+                    if (in_array($t, ['gw_items', 'gw_locations'], true)) {
+                        $q = $db->prepare('SELECT COUNT(*) FROM gw_codes WHERE target = ? AND target_id = ?');
+                        $q->execute([$t === 'gw_items' ? 'item' : 'location', $op['k']['id']]);
+                        if ($q->fetchColumn() > 0) { $problems[] = "$label hat inzwischen einen anderen QR-Code."; continue; }
+                    }
                 }
-                if (in_array($t, ['gw_items', 'gw_locations'], true)) {
-                    $q = $db->prepare('SELECT COUNT(*) FROM gw_codes WHERE target = ? AND target_id = ?');
-                    $q->execute([$t === 'gw_items' ? 'item' : 'location', $op['k']['id']]);
-                    if ($q->fetchColumn() > 0) { $problems[] = "$label hat inzwischen einen anderen QR-Code."; continue; }
-                }
+                $db->prepare("DELETE FROM $t WHERE $where")->execute(array_values($op['k']));
+            } else {
+                $q = $db->prepare('SELECT ' . implode(', ', array_keys($op['nachher'])) . " FROM $t WHERE $where");
+                $q->execute(array_values($op['k']));
+                $now = $q->fetch();
+                if (!$now || array_map('strval', $now) != array_map('strval', $op['nachher'])) { $problems[] = "$label ist seitdem geändert worden."; continue; }
+                $db->prepare("UPDATE $t SET " . implode(', ', array_map(fn($c) => "$c = ?", array_keys($op['vorher']))) . " WHERE $where")
+                    ->execute([...array_values($op['vorher']), ...array_values($op['k'])]);
             }
-            $db->prepare("DELETE FROM $t WHERE $where")->execute(array_values($op['k']));
-        } else {
-            $q = $db->prepare('SELECT ' . implode(', ', array_keys($op['nachher'])) . " FROM $t WHERE $where");
-            $q->execute(array_values($op['k']));
-            $now = $q->fetch();
-            if (!$now || array_map('strval', $now) != array_map('strval', $op['nachher'])) { $problems[] = "$label ist seitdem geändert worden."; continue; }
-            $db->prepare("UPDATE $t SET " . implode(', ', array_map(fn($c) => "$c = ?", array_keys($op['vorher']))) . " WHERE $where")
-                ->execute([...array_values($op['vorher']), ...array_values($op['k'])]);
         }
+        if ($problems) { $db->rollBack(); return array_values(array_unique($problems)); }
+        $db->prepare("UPDATE im_batches SET status = 'rueckgaengig', done_by = ?, done_at = NOW() WHERE id = ?")->execute([$user['id'], $batch]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
     }
-    if ($problems) { $db->rollBack(); return array_values(array_unique($problems)); }
-    $db->prepare("UPDATE im_batches SET status = 'rueckgaengig', done_by = ?, done_at = NOW() WHERE id = ?")->execute([$user['id'], $batch]);
-    $db->commit();
     return null;
 }
 
@@ -942,8 +996,9 @@ function im_lookups(string $area, array $user): array {
     }
     if (in_array($area, ['akte', 'personen', 'fahrten'], true)) {
         $scope = im_person_scope($area === 'fahrten' ? im_driver_user() : $user);
-        $out['personen'] = array_map(fn($p) => trim("{$p['first_name']} {$p['last_name']}" . ($area !== 'fahrten' && $p['birth_date'] ? ' (' . date('d.m.Y', strtotime($p['birth_date'])) . ')' : '')),
-            $db->query("SELECT first_name, last_name, birth_date FROM mb_people p WHERE $scope ORDER BY last_name, first_name")->fetchAll());
+        // Nur Namen (geht über MCP an das Sprachmodell): kein Geburtsdatum; gleiche Namen ordnet „pruefen“ in FIREWARE zu
+        $out['personen'] = array_map(fn($p) => trim("{$p['first_name']} {$p['last_name']}"),
+            $db->query("SELECT first_name, last_name FROM mb_people p WHERE $scope ORDER BY last_name, first_name")->fetchAll());
     }
     return $out;
 }
@@ -1035,7 +1090,8 @@ function im_send_csv(string $area, array $user, array $rows, string $file): neve
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
     fputcsv($out, array_column($fields, 0), ';', '"', '');
-    foreach ($rows as $r) fputcsv($out, array_map(fn($k) => im_format($fields[$k], $r[$k] ?? null), array_keys($fields)), ';', '"', '');
+    if ($rows) fw_audit('export-csv', "import $area");
+    foreach ($rows as $r) fputcsv($out, array_map(fn($k) => fw_csv_cell(im_format($fields[$k], $r[$k] ?? null)), array_keys($fields)), ';', '"', '');
     exit;
 }
 

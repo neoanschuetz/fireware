@@ -14,7 +14,7 @@ $kind = $entry['kind'] ?? (string) ($_GET['art'] ?? '');
 $person = mb_person((int) ($entry['person_id'] ?? $_GET['person'] ?? 0));
 if (!isset(MB_KINDS[$kind]) || !$person || (isset($_GET['id']) && !$entry)) { http_response_code(404); exit('Diesen Eintrag gibt es nicht.'); }
 [$label, $tab, $catalogKind, $plural] = MB_KINDS[$kind];
-if (!isset(mb_tabs($person)[$tab])) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!isset(mb_tabs($person)[$tab])) auth_deny();
 if (!mb_tab_write($tab, $person)) mb_deny_write();
 $resp = in_array($kind, MB_RESPIRATORY, true);
 $withFiles = in_array($kind, ['course', 'test', 'honor', 'club_honor', 'driver'], true);
@@ -30,11 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'delete' && $entry) {
         mb_delete_files(mb_files($entry['id']));
         $db->prepare('DELETE FROM mb_entries WHERE id = ?')->execute([$entry['id']]);
+        fw_audit('akte-geaendert', 'person', (int) $person['id']);
         $_SESSION['flash'] = "$label gelöscht.";
         header("Location: $back", true, 303);
         exit;
     }
-    $day = fn($k) => preg_match('/^\d{4}-\d\d-\d\d$/', (string) ($_POST[$k] ?? '')) ? $_POST[$k] : null;
+    $day = fn($k) => fw_date($_POST[$k] ?? null);
     $f = [
         'catalog_id' => isset($catalog[(int) ($_POST['catalog'] ?? 0)]) ? (int) $_POST['catalog'] : null,
         'text' => mb_substr(trim((string) ($_POST['text'] ?? '')), 0, 160),
@@ -64,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id = (int) $db->lastInsertId();
         }
         $errors = $withFiles ? mb_add_files($id, $_FILES['files'] ?? []) : [];
+        fw_audit('akte-geaendert', 'person', (int) $person['id']);
         $_SESSION['flash'] = "$label gespeichert." . ($errors ? ' ' . implode(' ', $errors) : '');
         header('Location: ' . ($errors ? "eintrag.php?id=$id" : $back), true, 303);
         exit;
@@ -121,6 +123,6 @@ $files = $entry ? mb_files($entry['id']) : [];
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="<?= $h($back) ?>">Abbrechen</a></p>
 </form>
 <?php if ($entry): ?>
-<form class="delete" method="post" onsubmit="return confirm('Eintrag löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Eintrag löschen</button></form>
+<form class="delete" method="post" data-confirm="Eintrag löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Eintrag löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

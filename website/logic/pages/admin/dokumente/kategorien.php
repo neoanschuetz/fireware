@@ -28,7 +28,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mode !== 'list') {
             $sort = (int) ($_POST['sort'] ?? 0);
             if ($cat) { $db->prepare('UPDATE dc_categories SET name = ?, sort = ? WHERE id = ?')->execute([$name, $sort, $cat['id']]); $id = (int) $cat['id']; }
             else { $db->prepare('INSERT INTO dc_categories (name, sort) VALUES (?, ?)')->execute([$name, $sort]); $id = (int) $db->lastInsertId(); }
-            access_save('dokumentart', $id, (array) ($_POST['roles'] ?? []));
+            // Wer eine Kategorie sieht, ändern nur der Admin (sonst könnte z. B. eine Rolle „Beleg“ dem Kassier wegnehmen); neue legt jeder mit Rollen an
+            if (!$cat || auth_can_write('benutzer')) access_save('dokumentart', $id, (array) ($_POST['roles'] ?? []));
             $go("„{$name}“ ist gespeichert.", "kategorien.php?wahl=$id");
         } catch (PDOException $e) {
             if ($e->errorInfo[1] !== 1062) throw $e;
@@ -81,14 +82,15 @@ $roles = roles();
   <div class="pair"><label>Name<input name="name" required maxlength="80" value="<?= $h((string) ($_POST['name'] ?? $cat['name'] ?? '')) ?>" placeholder="z. B. Lehrgangsunterlagen"<?= $cat ? '' : ' autofocus' ?>></label>
     <label>Reihenfolge<input name="sort" type="number" value="<?= $h((string) ($_POST['sort'] ?? $cat['sort'] ?? 50)) ?>"></label></div>
   <fieldset class="roles"><legend>Sichtbar für</legend>
-<?php foreach ($roles as $rid => $rname): ?>    <label class="check"><input type="checkbox" name="roles[]" value="<?= $rid ?>"<?= in_array($rid, $chosen, true) ? ' checked' : '' ?>> <?= $h($rname) ?></label>
+<?php $rolesLocked = $cat && !auth_can_write('benutzer') ?>
+<?php foreach ($roles as $rid => $rname): ?>    <label class="check"><input type="checkbox" name="roles[]" value="<?= $rid ?>"<?= in_array($rid, $chosen, true) ? ' checked' : '' ?><?= $rolesLocked ? ' disabled' : '' ?>> <?= $h($rname) ?></label>
 <?php endforeach ?>
-    <small>Keine angekreuzt = alle, die das Zugehörige sehen dürfen (Person, Fahrzeug, Gerät, Einsatz) und alle mit dem Recht „Dokumente“.<?= auth_can_write('benutzer') ? '' : ' Deine eigene Rolle bleibt immer dabei.' ?></small>
+    <small>Keine angekreuzt = alle, die das Zugehörige sehen dürfen (Person, Fahrzeug, Gerät, Einsatz) und alle mit dem Recht „Dokumente“.<?= $rolesLocked ? ' Ändern kann das nur der Admin.' : (auth_can_write('benutzer') ? '' : ' Deine eigene Rolle bleibt immer dabei.') ?></small>
   </fieldset>
   <p class="actions"><button type="submit" class="cta"><?= $cat ? 'Speichern' : 'Anlegen' ?></button><a href="kategorien.php">Abbrechen</a></p>
 </form>
 <?php if ($cat && !$count && !in_array((int) $cat['id'], DC_FIXED, true)): ?>
-<form class="delete" method="post" onsubmit="return confirm('Kategorie löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Kategorie löschen</button></form>
+<form class="delete" method="post" data-confirm="Kategorie löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Kategorie löschen</button></form>
 <?php elseif ($cat): ?><p class="muted"><?= $count ? "$count Dokument" . ($count === 1 ? '' : 'e') . ' in dieser Kategorie.' : 'Diese Kategorie braucht die Software.' ?></p>
 <?php endif ?>
 <?php endif ?>

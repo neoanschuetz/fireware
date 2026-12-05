@@ -9,7 +9,7 @@ $area = ['inventur' => fw_area_on('inventur'), 'mitglieder' => fw_area_on('mitgl
 $user = gw_page($area['inventur'] ? 'geraete' : 'benutzer');
 gw_need_write($area['inventur'] ? 'geraete' : 'benutzer'); // Einstellungen ändern nur mit Schreibrecht auf die Inventur (bzw. als Admin)
 $roles = roles();
-$admin = auth_can('benutzer');
+$admin = auth_can_write('benutzer'); // Admin = darf Benutzer und Rollen ändern (bloßes Leserecht reicht nicht für Cron-Schlüssel und fremde Erinnerungen)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['action'] ?? '') === 'run') {
         $n = gw_reminders(true) + ($admin ? mb_reminders(true) + doc_reminders(true) + fz_reminders(true) : 0);
@@ -74,7 +74,7 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
   </div>
   <nav class="settings-nav" aria-label="Bereiche">
 <?php foreach ($sections as $id => [$ic, $label, $st]): ?>
-    <a href="#<?= $id ?>"><?= icon($ic) ?><span><?= $h($label) ?></span><?= $st ? '<i class="dot ' . $st[1] . '" title="' . $h($st[0]) . '"></i>' : '' ?></a>
+    <a href="#<?= $id ?>"><?= icon($ic) ?><span><?= $h($label) ?></span><?= $st ? '<i class="dot ' . $st[1] . '" role="img" aria-label="' . $h($st[0]) . '" title="' . $h($st[0]) . '"></i>' : '' ?></a>
 <?php endforeach ?>
   </nav>
 </aside>
@@ -143,14 +143,14 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
 <?php if ($admin): ?>
 <section class="panel" id="aufruf">
 <?php if ($s['cron_key'] !== ''): $cronUrl = preg_replace('~admin/geraete/$~', '', gw_url('')) . 'cron.php?key=' . $s['cron_key']; ?>
-  <?= $head('aufruf', 'Diese Adresse bei einem Cron-Dienst (z. B. cron-job.org) eintragen, täglich morgens. Wer sie kennt, kann nur die Erinnerungen auslösen; trotzdem nicht weitergeben. '
+  <?= $head('aufruf', 'Diese Adresse bei einem Cron-Dienst (z. B. cron-job.org) eintragen, täglich morgens. Wer sie kennt, kann nur die Erinnerungen auslösen; trotzdem nicht weitergeben. Kann der Dienst Kopfzeilen senden, besser ohne <code>?key=…</code> aufrufen und den Schlüssel als Kopfzeile <code>X-Cron-Key</code> mitgeben (dann steht er in keinem Zugriffs-Log). '
       . ($s['cron_last'] ? 'Letzter Aufruf: <strong>' . $h(gw_date(substr($s['cron_last'], 0, 10)) . substr($s['cron_last'], 10)) . '</strong>.' : 'Noch nie aufgerufen.')) ?>
   <div class="panel-body">
-    <div class="copy-field"><input type="text" readonly value="<?= $h($cronUrl) ?>" onfocus="this.select()" aria-label="Adresse für den Cron-Dienst">
+    <div class="copy-field"><input type="text" readonly value="<?= $h($cronUrl) ?>" data-select aria-label="Adresse für den Cron-Dienst">
       <button type="button" class="ghost" data-copy><?= icon('copy') ?><span>Kopieren</span></button></div>
     <form class="actions-row" method="post"><?= $token ?>
-      <button type="submit" name="action" value="cron_new" class="ghost" onclick="return confirm('Neue Adresse erzeugen? Die alte gilt danach nicht mehr.')">Neue Adresse erzeugen</button>
-      <button type="submit" name="action" value="cron_off" class="ghost" onclick="return confirm('Aufruf von außen ausschalten?')">Ausschalten</button></form>
+      <button type="submit" name="action" value="cron_new" class="ghost" data-confirm="Neue Adresse erzeugen? Die alte gilt danach nicht mehr.">Neue Adresse erzeugen</button>
+      <button type="submit" name="action" value="cron_off" class="ghost" data-confirm="Aufruf von außen ausschalten?">Ausschalten</button></form>
   </div>
 <?php else: ?>
   <?= $head('aufruf', 'Für Webspace ohne Cronjob: Ein Cron-Dienst ruft jeden Morgen eine geheime Adresse auf und löst damit die Erinnerungen aus.') ?>

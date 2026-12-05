@@ -4,7 +4,7 @@
 // Gelöschte Einträge bleiben in den Akten als leerer Verweis stehen; deshalb wird ein benutzter Eintrag nicht gelöscht.
 require __DIR__ . '/../../../mitglieder.php';
 $user = mb_page('../../login.php');
-if (!mb_service()) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!mb_service()) auth_deny();
 $write = mb_service_write();
 if (!$write && ($_SERVER['REQUEST_METHOD'] === 'POST' || isset($_GET['neu']))) mb_deny_write();
 $db = db();
@@ -80,7 +80,7 @@ if ($sel) {
         . ($kind === 'rank' ? '<label>Kürzel<input name="short" maxlength="20" value="' . $h($sel['short']) . '"></label>' : '')
         . '<label>Reihenfolge<input name="sort" type="number" value="' . (int) $sel['sort'] . '"></label>'
         . '<p class="actions"><button type="submit" name="action" value="save" class="cta">Speichern</button>'
-        . ($n ? '' : '<button type="submit" name="action" value="delete" class="ghost" formnovalidate onclick="return confirm(\'Eintrag löschen?\')">Löschen</button>') . '</p></form>')
+        . ($n ? '' : '<button type="submit" name="action" value="delete" class="ghost" formnovalidate data-confirm="Eintrag löschen?">Löschen</button>') . '</p></form>')
         . '<p class="muted">' . ($n ? "In $n Akteneintr" . ($n === 1 ? 'ag' : 'ägen') . ' verwendet, deshalb nicht löschbar.' : 'Noch in keiner Akte verwendet.') . '</p>'];
 }
 ?>

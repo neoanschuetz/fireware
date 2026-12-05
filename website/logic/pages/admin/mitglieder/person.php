@@ -9,23 +9,27 @@ if (isset($_GET['id']) && !$person) { http_response_code(404); exit('Diese Perso
 $mode = $person ? 'edit' : 'new';
 $tabs = array_diff_key(mb_tabs($person), ["dokumente" => 1]);
 $part = $mode === 'new' ? 'neu' : (isset($tabs[$_GET['teil'] ?? '']) ? $_GET['teil'] : 'stamm');
-$divisions = mb_service() ? MB_DIVISIONS : array_intersect_key(MB_DIVISIONS, array_flip(['kinder', 'jugend', 'aktiv']));
+// Dienst nur über „Mitglieder: Jugend“: Abteilung bleibt Kinder oder Jugend (in den aktiven Dienst übernimmt, wer „Mitglieder: Dienst“ hat)
+$youthOnly = !mb_service_write();
+$divisions = $youthOnly ? array_intersect_key(MB_DIVISIONS, array_flip(['kinder', 'jugend'])) : MB_DIVISIONS;
+$serviceForm = $part === 'dienst' || ($part === 'neu' && (mb_service_write() || auth_can_write('jugend')));
 if (!mb_tab_write($part === 'neu' ? 'neu' : $part, $person)) mb_deny_write();
 $back = fn(int $id, string $tab = 'stamm') => "liste.php?id=$id" . ($tab !== 'stamm' ? "&tab=$tab" : '');
 $error = null;
 
 $date = function (string $k): ?string {
     $v = trim((string) ($_POST[$k] ?? ''));
-    return preg_match('/^\d{4}-\d\d-\d\d$/', $v) ? $v : null;
+    return fw_date($v);
 };
 $text = fn(string $k, int $max = 120) => mb_substr(trim((string) ($_POST[$k] ?? '')), 0, $max);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? 'save';
     if ($action === 'delete' && $person) {
-        if (mb_youth()) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
-        mb_delete_person($person['id']);
-        $_SESSION['flash'] = mb_name($person) . ' ist mit der ganzen Akte gelöscht.';
+        if (!mb_can_delete($person)) auth_deny('Löschen trifft die ganze Akte: dafür fehlt das Recht zum Schreiben in einem ihrer Teile (Verein oder Dienst).');
+        $_SESSION['flash'] = mb_delete_person($person['id']) === 'anonymisiert'
+            ? mb_name($person) . ' ist anonymisiert: Akte und persönliche Daten sind gelöscht, Beiträge und Buchungen bleiben (Aufbewahrungspflicht).'
+            : mb_name($person) . ' ist mit der ganzen Akte gelöscht.';
         header('Location: liste.php', true, 303);
         exit;
     }
@@ -38,12 +42,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($f['first_name'] === '' || $f['last_name'] === '') $error = 'Bitte Vor- und Nachnamen eingeben.';
         elseif ($f['email'] !== '' && !filter_var($f['email'], FILTER_VALIDATE_EMAIL)) $error = 'Die E-Mail-Adresse stimmt nicht.';
     }
-    if (($part === 'neu' && mb_club()) || $part === 'verein') {
+    if (($part === 'neu' && mb_club_write()) || $part === 'verein') {
         $f += ['club_kind' => isset(MB_CLUB[$_POST['club_kind'] ?? '']) ? $_POST['club_kind'] : '', 'club_since' => $date('club_since')];
         if ($part === 'verein') $f['club_until'] = $date('club_until');
     }
-    if (($part === 'neu' && isset($tabs['dienst'])) || ($part === 'neu' && mb_youth()) || $part === 'dienst') {
+    if ($serviceForm) {
         $f += ['division' => isset($divisions[$_POST['division'] ?? '']) ? $_POST['division'] : '', 'service_since' => $date('service_since')];
+        // Leer wäre die Person für den Jugendwart verschwunden (und aus seiner Löschsperre heraus); beim Anlegen ohne Verein greift die Prüfung unten
+        if ($youthOnly && $f['division'] === '' && ($part === 'dienst' || !mb_club_write())) $error = 'Bitte Kinder- oder Jugendfeuerwehr wählen.';
         if ($part === 'dienst') $f += ['service_until' => $date('service_until'), 'licence' => $text('licence', 60), 'size_jacket' => $text('size_jacket', 10),
             'size_trousers' => $text('size_trousers', 10), 'size_boots' => $text('size_boots', 10), 'size_gloves' => $text('size_gloves', 10), 'size_helmet' => $text('size_helmet', 10)];
     }
@@ -59,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = $person['id'];
                 $db->prepare('UPDATE mb_people SET ' . implode(', ', array_map(fn($k) => "$k = ?", array_keys($f))) . ' WHERE id = ?')->execute([...array_values($f), $id]);
             }
+            fw_audit($mode === 'new' ? 'person-angelegt' : 'person-geaendert', 'person', $id);
             $_SESSION['flash'] = $mode === 'new' ? 'Die Person ist angelegt.' : 'Gespeichert.';
             header('Location: ' . $back($id, $part === 'neu' ? 'stamm' : $part), true, 303);
             exit;
@@ -74,8 +81,8 @@ $title = $mode === 'new' ? 'Neue Person' : mb_name($person) . ' – ' . $tabs[$p
 require __DIR__ . '/../../../admin.php';
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 $v = fn($k) => $_POST[$k] ?? $person[$k] ?? '';
-$select = function (string $name, array $options, string $empty) use ($v, $h) {
-    $out = '<select name="' . $name . '"><option value="">' . $h($empty) . '</option>';
+$select = function (string $name, array $options, ?string $empty) use ($v, $h) { // $empty null: Pflichtauswahl ohne Leerwert
+    $out = '<select name="' . $name . '"' . ($empty === null ? ' required' : '') . '>' . ($empty === null ? '' : '<option value="">' . $h($empty) . '</option>');
     foreach ($options as $k => $label) $out .= '<option value="' . $k . '"' . ((string) $v($name) === (string) $k ? ' selected' : '') . '>' . $h($label) . '</option>';
     return $out . '</select>';
 };
@@ -97,14 +104,14 @@ $select = function (string $name, array $options, string $empty) use ($v, $h) {
 <?php endif ?>
   <label>Notiz<textarea name="notes" rows="3"><?= $h($v('notes')) ?></textarea></label>
 <?php endif ?>
-<?php if (($part === 'neu' && mb_club()) || $part === 'verein'): ?>
+<?php if (($part === 'neu' && mb_club_write()) || $part === 'verein'): ?>
   <div class="pair"><label>Vereinsmitglied<?= $select('club_kind', MB_CLUB, 'nein') ?></label>
     <label>Eingetreten am<input type="date" name="club_since" value="<?= $h($v('club_since')) ?>"></label></div>
 <?php if ($part === 'verein'): ?>  <label>Ausgetreten am<input type="date" name="club_until" value="<?= $h($v('club_until')) ?>"><small>Leer lassen, solange die Person Mitglied ist. Ausgetretene stehen unter „Ehemalige“.</small></label>
 <?php endif ?>
 <?php endif ?>
-<?php if (($part === 'neu' && (isset($tabs['dienst']) || mb_youth())) || $part === 'dienst'): ?>
-  <div class="pair"><label>Feuerwehrdienst<?= $select('division', $divisions, 'nein') ?></label>
+<?php if ($serviceForm): ?>
+  <div class="pair"><label>Feuerwehrdienst<?= $select('division', $divisions, $youthOnly && ($part === 'dienst' || !mb_club_write()) ? null : 'nein') ?></label>
     <label>Im Dienst seit<input type="date" name="service_since" value="<?= $h($v('service_since')) ?>"></label></div>
 <?php if ($part === 'dienst'): ?>
   <label>Ausgeschieden am<input type="date" name="service_until" value="<?= $h($v('service_until')) ?>"></label>
@@ -120,8 +127,8 @@ $select = function (string $name, array $options, string $empty) use ($v, $h) {
 <?php endif ?>
   <p class="actions"><button type="submit" class="cta"><?= $mode === 'new' ? 'Anlegen' : 'Speichern' ?></button><a href="<?= $person ? $h($back($person['id'], $part)) : 'liste.php' ?>">Abbrechen</a></p>
 </form>
-<?php if ($person && $part === 'stamm' && !mb_youth()): ?>
-<form class="delete" method="post" onsubmit="return confirm('<?= $h(mb_name($person)) ?> mit der ganzen Akte endgültig löschen? Für Ausgetretene stattdessen das Austrittsdatum setzen.')"><?= $token ?>
+<?php if ($person && $part === 'stamm' && mb_can_delete($person)): ?>
+<form class="delete" method="post" data-confirm="<?= $h(mb_name($person)) ?> mit der ganzen Akte endgültig löschen? Hat die Person Beiträge oder Buchungen, bleiben diese anonymisiert erhalten. Für Ausgetretene stattdessen das Austrittsdatum setzen."><?= $token ?>
   <button type="submit" name="action" value="delete" class="ghost">Person löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

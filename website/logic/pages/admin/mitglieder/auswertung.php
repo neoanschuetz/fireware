@@ -15,7 +15,7 @@ if (mb_service()) {
         array_values(array_map(fn($e) => ['person' => $people[$e['person_id']], 'text' => MB_KINDS[$e['kind']][0] . ': ' . mb_resp_label($e), 'date' => $e['date_to'],
             'dot' => mb_resp_state($e) === 'soon' ? 'mangel' : 'defekt'], array_filter(mb_respiratory(), fn($e) => mb_resp_state($e) !== 'ok')))];
 }
-if (mb_service() || auth_can('uebungen')) {
+if (mb_service() || auth_can('jugend')) {
     $reports['alter'] = ['Altersgrenzen', 'Übertritte und Altersgrenze in den nächsten zwölf Monaten, bereits erreichte bis ein Jahr zurück.', 'users',
         array_map(fn($r) => ['person' => $r['person'], 'text' => "wird {$r['years']} am " . mb_date($r['date']) . " · {$r['what']}", 'date' => $r['date'], 'dot' => $r['date'] < $today ? 'ausgemustert' : null],
             mb_age_limits($today, date('Y-m-d', strtotime('+12 months'))))];
@@ -30,7 +30,7 @@ if (mb_club()) {
     $reports['geburtstage'] = ['Runde Geburtstage', '50, 60, 65, 70, 75 und ab 80 jedes Jahr, in diesem und im nächsten Monat.', 'calendar',
         array_map(fn($r) => ['person' => $r['person'], 'text' => "{$r['years']} am " . mb_date($r['date']), 'date' => $r['date']], mb_birthdays(date('Y-m-01'), date('Y-m-t', strtotime('first day of next month'))))];
 }
-if (!$reports) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!$reports) auth_deny();
 $key = isset($reports[$_GET['a'] ?? '']) ? $_GET['a'] : array_key_first($reports);
 [$label, $explain, , $rows] = $reports[$key];
 $i = isset($_GET['i']) && isset($rows[(int) $_GET['i']]) ? (int) $_GET['i'] : null;

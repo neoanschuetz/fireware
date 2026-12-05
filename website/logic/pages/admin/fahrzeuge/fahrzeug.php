@@ -5,7 +5,7 @@
 require __DIR__ . '/../../../fahrzeuge.php';
 require __DIR__ . '/../../../geraete.php';
 $user = fz_page('../../login.php');
-if (!fz_manage()) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!fz_manage()) auth_deny();
 $db = db();
 $vehicle = isset($_GET['id']) ? fz_vehicle((int) $_GET['id']) : null;
 if (isset($_GET['id']) && !$vehicle) { http_response_code(404); exit('Dieses Fahrzeug gibt es nicht.'); }
@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $f = [
             'short' => $t('short', 20), 'kind' => $t('kind', 120), 'callsign' => $t('callsign', 80), 'chassis' => $t('chassis', 120),
             'plate' => mb_strtoupper($t('plate', 20)), 'built' => ($b = (int) ($_POST['built'] ?? 0)) >= 1900 && $b <= 2100 ? $b : null,
-            'hu_due' => preg_match('~^\d{4}-\d{2}-\d{2}$~', (string) ($_POST['hu_due'] ?? '')) ? $_POST['hu_due'] : null,
+            'hu_due' => fw_date($_POST['hu_due'] ?? null),
             'text' => trim((string) ($_POST['text'] ?? '')), 'credit' => $t('credit', 255),
             'is_public' => ($_POST['public'] ?? '') === '1' ? 1 : 0, 'archived' => !empty($_POST['archived']) ? 1 : 0,
             'location_id' => ($l = (int) ($_POST['location_id'] ?? 0)) && isset(gw_locations()[$l]) ? $l : null,
@@ -83,7 +83,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 </form>
 <?php if ($vehicle): ?>
 <?php if ($used): ?><p class="muted">Löschen geht nicht, weil es Fahrten oder Einsätze hat. Zum Ausmustern „Archiviert“ ankreuzen.</p>
-<?php else: ?><form class="delete" method="post" onsubmit="return confirm('<?= $h($vehicle['short']) ?> löschen? Die Bilder bleiben in der Galerie.')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Fahrzeug löschen</button></form>
+<?php else: ?><form class="delete" method="post" data-confirm="<?= $h($vehicle['short']) ?> löschen? Die Bilder bleiben in der Galerie."><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Fahrzeug löschen</button></form>
 <?php endif ?>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

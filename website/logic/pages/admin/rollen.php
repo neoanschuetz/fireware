@@ -56,6 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mode !== 'list') {
             $error = 'Eine Rolle mit diesem Namen gibt es schon.';
         }
     }
+    if (isset($done)) fw_audit(isset($_POST['delete']) ? 'rolle-geloescht' : ($mode === 'new' ? 'rolle-angelegt' : 'rolle-geaendert'), 'rolle', isset($_POST['delete']) ? (int) $editing['id'] : ($selId ?? null));
     if (isset($done)) { $_SESSION['flash'] = $done; header('Location: rollen.php' . (!empty($selId) ? "?sel=$selId" : ''), true, 303); exit; }
     http_response_code(422);
 }
@@ -130,7 +131,7 @@ elseif ($editing) {
   <p class="actions"><button type="submit" class="cta"><?= $mode === 'new' ? 'Anlegen' : 'Speichern' ?></button><a href="rollen.php">Abbrechen</a>
 <?php if ($mode === 'edit'): $n = $count($editing['id']); ?>
 <?php if ($n): ?>    <small class="muted"><?= $n === 1 ? 'Ein Konto hat' : "$n Konten haben" ?> diese Rolle, daher nicht löschbar.</small>
-<?php else: ?>    <button type="submit" name="delete" value="1" class="ghost" formnovalidate onclick="return confirm('Rolle „<?= $h($editing['name']) ?>“ wirklich löschen?')">Löschen</button>
+<?php else: ?>    <button type="submit" name="delete" value="1" class="ghost" formnovalidate data-confirm="Rolle „<?= $h($editing['name']) ?>“ wirklich löschen?">Löschen</button>
 <?php endif ?>
 <?php endif ?>
   </p>

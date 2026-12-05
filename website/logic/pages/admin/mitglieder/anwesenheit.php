@@ -12,9 +12,9 @@ const L = 15, R = 195, TOP = 50, BOTTOM = 284, HEAD = 6, GAP = 5, BLANKS = 5, MA
 // Kleinste Zeilenhöhe (mm) je Spaltenzahl, bei der sich noch unterschreiben lässt; reicht keine, werden es vier Spalten
 const MIN_ROW = [1 => 5.6, 2 => 4.8, 3 => 4.4];
 
-$allowed = mb_service() ? GROUPS : (auth_can('uebungen') ? ['jugend' => GROUPS['jugend']] : []);
+$allowed = mb_service() ? GROUPS : (auth_can('jugend') ? ['jugend' => GROUPS['jugend']] : []);
 $group = $_GET['gruppe'] ?? array_key_last($allowed);
-if (!is_string($group) || !isset($allowed[$group])) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!is_string($group) || !isset($allowed[$group])) auth_deny();
 [$groupName, $divisions] = GROUPS[$group];
 
 $vehicles = array_column(array_filter(require __DIR__ . '/../../../vehicles.php', fn($v) => !$v['retired']), 'short');

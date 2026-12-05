@@ -3,17 +3,18 @@
 // legt den Lauf an (Beiträge bezahlt, Sammelbuchung) und bietet die Datei für das Online-Banking an. ?lauf=…&xml lädt sie (erneut) herunter.
 require __DIR__ . '/../../../kasse.php';
 $user = ks_page('../../login.php');
+ks_need_write();
 $db = db();
 if (isset($_GET['lauf'], $_GET['xml'])) {
     $q = $db->prepare('SELECT * FROM ks_sepa_runs WHERE id = ?');
     $q->execute([(int) $_GET['lauf']]);
     $run = $q->fetch();
     if (!$run) { http_response_code(404); exit('Diesen Lauf gibt es nicht.'); }
+    fw_audit('export-sepa', 'kasse/lastschrift.php', (int) $run['id']);
     header('Content-Type: application/xml; charset=utf-8');
     header('Content-Disposition: attachment; filename="SEPA-Lastschrift-' . $run['collect_date'] . '-' . $run['id'] . '.xml"');
     exit($run['xml']);
 }
-ks_need_write();
 $year = max(2000, min(2100, (int) ($_GET['jahr'] ?? date('Y'))));
 $set = ks_settings();
 $missing = ks_sepa_missing();
@@ -28,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $acc = ks_accounts()[(int) $set['ks_creditor_account']] ?? null;
     if ($missing) $error = 'Erst in den Einstellungen ergänzen: ' . implode(', ', $missing) . '.';
     elseif (!$rows) $error = 'Bitte mindestens ein Mitglied auswählen.';
-    elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || $date < $min) $error = 'Der Einzug geht frühestens am ' . mb_date($min) . ' (Bankarbeitstag, Vorlauf der Bank).';
+    elseif (!fw_date($date) || $date < $min) $error = 'Der Einzug geht frühestens am ' . mb_date($min) . ' (Bankarbeitstag, Vorlauf der Bank).';
     elseif ($error = ks_date_problem($acc, $date)) {}
     else {
         $run = ks_sepa_run($year, $date, $rows);

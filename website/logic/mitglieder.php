@@ -1,11 +1,11 @@
 <?php
 // Gemeinsame Logik der Anwendung Mitglieder (pages/admin/mitglieder/): Kartei, Rechte je Akte-Teil, Auswertungen, Erinnerungen.
-// Rechte: 'mitglieder' = Stammdaten + Verein, 'personal' = Stammdaten + Dienst, 'uebungen' (Jugendwart) = nur Kinder und Jugend.
+// Rechte: 'mitglieder' = Stammdaten + Verein, 'personal' = Stammdaten + Dienst, 'jugend' (Jugendwart) = nur Kinder und Jugend.
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/mail.php';
 date_default_timezone_set('Europe/Berlin');
 
-const MB_ANY = ['mitglieder', 'personal', 'uebungen'];
+const MB_ANY = ['mitglieder', 'personal', 'jugend'];
 const MB_DIVISIONS = ['kinder' => 'Kinderfeuerwehr', 'jugend' => 'Jugendfeuerwehr', 'aktiv' => 'Aktiver Dienst', 'ehemalig' => 'Ehemalig'];
 const MB_CLUB = ['aktiv' => 'Aktives Mitglied', 'foerdernd' => 'Förderndes Mitglied', 'ehren' => 'Ehrenmitglied'];
 // Art eines Eintrags => [Bezeichnung, Teil der Akte, Katalog oder null, Mehrzahl]
@@ -45,7 +45,7 @@ const MB_FILTER_SQL = [
 // Für jede Seite der App: Anmeldung, eines der Rechte, Schutz gegen fremde Formulare
 function mb_page(string $login): array {
     $user = auth_require($login);
-    if (!auth_can(MB_ANY)) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+    if (!auth_can(MB_ANY)) auth_deny();
     auth_require_write(MB_ANY);
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && !auth_token_ok()) {
         http_response_code(400);
@@ -61,21 +61,34 @@ function mb_system(?bool $on = null): bool {
 }
 function mb_club(): bool { return mb_system() || auth_can('mitglieder'); }
 function mb_service(): bool { return mb_system() || auth_can('personal'); }
-// Ändern: Vereinsteil braucht Schreiben auf „mitglieder“, Dienstteil auf „personal“, Jugendwart auf „uebungen“
+// Ändern: Vereinsteil braucht Schreiben auf „mitglieder“, Dienstteil auf „personal“, Jugendwart auf „jugend“
 function mb_club_write(): bool { return mb_system() || auth_can_write('mitglieder'); }
 function mb_service_write(): bool { return mb_system() || auth_can_write('personal'); }
-function mb_youth_write(): bool { return mb_youth() && auth_can_write('uebungen'); }
-// Darf man diesen Teil der Akte (stamm|verein|dienst, 'neu' = Person anlegen) ändern? Jugend (Kinder, Jugend) auch mit Schreiben auf „uebungen“
+function mb_youth_write(): bool { return mb_youth() && auth_can_write('jugend'); }
+// Darf man diesen Teil der Akte (stamm|verein|dienst, 'neu' = Person anlegen) ändern? Jugend (Kinder, Jugend) auch mit Schreiben auf „jugend“
 function mb_tab_write(string $tab, ?array $person = null): bool {
-    $youth = auth_can_write('uebungen') && (!$person || in_array($person['division'] ?? '', ['kinder', 'jugend'], true));
+    $youth = auth_can_write('jugend') && (!$person || in_array($person['division'] ?? '', ['kinder', 'jugend'], true));
     return match ($tab) {
         'verein' => mb_club_write(),
         'dienst' => mb_service_write() || $youth,
         default => mb_club_write() || mb_service_write() || $youth,
     };
 }
+// Löschen (oder Anonymisieren) trifft die ganze Akte: nur mit Schreibrecht auf jeden Teil, in dem die Person Daten hat.
+// Nur mit „Mitglieder: Jugend“ löscht man niemanden (Jugendliche wechseln in den aktiven Dienst oder treten aus).
+function mb_can_delete(array $p): bool {
+    if (!mb_club_write() && !mb_service_write()) return false;
+    if ($p['club_kind'] !== '' && !mb_club_write()) return false;
+    if (mb_service_write()) return true;
+    // Einträge des Dienstteils (Lehrgänge, G 26 …) gehören zum Dienst; Vereinsämter und -ehrungen darf der Vorstand mit löschen
+    $kinds = array_keys(array_filter(MB_KINDS, fn($k) => $k[1] === 'dienst'));
+    $q = db()->prepare('SELECT COUNT(*) FROM mb_entries WHERE person_id = ? AND kind IN (' . implode(',', array_fill(0, count($kinds), '?')) . ')');
+    $q->execute([$p['id'], ...$kinds]);
+    $youth = in_array($p['division'], ['kinder', 'jugend'], true) && auth_can_write('jugend');
+    return ($p['division'] === '' && !$q->fetchColumn()) || $youth;
+}
 function mb_deny_write(): never { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
-function mb_youth(): bool { return !mb_club() && !mb_service() && auth_can('uebungen'); }
+function mb_youth(): bool { return !mb_club() && !mb_service() && auth_can('jugend'); }
 
 // Welche Personen der Angemeldete überhaupt sieht (SQL-Bedingung auf mb_people p)
 function mb_scope(): string {
@@ -83,13 +96,13 @@ function mb_scope(): string {
     $or = [];
     if (mb_club()) $or[] = "p.club_kind <> ''";
     if (mb_service()) $or[] = "p.division <> ''";
-    if (auth_can('uebungen')) $or[] = "p.division IN ('kinder', 'jugend')";
+    if (auth_can('jugend')) $or[] = "p.division IN ('kinder', 'jugend')";
     return $or ? '(' . implode(' OR ', $or) . ')' : '0';
 }
 
 // Wer „aktuell“ ist, hängt an dem, was man sieht: für den Kommandanten zählt nur der Dienst, für den Vorstand nur der Verein
 function mb_current(): string {
-    if (mb_club() && (mb_service() || auth_can('uebungen'))) return MB_CURRENT;
+    if (mb_club() && (mb_service() || auth_can('jugend'))) return MB_CURRENT;
     return mb_club() ? "(p.club_kind <> '' AND p.club_until IS NULL)" : "p.division IN ('kinder', 'jugend', 'aktiv')";
 }
 
@@ -100,7 +113,7 @@ function mb_filter_sql(string $filter): string {
 // Die Filter links, die zu den Rechten passen
 function mb_filters(): array {
     return array_filter(MB_FILTERS, fn($f) => match ($f[1]) {
-        null => true, 'verein' => mb_club(), 'dienst' => mb_service(), 'jugend' => mb_service() || auth_can('uebungen'),
+        null => true, 'verein' => mb_club(), 'dienst' => mb_service(), 'jugend' => mb_service() || auth_can('jugend'),
     });
 }
 
@@ -114,7 +127,7 @@ function mb_person(int $id): ?array {
 function mb_tabs(?array $person): array {
     $tabs = ['stamm' => 'Stammdaten'];
     if (mb_club()) $tabs['verein'] = 'Verein';
-    if (mb_service() || (auth_can('uebungen') && in_array($person['division'] ?? '', ['kinder', 'jugend'], true))) $tabs['dienst'] = 'Dienst';
+    if (mb_service() || (auth_can('jugend') && in_array($person['division'] ?? '', ['kinder', 'jugend'], true))) $tabs['dienst'] = 'Dienst';
     if ($person) $tabs['dokumente'] = 'Dokumente';
     return $tabs;
 }
@@ -223,13 +236,42 @@ function mb_delete_files(array $files): void {
     foreach ($files as $f) dc_delete($f);
 }
 
-// Person mit allen Einträgen und Nachweisen endgültig löschen
-function mb_delete_person(int $id): void {
-    // Hochgeladene Dateien der Person mit löschen (die Zeilen fallen mit der Person, die Dateien nicht von selbst)
-    $q = db()->prepare("SELECT id, disk_name FROM documents WHERE person_id = ? AND disk_name IS NOT NULL");
+// Person mit allen Einträgen und Nachweisen löschen. Hat sie Kassendaten (Beiträge, Buchungen), müssen die 10 Jahre bleiben:
+// dann wird sie anonymisiert („Ehemaliges Mitglied #id“), Stammdaten, Akte, Dokumente und Bankdaten fallen weg; Buchungen und
+// SEPA-Läufe bleiben unverändert (Aufbewahrungspflicht). Protokoll ohne Klardaten in mb_deletions. Gibt 'geloescht' oder 'anonymisiert'.
+function mb_delete_person(int $id): string {
+    require_once __DIR__ . '/dokumente.php';
+    $db = db();
+    $q = $db->prepare('SELECT EXISTS (SELECT 1 FROM ks_fees WHERE person_id = ?) OR EXISTS (SELECT 1 FROM ks_bookings WHERE person_id = ?)');
+    $q->execute([$id, $id]);
+    $keep = (bool) $q->fetchColumn();
+    // Hochgeladene Dateien (die Zeilen fallen mit, die Dateien nicht von selbst); Belege einer Buchung bleiben
+    $q = $db->prepare('SELECT id, disk_name FROM documents WHERE person_id = ? AND disk_name IS NOT NULL' . ($keep ? ' AND booking_id IS NULL' : ''));
     $q->execute([$id]);
-    mb_delete_files($q->fetchAll());
-    db()->prepare('DELETE FROM mb_people WHERE id = ?')->execute([$id]);
+    $files = $q->fetchAll();
+    $db->beginTransaction();
+    try {
+        if ($keep) {
+            $db->prepare('DELETE FROM documents WHERE person_id = ? AND booking_id IS NULL')->execute([$id]);
+            $db->prepare('DELETE FROM mb_entries WHERE person_id = ?')->execute([$id]);
+            $db->prepare('UPDATE gw_items SET holder_id = NULL WHERE holder_id = ?')->execute([$id]);
+            $db->prepare('UPDATE fz_trips SET driver_id = NULL WHERE driver_id = ?')->execute([$id]);
+            $db->prepare("UPDATE ks_members SET holder = '', iban = '', bic = '', note = '', method = IF(method = 'lastschrift', 'ueberweisung', method) WHERE person_id = ?")->execute([$id]);
+            $db->prepare("UPDATE mb_people SET first_name = 'Ehemaliges Mitglied', last_name = CONCAT('#', id), birth_date = NULL, street = '', zip = '',
+                city = '', phone = '', mobile = '', email = '', notes = '', user_id = NULL, licence = '', size_jacket = '', size_trousers = '',
+                size_boots = '', size_gloves = '', size_helmet = '', club_until = IF(club_kind <> '', COALESCE(club_until, CURDATE()), club_until),
+                service_until = IF(division <> '', COALESCE(service_until, CURDATE()), service_until), division = IF(division = '', '', 'ehemalig')
+                WHERE id = ?")->execute([$id]);
+        } else $db->prepare('DELETE FROM mb_people WHERE id = ?')->execute([$id]);
+        $db->prepare('INSERT INTO mb_deletions (person_id, mode, user_id) VALUES (?, ?, ?)')->execute([$id, $keep ? 'anonymisiert' : 'geloescht', auth_user()['id'] ?? null]);
+        fw_audit($keep ? 'person-anonymisiert' : 'person-geloescht', 'person', $id);
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        throw $e;
+    }
+    foreach ($files as $f) @unlink(dc_dir() . '/' . basename($f['disk_name']));
+    return $keep ? 'anonymisiert' : 'geloescht';
 }
 
 // ---------- Auswertungen ----------
@@ -305,6 +347,7 @@ function mb_mail(array $roles, string $subject, string $body): int {
 }
 
 // Einmal am Tag: ablaufende Atemschutz-Fristen (je Frist nur einmal). Einmal im Monat: Überblick über den Folgemonat.
+// Die Mails nennen nur die Anzahl, keine Namen oder Eignungen (E-Mail ist unterwegs nicht sicher); die Liste steht in der Kartei.
 // Läuft per Cron (logic/tools/erinnerungen.php) und zur Sicherheit beim Öffnen der Kartei. Gibt die Zahl der Empfänger zurück.
 function mb_reminders(bool $force = false): int {
     if (!fw_area_on('mitglieder')) return 0; // Bereich abgeschaltet (Admin › Bereiche)
@@ -317,9 +360,8 @@ function mb_reminders(bool $force = false): int {
     $limit = date('Y-m-d', strtotime("+{$s['mb_resp_days']} days"));
     $due = array_filter(mb_respiratory(), fn($e) => $e['date_to'] && $e['date_to'] <= $limit && $e['reminded'] !== $e['date_to']);
     if ($due && $s['mb_resp_roles']) {
-        $names = db()->query('SELECT id, CONCAT(first_name, " ", last_name) FROM mb_people')->fetchAll(PDO::FETCH_KEY_PAIR);
-        $lines = array_map(fn($e) => '- ' . $names[$e['person_id']] . ': ' . MB_KINDS[$e['kind']][0] . ', ' . mb_resp_label($e), $due);
-        $sent += mb_mail($s['mb_resp_roles'], 'Atemschutz-Fristen', "Diese Atemschutz-Fristen laufen bald ab oder sind abgelaufen:\n\n" . implode("\n", $lines));
+        $n = count($due);
+        $sent += mb_mail($s['mb_resp_roles'], 'Atemschutz-Fristen', ($n === 1 ? 'Eine Atemschutz-Frist läuft' : "$n Atemschutz-Fristen laufen") . ' bald ab oder ist abgelaufen. Welche, steht in FIREWARE (Kartei › Auswertungen › Atemschutz-Fristen).');
         $q = db()->prepare('UPDATE mb_entries SET reminded = date_to WHERE id = ?');
         foreach ($due as $e) $q->execute([$e['id']]);
     }
@@ -335,8 +377,8 @@ function mb_reminders(bool $force = false): int {
         $service = array_merge(
             array_map(fn($r) => $line($r, "{$r['years']} Jahre im Feuerwehrdienst (Ehrenzeichen)"), mb_anniversaries('service_since', [25, 40], $from, $to)),
             array_map(fn($r) => $line($r, "wird {$r['years']}, {$r['what']}"), array_filter(mb_age_limits($from, $to), fn($r) => $r['date'] >= $from)));
-        if ($club) $sent += mb_mail($s['mb_month_club_roles'], "Geburtstage und Jubiläen im $month", "Im $month:\n\n" . implode("\n", $club));
-        if ($service) $sent += mb_mail($s['mb_month_service_roles'], "Dienstjubiläen und Altersgrenzen im $month", "Im $month:\n\n" . implode("\n", $service));
+        if ($club) $sent += mb_mail($s['mb_month_club_roles'], "Geburtstage und Jubiläen im $month", "Im $month gibt es " . count($club) . ' runde Geburtstage und Vereinsjubiläen. Wer, steht in FIREWARE (Kartei › Auswertungen).');
+        if ($service) $sent += mb_mail($s['mb_month_service_roles'], "Dienstjubiläen und Altersgrenzen im $month", "Im $month gibt es " . count($service) . ' Dienstjubiläen und Altersgrenzen. Wer, steht in FIREWARE (Kartei › Auswertungen).');
     }
     mb_system($was);
     return $sent;

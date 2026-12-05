@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'iban' => ks_iban_norm((string) ($_POST['iban'] ?? '')),
         'bic' => strtoupper(preg_replace('/\s/', '', (string) ($_POST['bic'] ?? ''))),
         'mandate_ref' => mb_substr(trim((string) ($_POST['mandate_ref'] ?? '')), 0, 35),
-        'mandate_date' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_POST['mandate_date'] ?? '')) ? $_POST['mandate_date'] : null,
+        'mandate_date' => fw_date($_POST['mandate_date'] ?? null),
         'fee' => trim((string) ($_POST['fee'] ?? '')) === '' ? null : ks_parse_amount((string) $_POST['fee']),
         'note' => mb_substr(trim((string) ($_POST['note'] ?? '')), 0, 255),
     ];

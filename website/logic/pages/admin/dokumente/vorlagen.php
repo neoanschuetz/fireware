@@ -141,7 +141,7 @@ $cats = array_map('intval', (array) ($_POST['categories'] ?? $tpl['categories'] 
 <?php if ($tpl): ?>
 <h2>Vorschau <small class="muted">Version <?= $tpl['version'] ?>, mit Beispieldaten</small></h2>
 <div class="doc-text"><h3><?= $h($tpl['title']) ?></h3><p><?= nl2br($h(doc_fill($tpl['body'], doc_sample()))) ?></p></div>
-<form class="delete" method="post" onsubmit="return confirm('Vorlage löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Vorlage löschen</button></form>
+<form class="delete" method="post" data-confirm="Vorlage löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Vorlage löschen</button></form>
 <?php endif ?>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

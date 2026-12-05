@@ -12,7 +12,7 @@ if (!$vehicle || !$vehicle['public']) {
 }
 $title = $vehicle['short'];
 $description = trim("{$vehicle['short']} der Freiwilligen Feuerwehr Mariakirchen: {$vehicle['kind']}. {$vehicle['text']}");
-if ($vehicle['images']) $ogImage = 'assets/galerie/' . array_key_first($vehicle['images']) . '.jpg';
+if ($vehicle['images']) { require_once __DIR__ . '/galerie.php'; $ogImage = gl_url(array_key_first($vehicle['images']), ''); }
 $outline = $vehicle['retired'];
 require __DIR__ . '/header.php';
 $n = 0;
@@ -32,7 +32,7 @@ $n = 0;
 <?php if ($vehicle['images']): ?>
   <div class="shots">
 <?php foreach ($vehicle['images'] as $name => $alt): ?>
-    <a href="<?= $base ?>assets/galerie/<?= $h($name) ?>.jpg"><?= photo($base, $name, $alt, $n ? '(max-width:820px) 100vw, 31vw' : '(max-width:820px) 100vw, 62vw', $n++ > 0) ?></a>
+    <a href="<?= $h(gl_url($name, $base)) ?>"><?= photo($base, $name, $alt, $n ? '(max-width:820px) 100vw, 31vw' : '(max-width:820px) 100vw, 62vw', $n++ > 0) ?></a>
 <?php endforeach ?>
     <p class="credit"><?= $n > 1 ? 'Fotos' : 'Foto' ?>: <?= $h(implode(', ', $vehicle['credit'])) ?></p>
   </div>

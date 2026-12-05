@@ -49,6 +49,6 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="einrichtung.php?bereich=kategorien">Abbrechen</a></p>
 </form>
 <?php if ($cat && !$used && !in_array((int) $cat['id'], KS_FIXED_CATEGORIES, true)): ?>
-<form class="delete" method="post" onsubmit="return confirm('Kategorie löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Kategorie löschen</button></form>
+<form class="delete" method="post" data-confirm="Kategorie löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Kategorie löschen</button></form>
 <?php elseif ($cat && $used): ?><p class="muted"><?= $used ?> Buchungen in dieser Kategorie; löschen geht daher nicht.</p><?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

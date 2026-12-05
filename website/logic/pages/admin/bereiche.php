@@ -27,7 +27,7 @@ require __DIR__ . '/../../admin.php';
   seine Seiten sind gesperrt und seine Erinnerungen ruhen. Die Daten bleiben gespeichert: wieder einschalten, und alles ist wie vorher.
   Die öffentliche Website ändert sich dadurch nicht.</p>
 <form method="post"><input type="hidden" name="token" value="<?= $h(auth_token()) ?>">
-  <ul class="items-list areas">
+  <ul class="items-list area-toggles">
 <?php foreach (FW_AREAS as $key => [$name, $text]): $isOn = !in_array($key, $off, true) ?>
     <li><label><input type="checkbox" name="on[]" value="<?= $key ?>"<?= $isOn ? ' checked' : '' ?><?= $canWrite ? '' : ' disabled' ?>>
       <span><strong><?= $h($name) ?></strong><small><?= $h($text) ?></small></span>

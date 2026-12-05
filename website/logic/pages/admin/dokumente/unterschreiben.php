@@ -9,11 +9,6 @@ if (!doc_can_sign()) { http_response_code(403); exit('Dafür fehlt das Recht zum
 $db = db();
 $personId = (int) ($_GET['person'] ?? 0);
 $person = mb_person($personId);
-if (!$person && doc_manage()) {
-    $q = $db->prepare('SELECT * FROM mb_people WHERE id = ?');
-    $q->execute([$personId]);
-    $person = $q->fetch() ?: null;
-}
 // Aus der Ablage ohne Person: Person und Dokument in einem Schritt wählen (passt das Dokument nicht zur Person, kommt die Auswahl unten noch einmal)
 if (!$person && !$personId && doc_manage()) {
     $title = 'Unterschreiben lassen';
@@ -31,20 +26,23 @@ if (!$person) { http_response_code(404); exit('Diese Person gibt es nicht.'); }
 $youth = in_array($person['division'], ['kinder', 'jugend'], true);
 $templates = array_filter(doc_templates(['declaration', 'guardian']), fn($t) => $t['kind'] === 'declaration' || $youth);
 $template = $templates[(int) ($_GET['vorlage'] ?? 0)] ?? null;
+// Minderjährige (nach Geburtsdatum, ohne Datum nach Abteilung) unterschreiben nicht selbst, sondern ihre Erziehungsberechtigten
+$minor = $person['birth_date'] ? strtotime($person['birth_date'] . ' +18 years') > time() : $youth;
+$byGuardian = $template && ($template['kind'] === 'guardian' || $minor);
 $back = ($_GET['zurueck'] ?? '') === 'ablage' && doc_manage() ? "index.php?zu=person&id={$person['id']}" : "../mitglieder/liste.php?id={$person['id']}&tab=dokumente";
 $guardian = mb_substr(trim((string) ($_POST['guardian'] ?? '')), 0, 160);
 $errors = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $template) {
     $signature = doc_signature($_POST['signature'] ?? null);
-    if ($template['kind'] === 'guardian' && $guardian === '') $errors[] = 'Bitte den Namen der/des Erziehungsberechtigten eingeben.';
+    if ($byGuardian && $guardian === '') $errors[] = 'Bitte den Namen der/des Erziehungsberechtigten eingeben.';
     elseif (empty($_POST['read'])) $errors[] = 'Bitte „Gelesen und einverstanden“ ankreuzen.';
     elseif (!$signature) $errors[] = 'Bitte unterschreiben.';
     else {
-        $data = ['Person' => mb_name($person), 'Geboren' => mb_date($person['birth_date'])] + ($template['kind'] === 'guardian' ? ['Erziehungsberechtigte/r' => $guardian] : []);
+        $data = ['Person' => mb_name($person), 'Geboren' => mb_date($person['birth_date'])] + ($byGuardian ? ['Erziehungsberechtigte/r' => $guardian] : []);
         if ($template['renew_months']) $data['Gültig bis'] = date('d.m.Y', strtotime("+{$template['renew_months']} months"));
         doc_create(['template' => $template, 'person_id' => $person['id'], 'body' => doc_fill($template['body'], doc_vars($person, null, ['erziehungsberechtigter' => $guardian ?: '…'])),
-            'data' => $data, 'signer_name' => $template['kind'] === 'guardian' ? $guardian : mb_name($person), 'signature' => $signature]);
+            'data' => $data, 'signer_name' => $byGuardian ? $guardian : mb_name($person), 'signature' => $signature]);
         $_SESSION['flash'] = "{$template['name']} ist unterschrieben.";
         header("Location: $back", true, 303);
         exit;
@@ -70,12 +68,14 @@ $open = array_column(array_map(fn($r) => ['id' => $r['template']['id'], 'label' 
 <?php else: ?>
 <form class="form wide" method="post"><?= $token ?>
   <div class="doc-text"><h3><?= $h($template['title']) ?></h3><p><?= nl2br($h(doc_fill($template['body'], doc_vars($person, null, ['erziehungsberechtigter' => $guardian ?: '(Name unten)'])))) ?></p></div>
-<?php if ($template['kind'] === 'guardian'): ?>
+<?php if ($byGuardian): ?>
+<?php if ($template['kind'] !== 'guardian'): ?>  <p class="muted"><?= $h(mb_name($person)) ?> ist minderjährig, deshalb unterschreiben die Erziehungsberechtigten.</p>
+<?php endif ?>
   <label>Name der/des Erziehungsberechtigten<input name="guardian" required maxlength="160" value="<?= $h($guardian) ?>" autocomplete="off"></label>
 <?php endif ?>
   <label class="check"><input type="checkbox" name="read" value="1" required> Gelesen und einverstanden</label>
   <div class="sign"><span class="turn">Tipp: Handy quer halten, dann ist das Feld größer.</span><canvas aria-label="Unterschrift"></canvas><input type="hidden" name="signature">
-    <span><?= $template['kind'] === 'guardian' ? 'Erziehungsberechtigte/r' : $h(mb_name($person)) ?></span><button type="button" class="link" data-clear>Neu zeichnen</button></div>
+    <span><?= $byGuardian ? 'Erziehungsberechtigte/r' : $h(mb_name($person)) ?></span><button type="button" class="link" data-clear>Neu zeichnen</button></div>
   <p class="actions"><button type="submit" class="cta">Unterschreiben</button><a href="<?= $h($back) ?>">Abbrechen</a></p>
 </form>
 <?php endif ?>

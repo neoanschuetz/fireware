@@ -38,7 +38,7 @@ const DOC_SOON_DAYS = 30;
 function doc_manage(bool $write = false): bool { return $write ? auth_can_write('dokumente') : auth_can('dokumente'); }
 function doc_items(): bool { return auth_can(['personal', 'geraete', 'dokumente']); }
 // Unterschriften einholen (Erklärungen) braucht Schreiben auf Dokumente oder die Kartei; Ausgabe/Rückgabe Schreiben auf Personal oder Inventur
-function doc_can_sign(): bool { return auth_can_write(['dokumente', 'personal', 'mitglieder', 'uebungen']); }
+function doc_can_sign(): bool { return auth_can_write(['dokumente', 'personal', 'mitglieder', 'jugend']); }
 function doc_can_issue(): bool { return auth_can_write(['personal', 'geraete']); }
 
 // ---------- Vorlagen ----------
@@ -73,8 +73,11 @@ function doc_suggest(string $kind, ?int $category): ?int {
 }
 
 // Werte der Platzhalter für eine Person, optional ein Gerät (gw_items mit category, code) und Zusätzliches
+// Anschrift und Geburtsdatum nur für Personen, die der Angemeldete in der Kartei sieht (der Gerätewart gibt aus, ohne die Kartei zu sehen);
+// ohne Angemeldeten (Werkzeuge auf der Kommandozeile) alles
 function doc_vars(array $person, ?array $item = null, array $extra = []): array {
     $user = auth_user();
+    if ($user && isset($person['id']) && !mb_person((int) $person['id'])) $person = array_diff_key($person, array_flip(['birth_date', 'street', 'zip', 'city']));
     return array_merge([
         'name' => "{$person['first_name']} {$person['last_name']}", 'vorname' => $person['first_name'], 'nachname' => $person['last_name'],
         'geburtsdatum' => mb_date($person['birth_date'] ?? null),
@@ -128,6 +131,7 @@ function doc_number(): string {
 
 // Fügt eine Zeile mit neuer Nummer ein (bei gleichzeitig vergebener Nummer noch einmal)
 function dc_insert(array $row): int {
+    if (isset($row['title'])) $row['title'] = mb_substr((string) $row['title'], 0, 160); // Spaltenbreite; Titel aus Belegnummer + Text können länger werden
     for ($try = 0; ; $try++) {
         $row['number'] = doc_number();
         if (($row['source'] ?? '') === 'signed') $row['checksum'] = doc_checksum($row);
@@ -192,33 +196,53 @@ function dc_target_label(array $d): string {
     };
 }
 
-// Sehen: die Kategorie muss für die eigene Rolle frei sein; dann alles mit dem Recht „Dokumente“, sonst wer das Zugehörige sehen darf
-// (eine Person in der Kartei, Fahrzeuge, Geräte, Einsätze). Ausgabe/Rückgabe sieht, wer Geräte ausgibt.
+// Sehen: die Kategorie muss für die eigene Rolle frei sein. Belege nur mit Kasse und Dokumente einer Person nur, wem die Kartei
+// sie zeigt (Verein und Dienst bleiben getrennt), auch mit dem Recht „Dokumente“; Nachweise zu einem Akte-Eintrag (z. B. G 26) nur,
+// wer diesen Teil der Akte sieht. Ausgabe/Rückgabe außerdem, wer Geräte ausgibt. Alles andere mit „Dokumente“, sonst wer das
+// Zugehörige pflegt oder sehen darf: Fahrzeuge, Inventur, Einsätze („Mängel melden“ allein reicht nicht für Fahrzeugschein, Verträge …).
 function doc_visible(array $d): bool {
     if (!access_allowed('dokumentart', (int) $d['category_id'])) return false;
+    $type = dc_target($d)[0];
+    if ($type === 'buchung') return auth_can('kasse');
+    if (in_array($d['kind'], ['issue', 'return'], true) && auth_can(['personal', 'geraete'])) return true;
+    if ($type === 'person') {
+        $person = mb_person((int) $d['person_id']);
+        if (!$person) return false;
+        if (empty($d['entry_id'])) return true;
+        $q = db()->prepare('SELECT kind FROM mb_entries WHERE id = ?');
+        $q->execute([$d['entry_id']]);
+        return isset(mb_tabs($person)[MB_KINDS[$q->fetchColumn()][1] ?? 'dienst']);
+    }
     if (doc_manage()) return true;
-    if (in_array($d['kind'], ['issue', 'return'], true)) return auth_can(['personal', 'geraete']);
-    return match (dc_target($d)[0]) {
-        'person' => mb_person((int) $d['person_id']) !== null,
-        'fahrzeug' => auth_can(['fahrzeuge', 'maengel', 'einsaetze']),
-        'geraet' => auth_can(['geraete', 'maengel']),
+    return match ($type) {
+        'fahrzeug' => auth_can(['fahrzeuge', 'einsaetze']),
+        'geraet' => auth_can('geraete'),
         'einsatz' => auth_can('einsaetze'),
-        'buchung' => auth_can('kasse'),
         default => false,
     };
 }
 
-// Hochladen, ändern, löschen: mit „Dokumente“ überall, sonst wer das Zugehörige pflegt
+// Hochladen, ändern, löschen: wer das Zugehörige pflegt, mit „Dokumente“ außerdem überall außer bei Belegen (nur Kasse)
+// und bei Personen, die die Kartei nicht zeigt
 function dc_can_edit(string $type, int $id = 0): bool {
+    if ($type === 'buchung') return auth_can_write('kasse') && !dc_booking_closed($id);
+    if ($type === 'person') return $id && mb_person($id) !== null && auth_can_write(['personal', 'mitglieder', 'dokumente']);
     if (doc_manage(true)) return true;
     return match ($type) {
-        'person' => $id && mb_person($id) !== null && auth_can_write(['personal', 'mitglieder']),
         'fahrzeug' => auth_can_write('fahrzeuge'),
         'geraet' => auth_can_write('geraete'),
         'einsatz' => auth_can_write('einsaetze'),
-        'buchung' => auth_can_write('kasse'),
         default => false,
     };
+}
+
+// Belege einer Buchung im abgeschlossenen Jahr bleiben, wie sie sind (Jahresabschluss der Kasse)
+function dc_booking_closed(int $id): bool {
+    require_once __DIR__ . '/kasse.php';
+    $q = db()->prepare('SELECT YEAR(date) FROM ks_bookings WHERE id = ?');
+    $q->execute([$id]);
+    $year = $q->fetchColumn();
+    return $year !== false && ks_closed((int) $year);
 }
 
 function dc_categories(): array {
@@ -322,8 +346,8 @@ function doc_pdf(array $d): never {
     $l = 20; $w = 170;
     $pdf->logo($l, 14, 50);
     $pdf->text($l + $w, 25.6, $d['number'], 9, false, 'r', .35);
-    $y = $pdf->paragraph($l, 40, $w, $d['title'], 16, true, 1.2) + 4;
-    $y = $pdf->paragraph($l, $y, $w, $d['body'], 10.5, false, 1.45) + 3;
+    $y = $pdf->paragraph($l, 40, $w, (string) $d['title'], 16, true, 1.2) + 4;
+    $y = $pdf->paragraph($l, $y, $w, (string) ($d['body'] ?? ''), 10.5, false, 1.45) + 3;
     $data = json_decode($d['data'], true) ?: [];
     if ($data) {
         $pdf->line($l, $y - 3, $l + $w, $y - 3, .2, .7);
@@ -388,8 +412,9 @@ function doc_reminders(bool $force = false): int {
         $q = db()->prepare(DC_SELECT . ' WHERE d.voided_at IS NULL AND d.valid_until IS NOT NULL AND d.valid_until <= ? AND (d.reminded IS NULL OR d.reminded <> d.valid_until)');
         $q->execute([date('Y-m-d', strtotime("+{$s['doc_valid_days']} days"))]);
         if (($due = $q->fetchAll()) && $s['doc_valid_roles']) {
-            $lines = array_map(fn($d) => "- {$d['title']} ({$d['category']}, " . dc_target_label($d) . '): ' . ($d['valid_until'] < date('Y-m-d') ? 'abgelaufen seit ' : 'gültig bis ') . mb_date($d['valid_until']), $due);
-            $sent += doc_mail($s['doc_valid_roles'], count($due) === 1 ? 'ein Dokument läuft ab' : count($due) . ' Dokumente laufen ab', "Diese Dokumente laufen ab oder sind abgelaufen:\n\n" . implode("\n", $lines));
+            // Nur die Anzahl, keine Namen (E-Mail ist unterwegs nicht sicher); welche, zeigt die Ablage
+            $sent += doc_mail($s['doc_valid_roles'], count($due) === 1 ? 'ein Dokument läuft ab' : count($due) . ' Dokumente laufen ab',
+                (count($due) === 1 ? 'Ein Dokument läuft' : count($due) . ' Dokumente laufen') . ' bald ab oder ist abgelaufen. Welche, steht in FIREWARE in der Ablage.');
             $u = db()->prepare('UPDATE documents SET reminded = valid_until WHERE id = ?');
             foreach ($due as $d) $u->execute([$d['id']]);
         }
@@ -398,8 +423,8 @@ function doc_reminders(bool $force = false): int {
         mb_setting_save('doc_last_month', date('Y-m'));
         $open = doc_required(null, true);
         if ($open && $s['doc_month_roles']) {
-            $lines = array_map(fn($r) => '- ' . mb_name($r['person']) . ': ' . $r['template']['name'] . ', ' . doc_state_label($r), $open);
-            $sent += doc_mail($s['doc_month_roles'], count($open) . ' Unterschriften fehlen oder laufen ab', "Diese Unterschriften fehlen oder müssen erneuert werden:\n\n" . implode("\n", $lines));
+            $sent += doc_mail($s['doc_month_roles'], count($open) . ' Unterschriften fehlen oder laufen ab',
+                count($open) . ' Unterschriften fehlen oder müssen erneuert werden. Bei wem, steht in FIREWARE in der Ablage.');
         }
     }
     return $sent;

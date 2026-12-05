@@ -29,11 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $go("{$incident['keyword']} ist gelöscht.");
     } else {
         $f = [
-            'date' => preg_match('~^\d{4}-\d{2}-\d{2}$~', (string) ($_POST['date'] ?? '')) ? $_POST['date'] : '',
-            'time' => preg_match('~^\d{2}:\d{2}$~', (string) ($_POST['time'] ?? '')) ? $_POST['time'] : null,
+            'date' => fw_date($_POST['date'] ?? null) ?? '',
+            'time' => fw_time($_POST['time'] ?? null),
             'keyword' => mb_substr(trim((string) ($_POST['keyword'] ?? '')), 0, 120),
             'place' => mb_substr(trim((string) ($_POST['place'] ?? '')), 0, 120),
-            'text' => trim((string) ($_POST['text'] ?? '')),
+            'text' => mb_substr(trim((string) ($_POST['text'] ?? '')), 0, 20000),
             'is_public' => ($_POST['public'] ?? '') === '1' ? 1 : 0,
         ];
         $chosen = array_values(array_intersect(array_map('intval', (array) ($_POST['vehicles'] ?? [])), array_column($cars, 'id')));
@@ -72,17 +72,18 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
     <label>Alarm um<input name="time" type="time" value="<?= $h(substr((string) $v('time'), 0, 5)) ?>"></label></div>
   <label>Stichwort<input name="keyword" required maxlength="120" list="keywords" value="<?= $h($v('keyword')) ?>" placeholder="z. B. Brand Scheune, VU mit eingeklemmter Person"<?= $incident ? '' : ' autofocus' ?>></label>
   <datalist id="keywords"><?php foreach ($keywords as $k): ?><option value="<?= $h($k) ?>"><?php endforeach ?></datalist>
-  <label>Ort<input name="place" maxlength="120" value="<?= $h($v('place')) ?>" placeholder="z. B. Mariakirchen, Kollbachstraße"></label>
+  <label>Ort<input name="place" maxlength="120" value="<?= $h($v('place')) ?>" placeholder="z. B. Mariakirchen, Kollbachstraße" aria-describedby="public-hint"></label>
 <?php if ($cars): ?>
   <fieldset class="roles"><legend>Fahrzeuge</legend>
 <?php foreach ($cars as $car): ?>    <label class="check"><input type="checkbox" name="vehicles[]" value="<?= $car['id'] ?>"<?= in_array($car['id'], $chosen, true) ? ' checked' : '' ?>> <?= $h($car['short']) ?></label>
 <?php endforeach ?>
   </fieldset>
 <?php endif ?>
-  <label>Bericht<textarea name="text" rows="4" placeholder="Freiwillig. Steht bei öffentlichen Einsätzen auf der Website."><?= $h($v('text')) ?></textarea></label>
+  <label>Bericht<textarea name="text" rows="4" placeholder="Freiwillig. Steht bei öffentlichen Einsätzen auf der Website." aria-describedby="public-hint"><?= $h($v('text')) ?></textarea></label>
   <fieldset><legend>Sichtbar</legend>
     <label class="check"><input type="radio" name="public" value="0"<?= $public ? '' : ' checked' ?>> Intern – nur hier in FIREWARE</label>
     <label class="check"><input type="radio" name="public" value="1"<?= $public ? ' checked' : '' ?>> Öffentlich – auch auf der Website</label>
+    <small class="muted" id="public-hint">Öffentlich: Ort, Bericht und Bilder ohne Namen, Hausnummern, Kennzeichen oder Verletzungen von Betroffenen; als Ort reicht der Ortsteil oder die Straße.</small>
   </fieldset>
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="index.php">Abbrechen</a></p>
 </form>
@@ -90,14 +91,14 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 <h2>Bilder<?php if (auth_can_write('galerie')): ?> <a class="add" data-dialog href="../galerie/waehlen.php?einsatz=<?= $incident['id'] ?>"><?= icon('plus') ?>Bilder hinzufügen</a><?php endif ?></h2>
 <?php if ($images): ?>
 <ul class="shots">
-<?php foreach ($images as $img): ?>  <li><img src="../../assets/galerie/<?= $h($img['name']) ?>-klein.jpg" alt="" loading="lazy"><form method="post"><?= $token ?><input type="hidden" name="image" value="<?= $h($img['name']) ?>"><button type="submit" name="action" value="unimage" class="link">entfernen</button></form></li>
+<?php foreach ($images as $img): ?>  <li><img src="<?= $h(gl_url($img['name'], '../../', true)) ?>" alt="" loading="lazy"><form method="post"><?= $token ?><input type="hidden" name="image" value="<?= $h($img['name']) ?>"><button type="submit" name="action" value="unimage" class="link">entfernen</button></form></li>
 <?php endforeach ?>
 </ul>
-<?php else: ?><p class="muted">Keine Bilder.<?= auth_can_write('galerie') ? '' : ' Bilder hinzufügen kann, wer in der Galerie schreiben darf.' ?> Bei öffentlichen Einsätzen stehen sie auch auf der Website; im Einsatzbericht immer.</p><?php endif ?>
+<?php else: ?><p class="muted">Keine Bilder.<?= auth_can_write('galerie') ? '' : ' Bilder hinzufügen kann, wer in der Galerie schreiben darf.' ?> Bei öffentlichen Einsätzen stehen sie auch auf der Website (dann keine erkennbaren Betroffenen, Kennzeichen oder Hausnummern); im Einsatzbericht immer.</p><?php endif ?>
 <?php require_once __DIR__ . '/../../../dokumente.php' ?>
 <h2>Dokumente<?php if (dc_can_edit('einsatz', $incident['id'])): ?> <a class="add" data-dialog href="../dokumente/bearbeiten.php?neu&amp;einsatz=<?= $incident['id'] ?>&amp;zurueck=einsatz"><?= icon('plus') ?>Hochladen</a><?php endif ?></h2>
 <?= dc_mini(dc_list('d.incident_id = ?', [$incident['id']]), '../') ?>
 <p><a class="more" href="pdf.php?id=<?= $incident['id'] ?>" target="_blank">Einsatzbericht als PDF</a></p>
-<form class="delete" method="post" onsubmit="return confirm('Einsatz löschen? Fahrten im Fahrtenbuch bleiben, nur ohne Verweis.')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Einsatz löschen</button></form>
+<form class="delete" method="post" data-confirm="Einsatz löschen? Fahrten im Fahrtenbuch bleiben, nur ohne Verweis."><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Einsatz löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>
