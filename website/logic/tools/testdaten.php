@@ -6,16 +6,20 @@
 // Prüfungen in allen Ständen (fällig, überfällig, Entwurf, freigegeben) und Mängel. Beladung beispielhaft, nicht echt.
 // Kartei: erfundene Personen in allen Abteilungen mit Lehrgängen, Atemschutz-Fristen in allen Zuständen, Ehrungen, ausgegebener Ausrüstung.
 // Kasse: Barkasse und Girokonto mit Buchungen und Belegen über zwei Jahre, Zahlungsdaten mit Mandaten, Beiträge, eine Lastschrift.
-// Termine: Monatsübungen, Jugend, Verein, intern und vergangen. Fahrzeuge: TSF-W und MTW mit ihrem Standort verknüpft, HU-Termine, erfundene Einsätze und Fahrten (die Fahrzeuge selbst kommen aus migrations/0001).
+// Termine: Monatsübungen, Jugend, Verein, intern und vergangen. Fahrzeuge: TSF-W und MTW mit ihrem Standort verknüpft, HU-Termine, erfundene Einsätze und Fahrten (die Fahrzeuge selbst kommen aus tools/testdaten-grunddaten.sql).
 if (PHP_SAPI !== 'cli') exit;
 // Nur auf dem eigenen Rechner: dort gibt es logic/.env.local. Auf dem Server würde --neu alle Daten löschen.
 if (!is_file(__DIR__ . '/../.env.local')) exit("Abbruch: Testdaten nur lokal (logic/.env.local fehlt).\n");
+// Und nur gegen eine Datenbank auf diesem Rechner, auch wenn .env.local versehentlich auf einen Server zeigt
+if (!in_array((require __DIR__ . '/../config.php')['db']['host'] ?? '', ['localhost', '127.0.0.1', '::1'], true)) exit("Abbruch: Testdaten nur mit lokaler Datenbank (DB_HOST).\n");
 $_SERVER['SCRIPT_FILENAME'] = __DIR__ . '/../pages/admin/geraete/index.php';
 $_SERVER['HTTP_HOST'] = 'localhost:8017';
 require __DIR__ . '/../geraete.php';
 require __DIR__ . '/../dokumente.php';
 require __DIR__ . '/../kasse.php';
 $db = db();
+// Beispiel-Grunddaten (Rollen, Auswahllisten, Vorlagen, Fahrzeuge, Kategorien), auf die die Testdaten aufbauen
+foreach (array_filter(array_map('trim', explode(";\n", file_get_contents(__DIR__ . '/testdaten-grunddaten.sql')))) as $sql) $db->exec($sql);
 
 if (in_array('--neu', $argv, true)) {
     foreach (['ils_cases', 'gw_inventory_items', 'gw_inventories', 'gw_defects', 'gw_inspections', 'gw_item_templates', 'gw_templates', 'gw_codes'] as $t) $db->exec("DELETE FROM $t");
@@ -39,7 +43,7 @@ if (in_array('--neu', $argv, true)) {
 }
 
 // Testrolle, die alles nur lesen darf (zum Prüfen der Lese-/Schreibrechte), Nummer 50, damit sie keiner echten Rolle in die Quere kommt
-$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie')
+$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,jugend')
     ON DUPLICATE KEY UPDATE permissions = VALUES(permissions), read_permissions = VALUES(read_permissions)");
 
 // Testkonten

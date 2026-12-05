@@ -1,2 +1,4 @@
 # Nicht im Release-ZIP (git archive in .github/workflows/release.yml): nur für die Entwicklung
 website/logic/tools/vorschau export-ignore
+website/logic/tools/testdaten.php export-ignore
+website/logic/tools/testdaten-grunddaten.sql export-ignore
