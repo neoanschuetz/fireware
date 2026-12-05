@@ -1,4 +1,4 @@
-// Passkeys im Browser: passkeyLogin(adresse, token, {keep}) meldet an, passkeyCreate(adresse, token, name) richtet einen ein.
+// Passkeys im Browser: passkeyLogin(adresse, token, {keep}) meldet an, passkeyCreate(adresse, token, name, {confirm: passwort}) richtet einen ein.
 // Die Gegenseite ist pages/passkey.php; beide werfen einen Error mit lesbarem Text, wenn etwas nicht klappt.
 const pkB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const pkBin = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -17,8 +17,8 @@ async function passkeyLogin(url, token, extra = {}) {
   return pkPost(url, {...extra, action: 'login', token, id: pkB64(cred.rawId), clientDataJSON: pkB64(r.clientDataJSON), authenticatorData: pkB64(r.authenticatorData), signature: pkB64(r.signature)});
 }
 
-async function passkeyCreate(url, token, label) {
-  const o = await pkPost(url, {action: 'create-options', token});
+async function passkeyCreate(url, token, label, extra = {}) {
+  const o = await pkPost(url, {...extra, action: 'create-options', token});
   o.challenge = pkBin(o.challenge);
   o.user.id = pkBin(o.user.id);
   o.excludeCredentials = o.excludeCredentials.map(c => ({...c, id: pkBin(c.id)}));

@@ -41,21 +41,25 @@ function tm_roles_save(int $id, array $roleIds): void {
     foreach (array_unique(array_map('intval', $roleIds)) as $r) $q->execute([$id, $r]);
 }
 
-// Der Abo-Link eines Kontos; $new = neuer Link, der alte gilt danach nicht mehr
-function tm_feed_token(int $userId, bool $new = false): string {
-    $q = db()->prepare('SELECT token FROM tm_feeds WHERE user_id = ?');
-    $q->execute([$userId]);
-    $token = $q->fetchColumn();
-    if ($token && !$new) return $token;
+// Neuer Abo-Schlüssel eines Kontos (der alte gilt danach nicht mehr). Gespeichert wird nur der Hash: zeigen lässt er sich nur jetzt.
+function tm_feed_token(int $userId): string {
     $token = bin2hex(random_bytes(16));
-    db()->prepare('INSERT INTO tm_feeds (user_id, token) VALUES (?, ?) ON DUPLICATE KEY UPDATE token = VALUES(token), created_at = NOW(), last_used = NULL')->execute([$userId, $token]);
+    db()->prepare('INSERT INTO tm_feeds (user_id, token_hash) VALUES (?, ?) ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash), created_at = NOW(), last_used = NULL')
+        ->execute([$userId, hash('sha256', $token)]);
     return $token;
+}
+
+// Hat das Konto einen Abo-Link? created_at, last_used oder null
+function tm_feed_info(int $userId): ?array {
+    $q = db()->prepare('SELECT created_at, last_used FROM tm_feeds WHERE user_id = ?');
+    $q->execute([$userId]);
+    return $q->fetch() ?: null;
 }
 
 function tm_feed_user(string $token): ?array {
     if (!preg_match('~^[0-9a-f]{32}$~', $token)) return null;
-    $q = db()->prepare('SELECT u.id, u.role_id FROM tm_feeds f JOIN users u ON u.id = f.user_id WHERE f.token = ?');
-    $q->execute([$token]);
+    $q = db()->prepare('SELECT u.id, u.role_id FROM tm_feeds f JOIN users u ON u.id = f.user_id WHERE f.token_hash = ?');
+    $q->execute([hash('sha256', $token)]);
     $user = $q->fetch() ?: null;
     if ($user) db()->prepare('UPDATE tm_feeds SET last_used = NOW() WHERE user_id = ?')->execute([$user['id']]);
     return $user;

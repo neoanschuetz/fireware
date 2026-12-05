@@ -4,7 +4,9 @@
 require_once __DIR__ . '/db.php';
 
 const AUTH_IDLE = 2 * 3600;     // nach so vielen Sekunden ohne Aufruf ist man abgemeldet
-const AUTH_TRIES = 5;           // so viele Fehlversuche je Gerät ...
+const AUTH_MAX = 12 * 3600;     // und spätestens so lange nach der Anmeldung („angemeldet bleiben“ meldet dann neu an)
+const AUTH_TRIES = 10;          // so viele Fehlversuche je Konto (Passwort oder Code) ...
+const AUTH_IP_TRIES = 30;       // ... oder je Gerät, gleich bei welchem Konto, ...
 const AUTH_LOCK = 15;           // ... sperren die Anmeldung so viele Minuten
 const AUTH_KEEP_DAYS = 30;      // „angemeldet bleiben“: so lange gilt der Schlüssel im Cookie (ab der Anmeldung, nicht verlängert)
 const AUTH_KEEP_COOKIE = 'ffm_keep';
@@ -16,7 +18,7 @@ session_cache_limiter('');
 session_start();
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
-if (isset($_SESSION['user']) && time() - ($_SESSION['seen'] ?? 0) > AUTH_IDLE) auth_logout();
+if (isset($_SESSION['user']) && (time() - ($_SESSION['seen'] ?? 0) > AUTH_IDLE || time() - ($_SESSION['started'] ??= time()) > AUTH_MAX)) auth_logout();
 if (isset($_SESSION['user'])) $_SESSION['seen'] = time();
 // Abgelaufene oder fehlende Sitzung, aber „angemeldet bleiben“ gewählt: mit dem Schlüssel aus dem Cookie wieder anmelden
 if (!isset($_SESSION['user']) && isset($_COOKIE[AUTH_KEEP_COOKIE])) auth_restore();
@@ -32,10 +34,19 @@ function auth_user(): ?array {
     static $user = false;
     if ($user !== false) return $user;
     if (!isset($_SESSION['user'])) return $user = null;
-    $q = db()->prepare('SELECT u.id, u.email, u.name, r.id AS role_id, r.name AS role, r.permissions, r.read_permissions FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?');
-    $q->execute([$_SESSION['user']]);
+    $sql = 'SELECT u.id, u.email, u.name, r.id AS role_id, r.name AS role, r.permissions, r.read_permissions%s FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?';
+    try {
+        $q = db()->prepare(sprintf($sql, ', u.session_epoch'));
+        $q->execute([$_SESSION['user']]);
+    } catch (PDOException) { // Migration 0009 fehlt noch
+        $q = db()->prepare(sprintf($sql, ''));
+        $q->execute([$_SESSION['user']]);
+    }
     $user = $q->fetch() ?: null;
     if ($user === null) { auth_logout(); return null; } // inzwischen gelöscht
+    // Passwort neu, zurückgesetzt oder „überall abmelden“ nach dieser Anmeldung: Sitzung gilt nicht mehr
+    if ((int) ($user['session_epoch'] ?? 0) !== (int) ($_SESSION['epoch'] ?? 0)) { auth_logout(); return $user = null; }
+    unset($user['session_epoch']);
     // permissions = darf schreiben (und lesen), readable = darf mindestens lesen
     $user['permissions'] = $user['permissions'] === '' ? [] : explode(',', $user['permissions']);
     $user['readable'] = array_values(array_unique(array_merge($user['permissions'], $user['read_permissions'] === '' ? [] : explode(',', $user['read_permissions']))));
@@ -69,18 +80,25 @@ function auth_token(): string {
 }
 
 function auth_token_ok(): bool {
+    // Über post_max_size verwirft PHP das ganze Formular samt Token: dann ist die Datei zu groß, nicht die Seite zu lange offen
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$_POST && !$_FILES && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > auth_ini_bytes('post_max_size')) {
+        http_response_code(413);
+        exit('Die Datei ist zu groß (höchstens ' . ini_get('post_max_size') . 'B je Speichern). Bitte zurückgehen und eine kleinere Datei wählen.');
+    }
     return is_string($_POST['token'] ?? null) && hash_equals(auth_token(), $_POST['token']);
+}
+// „8M“, „512K“, „1G“ aus php.ini in Bytes (0 = keine Grenze)
+function auth_ini_bytes(string $key): int {
+    $v = trim((string) ini_get($key));
+    $n = (int) $v;
+    return match (strtoupper(substr($v, -1))) { 'G' => $n << 30, 'M' => $n << 20, 'K' => $n << 10, default => $n } ?: PHP_INT_MAX;
 }
 
 // Gibt den Fehlertext zurück oder null bei Erfolg
 // $keep: „angemeldet bleiben“ angekreuzt; gilt, sobald die Anmeldung vollständig ist (auth_start)
 function auth_login(string $email, string $password, bool $keep = false): ?string {
-    $ip = hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '');
+    if (auth_locked($email)) return 'Zu viele Fehlversuche. Bitte in einer Viertelstunde noch einmal versuchen.';
     $db = db();
-    $db->prepare('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL ? MINUTE')->execute([AUTH_LOCK]);
-    $q = $db->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip_hash = ?');
-    $q->execute([$ip]);
-    if ($q->fetchColumn() >= AUTH_TRIES) return 'Zu viele Fehlversuche. Bitte in einer Viertelstunde noch einmal versuchen.';
 
     $q = $db->prepare('SELECT id, password_hash FROM users WHERE email = ?');
     $q->execute([$email]);
@@ -88,20 +106,69 @@ function auth_login(string $email, string $password, bool $keep = false): ?strin
     // Auch bei unbekannter Adresse wird gerechnet, damit die Antwortzeit nicht verrät, ob es sie gibt
     $ok = password_verify($password, $user['password_hash'] ?? '$2y$12$' . str_repeat('x', 53)) && $user;
     if (!$ok) {
-        $db->prepare('INSERT INTO login_attempts (ip_hash) VALUES (?)')->execute([$ip]);
+        auth_failed($email);
         return 'E-Mail oder Passwort stimmt nicht.';
     }
     if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
         $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
     }
-    $db->prepare('DELETE FROM login_attempts WHERE ip_hash = ?')->execute([$ip]);
     // Zum Testen ohne zweiten Faktor (TWO_FACTOR=aus in logic/.env): Passwort reicht
-    if (!auth_two_factor()) { $_SESSION['keep_wanted'] = $keep; auth_start($user['id']); return null; }
+    if (!auth_two_factor()) { auth_succeeded($email); $_SESSION['keep_wanted'] = $keep; auth_start($user['id']); return null; }
     // Das Passwort allein reicht nicht: angemeldet ist man erst nach dem zweiten Faktor (auth_second)
-    session_regenerate_id(true);
-    $_SESSION = ['pending' => [$user['id'], time(), 0], 'token' => bin2hex(random_bytes(32)), 'back' => $_SESSION['back'] ?? null, 'keep_wanted' => $keep];
+    auth_begin_second((int) $user['id'], $keep);
     if (!auth_pending()['totp_secret']) auth_send_code();
     return null;
+}
+
+// Zweiter Schritt der Anmeldung beginnt (login.php fragt dann den Code ab)
+function auth_begin_second(int $id, bool $keep): void {
+    session_regenerate_id(true);
+    $_SESSION = ['pending' => [$id, time(), 0], 'token' => bin2hex(random_bytes(32)), 'back' => $_SESSION['back'] ?? null, 'keep_wanted' => $keep];
+}
+
+// Vor heiklen Änderungen am eigenen Konto (Authenticator entfernen, Passkey oder MCP-Schlüssel anlegen) das Passwort noch einmal abfragen.
+// Fehlversuche zählen wie bei der Anmeldung. Gibt den Fehlertext zurück oder null.
+function auth_confirm(array $user, string $password): ?string {
+    if (auth_locked($user['email'])) return 'Zu viele Fehlversuche. Bitte in einer Viertelstunde noch einmal versuchen.';
+    $q = db()->prepare('SELECT password_hash FROM users WHERE id = ?');
+    $q->execute([$user['id']]);
+    if (password_verify($password, (string) $q->fetchColumn())) return null;
+    auth_failed($user['email']);
+    return 'Das Passwort stimmt nicht.';
+}
+
+// Fehlversuche zählen je Gerät (IP) und je Konto (E-Mail), beides nur als Hash. Ein eigenes Konto setzt so nicht die Zählung
+// für fremde zurück, und ein Fremder sperrt mit ein paar Versuchen nicht gleich das ganze Gerätehaus-WLAN.
+function auth_attempt_keys(string $email): array {
+    return [auth_hash($_SERVER['REMOTE_ADDR'] ?? ''), auth_hash('konto:' . mb_strtolower(trim($email)))];
+}
+// Hash für IP-Adresse bzw. Konto der Fehlversuche: mit SECRET_KEY (HMAC) nicht zurückzurechnen; ohne Schlüssel einfacher SHA-256
+function auth_hash(string $value): string {
+    $key = fw_secret_key();
+    return $key ? hash_hmac('sha256', $value, $key) : hash('sha256', $value);
+}
+// Abgelaufene Fehlversuche löschen; beim Anmelden und täglich im Cronjob (tools/erinnerungen.php, pages/cron.php)
+function auth_attempts_cleanup(): void {
+    db()->prepare('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL ? MINUTE')->execute([AUTH_LOCK]);
+}
+
+function auth_locked(string $email): bool {
+    [$ip, $account] = auth_attempt_keys($email);
+    $db = db();
+    auth_attempts_cleanup();
+    $q = $db->prepare('SELECT COALESCE(SUM(ip_hash = ?), 0), COALESCE(SUM(account_hash = ?), 0) FROM login_attempts WHERE ip_hash = ? OR account_hash = ?');
+    $q->execute([$ip, $account, $ip, $account]);
+    [$byIp, $byAccount] = $q->fetch(PDO::FETCH_NUM);
+    return $byIp >= AUTH_IP_TRIES || $byAccount >= AUTH_TRIES;
+}
+
+function auth_failed(string $email): void {
+    db()->prepare('INSERT INTO login_attempts (ip_hash, account_hash) VALUES (?, ?)')->execute(auth_attempt_keys($email));
+}
+
+// Erst nach vollständiger Anmeldung (auch zweiter Faktor) und nur für dieses Konto
+function auth_succeeded(string $email): void {
+    db()->prepare('DELETE FROM login_attempts WHERE account_hash = ?')->execute([auth_attempt_keys($email)[1]]);
 }
 
 // ---------- Zweiter Faktor ----------
@@ -121,12 +188,19 @@ function auth_pending(): ?array {
     if (!$id || time() - $time > AUTH_SECOND_TIME || $tries >= AUTH_SECOND_TRIES) return null;
     $q = db()->prepare('SELECT id, email, totp_secret, totp_last FROM users WHERE id = ?');
     $q->execute([$id]);
-    return $q->fetch() ?: null;
+    $user = $q->fetch();
+    if (!$user) return null;
+    // Nicht zu entschlüsseln (SECRET_KEY fehlt oder geändert): dann wie ohne App, Code per E-Mail
+    $user['stored_secret'] = $user['totp_secret'];
+    $user['totp_secret'] = fw_unseal($user['totp_secret']);
+    return $user;
 }
 
 function auth_send_code(): bool {
     $user = auth_pending();
-    if (!$user) return false;
+    // Mit Authenticator-App gilt nur deren Code: ein Code per E-Mail ließe jeden mit Zugriff aufs Postfach herein (Passwort-Link + Mail-Code).
+    // Handy verloren: der Admin setzt die App unter Admin › Benutzer zurück, danach kommt der Code wieder per E-Mail.
+    if (!$user || $user['totp_secret']) return false;
     $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     $_SESSION['mailcode'] = [password_hash($code, PASSWORD_DEFAULT), time()];
     require_once __DIR__ . '/mail.php';
@@ -138,20 +212,49 @@ function auth_send_code(): bool {
 function auth_second(string $code, bool $byMail): ?string {
     $user = auth_pending();
     if (!$user) { unset($_SESSION['pending']); return 'Die Zeit ist abgelaufen. Bitte noch einmal mit Passwort anmelden.'; }
+    // Falsche Codes zählen beim Konto mit: neu anmelden setzt die fünf Versuche je Sitzung zurück, die Sperre des Kontos nicht
+    if (auth_locked($user['email'])) { unset($_SESSION['pending']); return 'Zu viele Fehlversuche. Bitte in einer Viertelstunde noch einmal versuchen.'; }
     $_SESSION['pending'][2]++;
     $code = preg_replace('/\D/', '', $code);
-    if ($byMail || !$user['totp_secret']) {
+    if (!$user['totp_secret']) { // ohne App: Code per E-Mail ($byMail zählt nur dann)
         [$hash, $time] = $_SESSION['mailcode'] ?? ['', 0];
         $ok = $hash && time() - $time <= AUTH_SECOND_TIME && password_verify($code, $hash);
     } else {
         $step = totp_verify($user['totp_secret'], $code, (int) $user['totp_last']);
         $ok = $step !== null;
-        if ($ok) db()->prepare('UPDATE users SET totp_last = ? WHERE id = ?')->execute([$step, $user['id']]);
+        // Alte Klartext-Schlüssel werden dabei verschlüsselt, sobald SECRET_KEY gesetzt ist
+        if ($ok) db()->prepare('UPDATE users SET totp_last = ?, totp_secret = ? WHERE id = ?')->execute([$step, fw_is_sealed($user['stored_secret']) ? $user['stored_secret'] : fw_seal($user['totp_secret']), $user['id']]);
     }
-    if (!$ok) return $_SESSION['pending'][2] >= AUTH_SECOND_TRIES ? 'Zu viele falsche Codes. Bitte noch einmal mit Passwort anmelden.' : 'Der Code stimmt nicht.';
+    if (!$ok) {
+        auth_failed($user['email']);
+        return $_SESSION['pending'][2] >= AUTH_SECOND_TRIES ? 'Zu viele falsche Codes. Bitte noch einmal mit Passwort anmelden.' : 'Der Code stimmt nicht.';
+    }
+    auth_succeeded($user['email']);
     unset($_SESSION['mailcode']);
     auth_start($user['id']);
     return null;
+}
+
+// Geheimnisse in der Datenbank (Authenticator-Schlüssel) mit SECRET_KEY aus logic/.env verschlüsseln: „enc:“ + base64(Nonce + Box).
+// Ohne SECRET_KEY bleibt es Klartext; alte Klartext-Werte gelten weiter. Nicht zu öffnen (Schlüssel fehlt/falsch) = null.
+function fw_secret_key(): ?string {
+    static $key;
+    $key ??= (string) ((require __DIR__ . '/config.php')['secret_key'] ?? '');
+    return $key === '' ? null : sodium_crypto_generichash($key, '', SODIUM_CRYPTO_SECRETBOX_KEYBYTES);
+}
+function fw_is_sealed(?string $v): bool { return $v !== null && str_starts_with($v, 'enc:'); }
+function fw_seal(string $plain): string {
+    if (!$key = fw_secret_key()) return $plain;
+    $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+    return 'enc:' . base64_encode($nonce . sodium_crypto_secretbox($plain, $nonce, $key));
+}
+function fw_unseal(?string $stored): ?string {
+    if (!fw_is_sealed($stored)) return $stored;
+    $raw = base64_decode(substr($stored, 4), true);
+    $key = fw_secret_key();
+    if (!$key || $raw === false || strlen($raw) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) return null;
+    $plain = sodium_crypto_secretbox_open(substr($raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), $key);
+    return $plain === false ? null : $plain;
 }
 
 // TOTP nach RFC 6238 (30 Sekunden, 6 Ziffern, SHA-1), wie Google/Microsoft Authenticator, 2FAS, Aegis …
@@ -187,7 +290,8 @@ function auth_start(int $id): void {
     $keep = !empty($_SESSION['keep_wanted']);
     db()->prepare('UPDATE users SET last_login = NOW() WHERE id = ?')->execute([$id]);
     session_regenerate_id(true);
-    $_SESSION = ['user' => $id, 'seen' => time(), 'token' => bin2hex(random_bytes(32)), 'back' => $_SESSION['back'] ?? null];
+    $_SESSION = ['user' => $id, 'seen' => time(), 'started' => time(), 'epoch' => auth_epoch($id), 'token' => bin2hex(random_bytes(32)), 'back' => $_SESSION['back'] ?? null];
+    fw_audit('anmeldung', '', null, $id);
     if ($keep) auth_remember($id);
 }
 
@@ -230,10 +334,25 @@ function auth_forget(): void {
     auth_keep_cookie('', 1);
 }
 
-// Alle Geräte eines Benutzers abmelden, auf Wunsch außer diesem (z. B. nach einem neuen Passwort)
-function auth_forget_user(int $id, bool $exceptThis = false): void {
+// Alle Geräte eines Benutzers abmelden, auf Wunsch außer diesem (z. B. nach einem neuen Passwort): „angemeldet bleiben“ und laufende Sitzungen
+function auth_end_sessions(int $id, bool $exceptThis = false): void {
     $q = db()->prepare('DELETE FROM auth_remember WHERE user_id = ? AND selector <> ?');
     $q->execute([$id, $exceptThis ? (string) ($_SESSION['kept'] ?? '') : '']);
+    try {
+        db()->prepare('UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?')->execute([$id]);
+    } catch (PDOException) { return; } // Migration 0009 fehlt noch
+    if ($exceptThis && ($_SESSION['user'] ?? 0) === $id) $_SESSION['epoch'] = auth_epoch($id);
+}
+
+// Stand der Sitzungs-Epoche (users.session_epoch, Migration 0009)
+function auth_epoch(int $id): int {
+    try {
+        $q = db()->prepare('SELECT session_epoch FROM users WHERE id = ?');
+        $q->execute([$id]);
+        return (int) $q->fetchColumn();
+    } catch (PDOException) {
+        return 0;
+    }
 }
 
 function auth_kept_devices(int $id): int {
@@ -280,12 +399,23 @@ function auth_require(string $login, ?string $permission = null): array {
     $script = realpath($_SERVER['SCRIPT_FILENAME'] ?? '') ?: '';
     $pages = realpath(__DIR__ . '/pages/admin');
     if ($pages && str_starts_with($script, $pages . DIRECTORY_SEPARATOR) && !fw_page_on(str_replace('\\', '/', substr($script, strlen($pages) + 1)))) {
-        http_response_code(404);
-        exit('Dieser Bereich ist abgeschaltet. Ein Admin kann ihn unter Admin › Bereiche wieder einschalten.');
+        auth_deny('Dieser Bereich ist abgeschaltet. Ein Admin kann ihn unter Admin › Bereiche wieder einschalten.', 404);
     }
-    if ($permission !== null && !auth_can($permission)) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+    if ($permission !== null && !auth_can($permission)) auth_deny();
     if ($permission !== null) auth_require_write($permission);
     return $user;
+}
+
+// Abweisen mit Menü und Weg zurück; Formular-Posts und schon begonnene Seiten bekommen nur den Text
+function auth_deny(string $text = 'Dafür fehlt die Berechtigung.', int $code = 403): never {
+    http_response_code($code);
+    $user = auth_user();
+    if ($user === null || $_SERVER['REQUEST_METHOD'] !== 'GET' || headers_sent() || function_exists('fw_explorer')) exit($text);
+    $title = $code === 404 ? 'Bereich abgeschaltet' : 'Keine Berechtigung';
+    require __DIR__ . '/admin.php';
+    echo '<p class="lead">' . htmlspecialchars($text) . '</p><p><a href="' . ($app ?: './') . '">Zum Start von FIREWARE</a></p>';
+    require __DIR__ . '/footer.php';
+    exit;
 }
 
 // Alle Rechte (Werte der Spalten roles.permissions = schreiben, roles.read_permissions = lesen) mit Namen und Erklärung
@@ -297,7 +427,8 @@ const AUTH_RIGHTS = [
     'maengel'    => ['Mängel melden', 'Geräte ansehen und Mängel melden'],
     'mitglieder' => ['Mitglieder: Verein', 'Kartei mit Stammdaten und Vereinsdaten'],
     'personal'   => ['Mitglieder: Dienst', 'Kartei mit Stammdaten und Dienstakte, Übungs-/Einsatzliste'],
-    'uebungen'   => ['Jugendfeuerwehr', 'Übungen und Videos, in der Kartei nur Kinder und Jugend'],
+    'jugend'     => ['Mitglieder: Jugend', 'Kartei nur mit Kinder- und Jugendfeuerwehr: Stammdaten, Dienstakte, Übungs-/Einsatzliste der Jugend'],
+    'uebungen'   => ['Jugendfeuerwehr', 'Übungen und Videos der Jugend'],
     'dokumente'  => ['Dokumente', 'Vorlagen, offene und unterschriebene Dokumente aller Personen'],
     'galerie'    => ['Galerie', 'Bilder hochladen und verwalten, in Textseiten, Fahrzeugen und Einsätzen verwenden (Alben je nach Rolle)'],
     'einsaetze'  => ['Einsätze', 'Einsätze anlegen, mit Fahrzeugen; öffentliche stehen auf der Website'],
@@ -308,55 +439,8 @@ const AUTH_RIGHTS = [
     'mcp'        => ['MCP-Zugang', 'Schlüssel für Claude anlegen: Altdaten als Import-Stapel einreichen (übernehmen braucht das Recht des Bereichs); nur Schreiben wirkt'],
 ];
 
-// ---------- Bereiche an- und abschalten (Admin › Bereiche, pages/admin/bereiche.php) ----------
-// Ein abgeschalteter Bereich fehlt in Menü und Start, seine Seiten (Pfade ab pages/admin/, Ordner mit /) antworten
-// „abgeschaltet“, und seine eigenen Rechte gelten für niemanden – damit verschwinden auch Knöpfe und Verweise anderswo,
-// die diese Rechte prüfen. Rechte, die sich Bereiche teilen (maengel, uebungen), bleiben. Die öffentliche Website bleibt, wie sie ist.
-// Name, Erklärung, Seiten, eigene Rechte
-const FW_AREAS = [
-    'einsaetze'       => ['Einsätze', 'Einsätze erfassen, Einsatzberichte', ['einsaetze/'], ['einsaetze']],
-    'fahrzeuge'       => ['Fahrzeuge', 'Fahrzeuge mit Fahrtenbuch, Außer-Dienst-Meldung und Website-Seite', ['fahrzeuge/'], ['fahrzeuge']],
-    'jugendfeuerwehr' => ['Jugendfeuerwehr', 'Übungen und Videos der Jugend (die Kartei der Jugend bleibt bei „Mitglieder“)', ['jugendfeuerwehr/'], []],
-    'mitglieder'      => ['Mitglieder', 'Kartei, Auswertungen, Übungs-/Einsatzliste, Kataloge', ['mitglieder/'], ['mitglieder', 'personal']],
-    'termine'         => ['Termine', 'Übungen, Termine und Veranstaltungen', ['termine/'], ['termine']],
-    'kasse'           => ['Kasse', 'Kassenbuch, Mitgliedsbeiträge, Kontoauszug, Jahresabschluss', ['kasse/'], ['kasse']],
-    'inhalte'         => ['Textseiten', 'Texte der Website bearbeiten', ['inhalte/'], ['inhalte']],
-    'galerie'         => ['Galerie', 'Bilder hochladen und verwalten', ['galerie/'], ['galerie']],
-    'dokumente'       => ['Dokumente', 'Zentrale Ablage mit Vorlagen und Kategorien (Dokumente an Personen, Fahrzeugen, Geräten und Belege bleiben)',
-        ['dokumente/index.php', 'dokumente/vorlagen.php', 'dokumente/kategorien.php', 'dokumente/ungueltig.php'], ['dokumente']],
-    'inventur'        => ['Inventur', 'Geräte, Standorte, Prüfungen, Mängel, Inventuren, QR-Etiketten, 3D-Modell', ['geraete/'], ['geraete']],
-];
-// Seiten, die in einem Bereichsordner liegen, aber auch anderswo gebraucht werden: bleiben immer erreichbar
-const FW_AREAS_KEEP = ['geraete/ils.php']; // ILS-Meldung, auch für Fahrzeuge außer Dienst
-
-// Die abgeschalteten Bereiche (gespeichert in gw_settings unter 'areas_off')
-function fw_areas_off(): array {
-    static $off = null;
-    if ($off !== null) return $off;
-    try {
-        $v = db()->query("SELECT value FROM gw_settings WHERE name = 'areas_off'")->fetchColumn();
-    } catch (PDOException) { $v = false; } // Tabelle fehlt noch (frische Installation): alles an
-    return $off = array_values(array_intersect(array_filter(explode(',', (string) $v), 'strlen'), array_keys(FW_AREAS)));
-}
-
-function fw_areas_save(array $off): void {
-    db()->prepare("REPLACE INTO gw_settings (name, value) VALUES ('areas_off', ?)")->execute([implode(',', array_intersect($off, array_keys(FW_AREAS)))]);
-}
-
-function fw_area_on(string $area): bool { return !in_array($area, fw_areas_off(), true); }
-
-// Gehört die Seite (Pfad ab pages/admin/, z. B. kasse/index.php) zu einem abgeschalteten Bereich?
-function fw_page_on(string $path): bool {
-    $path = strtok($path, '?');
-    if (in_array($path, FW_AREAS_KEEP, true)) return true;
-    foreach (fw_areas_off() as $a) foreach (FW_AREAS[$a][2] as $p) if ($path === $p || (str_ends_with($p, '/') && str_starts_with($path, $p))) return false;
-    return true;
-}
-
-// Rechte abgeschalteter Bereiche
-function fw_rights_off(): array {
-    return array_merge([], ...array_map(fn($a) => FW_AREAS[$a][3], fw_areas_off()));
-}
+// Bereiche an- und abschalten: logic/bereiche.php
+require_once __DIR__ . '/bereiche.php';
 
 // ---------- Zugriff auf einzelne Dinge nach Rolle (Tabelle role_access), für jede Anwendung gleich ----------
 // $kind sagt, was gemeint ist (z. B. 'album'), $id welches. Ohne Eintrag dürfen alle, die das Recht der Anwendung haben;

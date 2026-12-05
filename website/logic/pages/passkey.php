@@ -15,9 +15,14 @@ switch ($in['action'] ?? '') {
         $reply($error ? ['error' => $error] : ['next' => auth_next('admin/')], $error ? 401 : 200);
     case 'create-options':
         if (!$user) $reply(['error' => 'Bitte zuerst anmelden.'], 401);
+        // Ein Passkey ist wie ein zweites Passwort: nur mit dem aktuellen Passwort; die Bestätigung gilt 5 Minuten für 'create'
+        if ($error = auth_confirm($user, (string) ($in['confirm'] ?? ''))) $reply(['error' => $error], 403);
+        $_SESSION['passkey_confirmed'] = time();
         $reply(passkey_create_options($user));
     case 'create':
         if (!$user) $reply(['error' => 'Bitte zuerst anmelden.'], 401);
+        if (time() - ($_SESSION['passkey_confirmed'] ?? 0) > 300) $reply(['error' => 'Bitte noch einmal mit Passwort versuchen.'], 403);
+        unset($_SESSION['passkey_confirmed']);
         $error = passkey_register($user, $in, trim((string) ($in['label'] ?? '')));
         $reply($error ? ['error' => $error] : ['ok' => true], $error ? 400 : 200);
 }

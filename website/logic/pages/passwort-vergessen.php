@@ -1,15 +1,15 @@
 <?php
 // „Passwort vergessen“ von der Anmeldung: schickt einen Link zum Zurücksetzen (logic/passwortlinks.php).
-// Jede Anfrage zählt wie ein Fehlversuch beim Anmelden (AUTH_TRIES je Gerät), damit niemand damit Postfächer flutet.
+// Jede Anfrage zählt als Fehlversuch des Geräts (höchstens AUTH_TRIES je Gerät), damit niemand damit Postfächer flutet; das Konto wird dadurch nicht gesperrt.
 require __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../passwortlinks.php';
 $error = null;
 $done = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = trim((string) ($_POST['email'] ?? ''));
-    $ip = hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '');
+    $ip = auth_attempt_keys('')[0];
     $db = db();
-    $db->prepare('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL ? MINUTE')->execute([AUTH_LOCK]);
+    auth_attempts_cleanup();
     $q = $db->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip_hash = ?');
     $q->execute([$ip]);
     if (!auth_token_ok()) $error = 'Die Seite war zu lange offen. Bitte noch einmal versuchen.';

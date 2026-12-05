@@ -1,6 +1,7 @@
 <?php
 // Link aus der E-Mail (logic/passwortlinks.php): Einladung oder Zurücksetzen. Der Benutzer setzt sein Passwort und ist danach angemeldet.
-// Der Link beweist den Zugriff auf die E-Mail-Adresse, darum braucht es hier keinen Code als zweiten Faktor.
+// Der Link beweist den Zugriff auf die E-Mail-Adresse, ersetzt also den Code per E-Mail. Ist eine Authenticator-App eingerichtet,
+// fragt die Anmeldung danach deren Code ab (sonst reichte ein übernommenes Postfach).
 require __DIR__ . '/../auth.php';
 require_once __DIR__ . '/../passwortlinks.php';
 header('Referrer-Policy: no-referrer'); // der Schlüssel steht in der Adresse
@@ -18,7 +19,14 @@ if ($link && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $db = db();
         $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $link['id']]);
         $db->prepare('DELETE FROM password_links WHERE user_id = ?')->execute([$link['id']]);
-        auth_forget_user((int) $link['id']); // wer das alte Passwort kannte, soll nicht über „angemeldet bleiben“ drin bleiben
+        auth_end_sessions((int) $link['id']); // wer das alte Passwort kannte, fliegt überall raus
+        $q = $db->prepare('SELECT totp_secret FROM users WHERE id = ?');
+        $q->execute([$link['id']]);
+        if (auth_two_factor() && fw_unseal($q->fetchColumn() ?: null) !== null) {
+            auth_begin_second((int) $link['id'], false);
+            header('Location: login.php?neu', true, 303);
+            exit;
+        }
         $_SESSION['keep_wanted'] = false;
         auth_start((int) $link['id']);
         $_SESSION['flash'] = $invite ? 'Willkommen! Dein Passwort ist gesetzt. Hier kannst du noch eine Authenticator-App oder einen Passkey einrichten.'

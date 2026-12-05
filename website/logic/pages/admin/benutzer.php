@@ -60,13 +60,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $mode !== 'list') {
         }
     } else {
         $db->prepare('UPDATE users SET role_id = ?, name = ? WHERE id = ?')->execute([$role, $name, $editing['id']]);
-        if (!empty($_POST['forget'])) auth_forget_user($editing['id']);
+        if (!empty($_POST['forget'])) auth_end_sessions((int) $editing['id']);
         // Handy verloren: ohne App kommt der zweite Faktor wieder per E-Mail
         if (!empty($_POST['reset_2fa'])) $db->prepare('UPDATE users SET totp_secret = NULL, totp_last = 0 WHERE id = ?')->execute([$editing['id']]);
         $selId = (int) $editing['id'];
         $done = "{$editing['email']} ist gespeichert.";
     }
     // Nach dem Speichern zurück zur Liste, damit ein Neuladen nichts doppelt abschickt
+    if (isset($done)) fw_audit($delete ? 'benutzer-geloescht' : (isset($_POST['send_link']) ? 'benutzer-link' : ($mode === 'new' ? 'benutzer-angelegt' : 'benutzer-geaendert')), 'benutzer', $delete ? (int) $editing['id'] : ($selId ?? null));
     if (isset($done)) { $_SESSION['flash'] = $done; header('Location: benutzer.php' . (!empty($selId) ? "?sel=$selId" : ''), true, 303); exit; }
     http_response_code(422);
 }
@@ -149,14 +150,14 @@ foreach ($roles as $rid => $rname) $tree[] = [$rname, "benutzer.php?rolle=$rid",
   <p><button type="submit" form="pwlink" name="send_link" value="1" class="ghost">E-Mail zum Passwort zurücksetzen senden</button><br><small class="muted">Der Benutzer bekommt einen Link (gilt <?= PWLINK_RESET_HOURS ?> Stunden) und setzt sein Passwort selbst. Das bisherige gilt bis dahin weiter.</small></p>
 <?php endif ?>
   <label class="check"><input type="checkbox" name="reset_2fa" value="1"> Authenticator-App zurücksetzen (Code kommt dann per E-Mail)</label>
-<?php if ($n = auth_kept_devices($editing['id'])): ?>  <label class="check"><input type="checkbox" name="forget" value="1"> Auf allen Geräten abmelden (<?= $n === 1 ? 'ein Gerät bleibt' : "$n Geräte bleiben" ?> angemeldet; passiert beim Setzen eines neuen Passworts von selbst)</label>
-<?php endif ?>
+<?php $n = auth_kept_devices($editing['id']) ?>
+  <label class="check"><input type="checkbox" name="forget" value="1"> Auf allen Geräten abmelden (<?= $n ? ($n === 1 ? 'auch ein Gerät' : "auch $n Geräte") . ' mit „angemeldet bleiben“; ' : '' ?>passiert beim Setzen eines neuen Passworts von selbst)</label>
 <?php endif ?>
   <p class="actions"><button type="submit" class="cta"><?= $mode === 'new' ? 'Anlegen' : 'Speichern' ?></button><a href="benutzer.php">Abbrechen</a></p>
 </form>
 <?php if ($mode === 'edit'): ?>
 <form id="pwlink" method="post"><?= $token ?></form>
-<form class="delete" method="post" onsubmit="return confirm('<?= $h($editing['email']) ?> wirklich löschen?')">
+<form class="delete" method="post" data-confirm="<?= $h($editing['email']) ?> wirklich löschen?">
   <?= $token ?><button type="submit" name="delete" class="ghost">Benutzer löschen</button>
 </form>
 <?php endif ?>
