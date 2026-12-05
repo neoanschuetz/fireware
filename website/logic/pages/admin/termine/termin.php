@@ -29,10 +29,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         tm_roles_save((int) $entry['id'], []);
         $go("{$entry['title']} ist gelöscht.", $back);
     } else {
-        $date = fn(string $k) => preg_match('~^\d{4}-\d{2}-\d{2}$~', (string) ($_POST[$k] ?? '')) ? $_POST[$k] : '';
+        $date = fn(string $k) => fw_date($_POST[$k] ?? null) ?? '';
         $f = [
             'date' => $date('date'),
-            'time' => preg_match('~^\d{2}:\d{2}$~', (string) ($_POST['time'] ?? '')) ? $_POST['time'] : null,
+            'time' => fw_time($_POST['time'] ?? null),
             'title' => mb_substr(trim((string) ($_POST['title'] ?? '')), 0, 160),
             'place' => mb_substr(trim((string) ($_POST['place'] ?? '')), 0, 120),
             'note' => trim((string) ($_POST['note'] ?? '')),
@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $title = $entry ? 'Termin' : 'Neuer Termin';
 require __DIR__ . '/../../../admin.php';
 $v = fn(string $k, $default = '') => $_POST[$k] ?? $entry[$k] ?? $default;
-$public = (int) ($_POST['public'] ?? $entry['is_public'] ?? 1);
+$public = (int) ($_POST['public'] ?? $entry['is_public'] ?? 0);
 $titles = $db->query('SELECT title FROM tm_dates GROUP BY title ORDER BY COUNT(*) DESC, title LIMIT 40')->fetchAll(PDO::FETCH_COLUMN);
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 $chosen = $_SERVER['REQUEST_METHOD'] === 'POST' ? array_map('intval', (array) ($_POST['roles'] ?? [])) : ($entry ? tm_role_map()[(int) $entry['id']] ?? [] : []);
@@ -100,6 +100,7 @@ $chosen = $_SERVER['REQUEST_METHOD'] === 'POST' ? array_map('intval', (array) ($
   <fieldset><legend>Sichtbar</legend>
     <label class="check"><input type="radio" name="public" value="1"<?= $public ? ' checked' : '' ?>> Öffentlich – auch auf der Website</label>
     <label class="check"><input type="radio" name="public" value="0"<?= $public ? '' : ' checked' ?>> Intern – nur in FIREWARE und im Kalender-Abo</label>
+    <small class="muted">Öffentliche Termine stehen auf der Website: dort keine Personennamen in Titel, Ort oder Hinweis.</small>
   </fieldset>
   <fieldset class="roles"><legend>Für</legend>
 <?php foreach (roles() as $rid => $rname): ?>    <label class="check"><input type="checkbox" name="roles[]" value="<?= $rid ?>"<?= in_array($rid, $chosen, true) ? ' checked' : '' ?>> <?= $h($rname) ?></label>
@@ -109,6 +110,6 @@ $chosen = $_SERVER['REQUEST_METHOD'] === 'POST' ? array_map('intval', (array) ($
   <p class="actions"><button type="submit" class="cta"><?= $entry ? 'Speichern' : 'Anlegen' ?></button><a href="<?= $h($back) ?>">Abbrechen</a></p>
 </form>
 <?php if ($entry): ?>
-<form class="delete" method="post" onsubmit="return confirm('Termin löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Termin löschen</button></form>
+<form class="delete" method="post" data-confirm="Termin löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Termin löschen</button></form>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

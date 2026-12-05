@@ -4,6 +4,7 @@
 // Das Modell und die Geräte entstehen in logic/spiel.js; three.js liegt in logic/vendor/, damit keine Anfrage an fremde Server geht.
 $title = 'Fahrzeugkunde';
 $bare = true;
+require_once __DIR__ . '/../../db.php'; // fw_importmap()
 require __DIR__ . '/../../header.php';
 ?>
 <link rel="stylesheet" href="<?= $base ?>design/spiel.css">
@@ -44,8 +45,6 @@ require __DIR__ . '/../../header.php';
   </div>
   <p class="nogl" hidden>Dein Browser kann die 3D-Ansicht leider nicht darstellen.</p>
 </main>
-<script type="importmap">
-{"imports": {"three": "<?= $base ?>logic/vendor/three.module.min.js", "three/addons/": "<?= $base ?>logic/vendor/"}}
-</script>
+<?= fw_importmap() ?>
 <script type="module" src="<?= $base ?>logic/spiel.js"></script>
 <?php require __DIR__ . '/../../footer.php'; ?>

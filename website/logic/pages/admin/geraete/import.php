@@ -17,7 +17,8 @@ gw_need_write(); // ein Fahrzeug importieren legt an: nur mit Schreiben
 function check(mixed $d): array {
     $errors = [];
     if (!is_array($d)) return [['Das ist kein gültiges JSON.'], null];
-    $name = trim((string) ($d['fahrzeug'] ?? ''));
+    $str = fn(mixed $v): string => is_string($v) || is_int($v) || is_float($v) ? trim((string) $v) : ''; // Namen sind Text, keine Listen
+    $name = $str($d['fahrzeug'] ?? '');
     if ($name === '') $errors[] = '„fahrzeug“ fehlt.';
     $q = db()->prepare('SELECT COUNT(*) FROM gw_locations WHERE parent_id IS NULL AND name = ?');
     $q->execute([$name]);
@@ -27,13 +28,14 @@ function check(mixed $d): array {
     $n = ['seiten' => 0, 'faecher' => 0, 'geraete' => 0];
     foreach (is_array($sides) ? $sides : [] as $si => $s) {
         $n['seiten']++;
-        if (trim((string) ($s['name'] ?? '')) === '') $errors[] = 'Seite ' . ($si + 1) . ' hat keinen Namen.';
+        if (!is_array($s)) { $errors[] = 'Seite ' . ($si + 1) . ' ist kein Objekt mit „name“ und „faecher“.'; continue; }
+        if ($str($s['name'] ?? '') === '') $errors[] = 'Seite ' . ($si + 1) . ' hat keinen Namen.';
         foreach ((array) ($s['faecher'] ?? []) as $fi => $f) {
             $n['faecher']++;
-            if (trim((string) ($f['name'] ?? '')) === '') $errors[] = 'Ein Fach auf Seite ' . ($si + 1) . ' hat keinen Namen.';
-            if (isset($f['lage']) && !gw_area($f['lage'])) $errors[] = "„lage“ von Fach {$f['name']} braucht vier Zahlen [x, y, Breite, Höhe] oder mindestens drei Ecken [[x, y], …].";
+            if (!is_array($f) || $str($f['name'] ?? '') === '') { $errors[] = 'Ein Fach auf Seite ' . ($si + 1) . ' hat keinen Namen.'; continue; }
+            if (isset($f['lage']) && !gw_area($f['lage'])) $errors[] = "„lage“ von Fach {$f['name']} braucht vier Zahlen [x, y, Breite, Höhe], einen Punkt [[x, y]] oder mindestens drei Ecken [[x, y], …].";
             foreach ((array) ($f['geraete'] ?? []) as $g) {
-                if (trim((string) ($g['name'] ?? '')) === '') $errors[] = "Ein Gerät in Fach {$f['name']} hat keinen Namen.";
+                if (!is_array($g) || $str($g['name'] ?? '') === '') { $errors[] = "Ein Gerät in Fach {$f['name']} hat keinen Namen."; continue; }
                 $n['geraete'] += max(1, min(50, (int) ($g['anzahl'] ?? 1)));
             }
         }

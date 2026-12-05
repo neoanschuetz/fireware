@@ -19,6 +19,7 @@ $where = gw_location_path($inv['location_id']) ?: 'Alle Standorte';
 $file = 'Inventur-' . date('Y-m-d', strtotime($inv['started_at'])) . '-' . trim(preg_replace('~[^A-Za-z0-9]+~', '-', strtr($where, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'Ä' => 'Ae', 'Ö' => 'Oe', 'Ü' => 'Ue', 'ß' => 'ss', '›' => '-'])), '-');
 
 if (($_GET['format'] ?? 'pdf') === 'csv') {
+    fw_audit('export-csv', fw_audit_page(), isset($_GET['id']) ? (int) $_GET['id'] : null);
     header('Content-Type: text/csv; charset=utf-8');
     header("Content-Disposition: attachment; filename=\"$file.csv\"");
     $out = fopen('php://output', 'w');

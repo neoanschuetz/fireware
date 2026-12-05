@@ -6,7 +6,8 @@
 // an (ils_cases), schreibt den Zuständigen (Admin › Einstellungen › ILS) und hält fest, wer ab- und wieder angemeldet hat.
 // Seite: pages/admin/geraete/ils.php. Wird von geraete.php eingebunden (gw_refresh_status ruft ils_sync_item).
 
-const ILS_STATES = ['abmelden' => 'Abmelden', 'abgemeldet' => 'Abgemeldet', 'anmelden' => 'Wieder anmelden', 'erledigt' => 'Erledigt'];
+// Mit „bei der ILS“: „Abmelden“ allein läse sich wie der Logout im Konto-Menü
+const ILS_STATES = ['abmelden' => 'Bei der ILS abmelden', 'abgemeldet' => 'Bei der ILS abgemeldet', 'anmelden' => 'Wieder bei der ILS anmelden', 'erledigt' => 'Erledigt'];
 
 function ils_state(array $c): string {
     if ($c['on_at']) return 'erledigt';

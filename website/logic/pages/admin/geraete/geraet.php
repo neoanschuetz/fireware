@@ -13,25 +13,26 @@ if ($item && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['bearbeiten'])
     header('Location: ' . gw_explore($item['location_id'], $id), true, 303);
     exit;
 }
-if (!$full) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!$full) auth_deny();
 gw_need_write(); // Anlegen und Bearbeiten nur mit Schreiben
 $freeCode = $mode === 'new' && isset($_GET['code']) ? gw_normalize_code((string) $_GET['code']) : null;
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!$full) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+    if (!$full) auth_deny();
     $action = $_POST['action'] ?? 'save';
     if ($action === 'save') {
         $f = [
-            'name' => trim((string) ($_POST['name'] ?? '')),
-            'category_id' => (int) ($_POST['category'] ?? 0) ?: null,
-            'location_id' => (int) ($_POST['location'] ?? 0) ?: null,
-            'manufacturer' => trim((string) ($_POST['manufacturer'] ?? '')),
-            'serial' => trim((string) ($_POST['serial'] ?? '')),
-            'notes' => trim((string) ($_POST['notes'] ?? '')),
+            // Längen wie die Spalten, Kategorie und Standort nur, wenn es sie gibt
+            'name' => mb_substr(trim((string) ($_POST['name'] ?? '')), 0, 160),
+            'category_id' => isset(gw_categories()[(int) ($_POST['category'] ?? 0)]) ? (int) $_POST['category'] : null,
+            'location_id' => isset(gw_locations()[(int) ($_POST['location'] ?? 0)]) ? (int) $_POST['location'] : null,
+            'manufacturer' => mb_substr(trim((string) ($_POST['manufacturer'] ?? '')), 0, 120),
+            'serial' => mb_substr(trim((string) ($_POST['serial'] ?? '')), 0, 120),
+            'notes' => mb_substr(trim((string) ($_POST['notes'] ?? '')), 0, 10000),
             'ils' => ($_POST['ils'] ?? '') === '1' ? 1 : 0,
         ];
-        $newCategory = trim((string) ($_POST['new_category'] ?? ''));
+        $newCategory = mb_substr(trim((string) ($_POST['new_category'] ?? '')), 0, 80);
         if ($f['name'] === '') $error = 'Bitte einen Namen eingeben.';
         else {
             if ($newCategory !== '') {
@@ -87,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($item && $action === 'due') {
         $date = (string) ($_POST['next_due'] ?? '');
         $db->prepare('UPDATE gw_item_templates SET next_due = ?, reminded = NULL WHERE item_id = ? AND template_id = ?')
-            ->execute([preg_match('/^\d{4}-\d\d-\d\d$/', $date) ? $date : null, $id, (int) ($_POST['template'] ?? 0)]);
+            ->execute([fw_date($date), $id, (int) ($_POST['template'] ?? 0)]);
         gw_redirect("geraet.php?id=$id&bearbeiten#pruefungen", 'Die Fälligkeit ist gesetzt.');
     }
     http_response_code(422);
@@ -131,7 +132,7 @@ $other = array_diff_key($db->query('SELECT id, name FROM gw_templates ORDER BY n
   <li><span><strong><?= $h($c['template']) ?></strong> · alle <?= $c['interval_months'] ?> Monate</span>
     <form method="post" class="inline-form"><?= $token ?><input type="hidden" name="template" value="<?= $c['template_id'] ?>">
       <label>Fällig am <input type="date" name="next_due" value="<?= $h($c['next_due'] ?? '') ?>"></label><button type="submit" name="action" value="due" class="link">Setzen</button>
-      <button type="submit" name="action" value="template-remove" class="link" onclick="return confirm('Diese Prüfung gilt dann nicht mehr für das Gerät.')">Entfernen</button></form></li>
+      <button type="submit" name="action" value="template-remove" class="link" data-confirm="Diese Prüfung gilt dann nicht mehr für das Gerät.">Entfernen</button></form></li>
 <?php endforeach ?>
 </ul>
 <?php else: ?><p class="muted">Für dieses Gerät gilt noch keine Prüfung.</p><?php endif ?>
@@ -151,10 +152,10 @@ $other = array_diff_key($db->query('SELECT id, name FROM gw_templates ORDER BY n
     <p><button type="submit" class="cta">Ersatzgerät anlegen</button></p>
   </form>
 </details>
-<form method="post" onsubmit="return confirm('<?= $h($item['name']) ?> ausmustern? Es bleibt mit allen Protokollen im Archiv.')"><?= $token ?>
+<form method="post" data-confirm="<?= $h($item['name']) ?> ausmustern? Es bleibt mit allen Protokollen im Archiv."><?= $token ?>
   <button type="submit" name="action" value="retire" class="ghost">Ohne Ersatz ausmustern</button></form>
 <?php endif ?>
-<form class="delete" method="post" onsubmit="return confirm('<?= $h($item['name']) ?> wirklich löschen? Nur für versehentlich angelegte Geräte.')">
+<form class="delete" method="post" data-confirm="<?= $h($item['name']) ?> wirklich löschen? Nur für versehentlich angelegte Geräte.">
   <?= $token ?><button type="submit" name="action" value="delete" class="ghost">Gerät löschen</button>
 </form>
 <?php endif ?>

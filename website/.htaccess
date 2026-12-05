@@ -119,15 +119,18 @@ Options -Indexes
     # Erzwingt HTTPS für 1 Jahr (nur über HTTPS senden!)
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
 
-    # XSS-Schutz im Browser aktivieren
-    Header always set X-XSS-Protection "1; mode=block"
-
     # Referrer-Policy (sendet nur Domain, nicht vollständige URL)
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
 
-    # Content-Security-Policy (verhindert XSS und Code-Injection)
-    # Erlaubt nur Ressourcen von eigener Domain und eingebettete Styles/Scripts
-    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'self';"
+    # Content-Security-Policy (verhindert XSS und Code-Injection): Skripte nur als Dateien von der eigenen Domain, keine Inline-Skripte
+    # und keine onclick=…-Attribute (Rückfragen über data-confirm, logic/dialog.js). Ausnahme ist die Importmap für three.js
+    # (FW_IMPORTMAP in logic/db.php) über ihren Hash. 'wasm-unsafe-eval', blob:-Worker und blob:/data: zum Laden
+    # brauchen der Draco-Lader und die eingebetteten Texturen der 3D-Ansicht.
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-oUlapZbAuHg7zq5SknGaemtXeOGWBe5xBnf/xT3CIDw=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
+    # Das 3D-Modell eines Fahrzeugs (admin/geraete/modell.php) ist eine fertige Seite aus logic/modelle/ mit eigenen Inline-Skripten
+    <If "%{REQUEST_URI} =~ m#/geraete/modell\.php$#">
+        Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
+    </If>
 
     # Permissions-Policy (deaktiviert unnötige Browser-Features; die Kamera braucht der QR-Scanner der Inventur)
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(self), payment=(), usb=()"
@@ -154,10 +157,12 @@ ErrorDocument 404 /logic/pages/404.php
     # Die Fahrzeuge waren auf der alten Website eine einzelne Seite
     RewriteRule ^fahrzeuge\.php$ /fahrzeuge/ [R=301,L]
 
-    # Seiten, ihre Bausteine, Werkzeuge, Migrationen, Zugangsdaten (logic/.env), hochgeladene Dateien (logic/data/) und Originalfotos sind unter ihrem Ablageort nicht abrufbar.
+    # logic/ ist unter seinem Ablageort gesperrt (Seiten, Bausteine, Werkzeuge, Migrationen, Zugangsdaten, hochgeladene Dateien …);
+    # frei sind nur die Skripte logic/*.js und die Bibliotheken in logic/vendor/ (ohne PHPMailer). Originalfotos sind ebenfalls gesperrt.
     # REDIRECT_STATUS ist nur beim Aufruf von außen leer, nicht nach der Weiterleitung unten.
     RewriteCond %{ENV:REDIRECT_STATUS} ^$
-    RewriteRule ^(logic/(pages|tools|migrations|data|modelle|vendor/phpmailer)(/|$)|logic/[^/]+\.php$|logic/\.env|assets/originale(/|$)) - [F,L]
+    RewriteRule ^logic/(?![a-z]+\.js$|vendor/(?!phpmailer/)) - [F,L]
+    RewriteRule ^assets/originale(/|$) - [F,L]
 
     # design/, assets/ und die Skripte in logic/ werden direkt ausgeliefert
     RewriteRule ^(design|assets|logic)/ - [L]

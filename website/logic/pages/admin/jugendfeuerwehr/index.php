@@ -28,8 +28,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     } elseif ($mode !== 'list') {
         $f = [
-            'title' => trim((string) ($_POST['title'] ?? '')),
-            'category' => trim((string) ($_POST['category'] ?? '')),
+            'title' => mb_substr(trim((string) ($_POST['title'] ?? '')), 0, 160),
+            'category' => mb_substr(trim((string) ($_POST['category'] ?? '')), 0, 80),
             'description' => trim((string) ($_POST['description'] ?? '')),
             'is_public' => ($_POST['public'] ?? '') === '1' ? 1 : 0,
         ];
@@ -135,7 +135,7 @@ $categories = $db->query("SELECT DISTINCT category FROM jf_exercises WHERE categ
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="./">Abbrechen</a></p>
 </form>
 <?php if ($ex): ?>
-<form class="delete" method="post" onsubmit="return confirm('Übung mit allen Dateien löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Übung löschen</button></form>
+<form class="delete" method="post" data-confirm="Übung mit allen Dateien löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Übung löschen</button></form>
 <?php endif ?>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

@@ -58,7 +58,7 @@ $url = preg_replace('~index\.php$~', '', $page);
       <p class="error" hidden></p>
 <?php endif ?>
 <?php $images = gl_my_images() ?>
-      <ul class="md-thumbs"><?php foreach ($images as $img): ?><li><button type="button" data-name="<?= $h($img['name']) ?>" data-alt="<?= $h($img['alt']) ?>" title="<?= $h($img['alt']) ?>"><img src="../../assets/galerie/<?= $h($img['name']) ?>-klein.jpg" alt=""></button></li><?php endforeach ?></ul>
+      <ul class="md-thumbs"><?php foreach ($images as $img): ?><li><button type="button" data-name="<?= $h($img['name']) ?>" data-alt="<?= $h($img['alt']) ?>" title="<?= $h($img['alt']) ?>"><img src="<?= $h(gl_url($img['name'], '../../', true)) ?>" alt=""></button></li><?php endforeach ?></ul>
       <p class="muted">Klick auf ein Bild fügt es an der Stelle des Cursors ein. Neue Bilder kommen ins Album „Allgemein“; Alben und alle Bilder: <a href="../galerie/">Galerie</a>.</p>
     </details>
 <?php endif ?>
@@ -71,50 +71,11 @@ $url = preg_replace('~index\.php$~', '', $page);
 <?php endif ?>
     </details>
     <p class="actions"><button type="submit" name="action" value="save" class="cta">Speichern</button><button type="submit" name="action" value="preview" class="ghost">Vorschau</button><a href="index.php">Abbrechen</a>
-<?php if ($stored): ?>      <button type="submit" name="action" value="reset" class="ghost" formnovalidate onclick="return confirm('Die Änderungen verwerfen und wieder den Standardtext zeigen?')">Zurück zum Standardtext</button>
+<?php if ($stored): ?>      <button type="submit" name="action" value="reset" class="ghost" formnovalidate data-confirm="Die Änderungen verwerfen und wieder den Standardtext zeigen?">Zurück zum Standardtext</button>
 <?php endif ?>
     </p>
   </div>
   <div class="md-preview" aria-label="Vorschau"><h1 class="md-title"><?= $h($pageName) ?></h1><?= ct_render($body, $slots, '../../') ?></div>
 </form>
-<?php if (auth_can('galerie')): ?><script>
-// Bild einfügen (mit Recht Galerie): hochladen (galerie/index.php, Antwort JSON) oder vorhandenes wählen; die Zeile ![Beschreibung](name) kommt an den Cursor
-{
-  const area = document.querySelector('.md-write textarea'), box = document.querySelector('.md-images');
-  const [file, alt] = box.querySelectorAll('.md-upload input'), send = box.querySelector('.md-upload button'), err = box.querySelector('.error'); // Hochladen nur mit Schreibrecht auf die Galerie
-  const insert = (name, text) => {
-    const at = area.selectionStart, before = area.value.slice(0, at), after = area.value.slice(area.selectionEnd);
-    const line = (before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '') + `![${text}](${name})` + (after.startsWith('\n\n') ? '' : '\n\n');
-    area.value = before + line + after;
-    area.focus();
-    area.selectionStart = area.selectionEnd = (before + line).length;
-  };
-  const thumb = (name, text, src) => {
-    const li = document.createElement('li'), b = Object.assign(document.createElement('button'), {type: 'button', title: text});
-    b.dataset.name = name; b.dataset.alt = text;
-    b.append(Object.assign(document.createElement('img'), {src, alt: ''}));
-    li.append(b); box.querySelector('.md-thumbs').prepend(li);
-  };
-  box.querySelector('.md-thumbs').addEventListener('click', e => {
-    const b = e.target.closest('button[data-name]');
-    if (b) insert(b.dataset.name, b.dataset.alt);
-  });
-  if (send) send.addEventListener('click', async () => {
-    err.hidden = true;
-    if (!file.files[0] || !alt.value.trim()) { err.textContent = 'Bitte ein Bild wählen und beschreiben, was darauf zu sehen ist.'; err.hidden = false; return; }
-    const data = new FormData();
-    data.append('file', file.files[0]); data.append('alt', alt.value.trim()); data.append('json', '1');
-    data.append('token', document.querySelector('.md-editor [name=token]').value);
-    send.disabled = true; send.textContent = 'Lädt hoch …';
-    try {
-      const r = await fetch('../galerie/index.php', {method: 'POST', body: data});
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || 'Das ging nicht.');
-      insert(j.name, j.alt); thumb(j.name, j.alt, j.thumb);
-      file.value = ''; alt.value = '';
-    } catch (e) { err.textContent = e.message; err.hidden = false; }
-    send.disabled = false; send.textContent = 'Hochladen und einfügen';
-  });
-}
-</script><?php endif ?>
+<?php if (auth_can('galerie')): ?><script src="<?= $base ?>logic/bildeinfuegen.js?v=<?= @filemtime(__DIR__ . '/../../../bildeinfuegen.js') ?: 1 ?>"></script><?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

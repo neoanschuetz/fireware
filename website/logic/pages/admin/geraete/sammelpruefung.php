@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'check
     $notes = trim((string) ($_POST['notes'] ?? ''));
     if (!$template) $error = 'Bitte die Prüfung wählen.';
     elseif (!$items) $error = 'Bitte zuerst Geräte scannen.';
-    elseif (!preg_match('/^\d{4}-\d\d-\d\d$/', $date) || $date > date('Y-m-d')) $error = 'Bitte ein gültiges Prüfdatum eingeben (nicht in der Zukunft).';
+    elseif (!fw_date($date) || $date > date('Y-m-d')) $error = 'Bitte ein gültiges Prüfdatum eingeben (nicht in der Zukunft).';
     elseif (!isset($people[$user['id']])) $error = 'Prüfer kann nur sein, wer volles Recht auf die Inventur hat.';
     elseif (!isset($people[$approver]) || $approver === $user['id']) $error = 'Bitte einen Freigeber wählen (eine andere Person als du).';
     else {
@@ -140,67 +140,5 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   </div>
 </form>
 <script src="../../logic/scanner.js"></script>
-<script>
-{
-  const KEY = 'fw-sammelpruefung', list = document.getElementById('list'), note = document.getElementById('note'), sel = document.getElementById('template');
-  let items = []; // [{id, name, code, where, status, templates:[{id,name,due,state,external}]}]
-  try { items = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch {}
-<?php if (isset($_GET['fertig'])): ?>  items = []; // nach dem Speichern beginnt eine neue Liste
-<?php endif ?>
-  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
-  const DUE = {overdue: 'überfällig', soon: 'bald fällig', never: 'noch nie geprüft', ok: ''};
-  function render() {
-    try { sessionStorage.setItem(KEY, JSON.stringify(items)); } catch {}
-    // Prüfungen, die mindestens eins der Geräte hat; vorgewählt die, die die meisten haben (bei Gleichstand die fälligste)
-    const count = new Map();
-    for (const it of items) for (const t of it.templates) { const c = count.get(t.id) || {t, n: 0, due: false}; c.n++; c.due ||= t.state !== 'ok'; count.set(t.id, c); }
-    const keep = sel.value;
-    const opts = [...count.values()].sort((a, b) => b.n - a.n || b.due - a.due || a.t.name.localeCompare(b.t.name));
-    sel.innerHTML = opts.map(o => `<option value="${o.t.id}">${esc(o.t.name)}${o.t.external ? ' (extern)' : ''} – ${o.n} von ${items.length}</option>`).join('');
-    if (keep && count.has(+keep)) sel.value = keep;
-    const tid = +sel.value;
-    let n = 0;
-    // Geräte mit der gewählten Prüfung oben, übersprungene darunter
-    const order = items.map((it, i) => [it, i]).sort(([a], [b]) => !a.templates.some(t => t.id === tid) - !b.templates.some(t => t.id === tid));
-    list.innerHTML = order.map(([it, i]) => {
-      const t = it.templates.find(t => t.id === tid), ok = !!t;
-      if (ok) n++;
-      return `<li class="${ok ? '' : 'skip'}"><span><strong>${esc(it.name)}</strong>${it.status !== 'ok' ? ' <em class="bad">' + (it.status === 'defekt' ? 'nicht einsatzbereit' : 'mit Mangel') + '</em>' : ''}<br><small>${esc(it.code || '')} · ${esc(it.where || '')}${ok ? (DUE[t.state] ? ' · ' + DUE[t.state] : '') : ' · hat diese Prüfung nicht, wird übersprungen'}</small></span>`
-        + `<span>${ok ? `<input type="hidden" name="items[]" value="${it.id}"><a href="pruefung.php?geraet=${it.id}&amp;vorlage=${tid}" target="_blank">einzeln</a> ` : ''}<button type="button" class="link" data-del="${i}">entfernen</button></span></li>`;
-    }).join('');
-    document.getElementById('empty').hidden = items.length > 0;
-    document.getElementById('what').hidden = !opts.length;
-    document.querySelector('#go span').textContent = n === 1 ? '1 Gerät als i.O. prüfen' : `${n} Geräte als i.O. prüfen`;
-    document.getElementById('go').disabled = !n;
-  }
-  async function add(raw) {
-    const m = raw.match(/[?&]c=([A-Za-z0-9]+)/) || raw.trim().match(/^([A-Za-z0-9]{6,12})$/);
-    if (!m) { note.textContent = 'Das ist kein Code der Inventur.'; return; }
-    const r = await (await fetch('sammelpruefung.php?info=' + encodeURIComponent(m[1]))).json();
-    if (r.error) { note.textContent = r.error; return; }
-    let added = 0;
-    for (const it of r.items) if (!items.some(x => x.id === it.id)) { items.push(it); added++; }
-    note.textContent = r.place ? `${r.place}: ${added} Geräte dazu` + (r.items.length > added ? ` (${r.items.length - added} waren schon drin)` : '') + '.'
-      : added ? `Dazu: ${r.items[0].name}.` : `${r.items[0]?.name ?? 'Gerät'} ist schon in der Liste.`;
-    render();
-  }
-  sel.addEventListener('change', render);
-  list.addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) { items.splice(+b.dataset.del, 1); render(); } });
-  document.getElementById('clear').addEventListener('click', () => { if (confirm('Liste leeren?')) { items = []; render(); } });
-  document.getElementById('manual').addEventListener('submit', e => { e.preventDefault(); const f = document.getElementById('code'); add(f.value); f.value = ''; });
-  document.getElementById('bulk').addEventListener('submit', e => {
-    const n = list.querySelectorAll('input[name="items[]"]').length;
-    if (!confirm(`${n} Geräte mit „${sel.selectedOptions[0].text.replace(/ – .*/, '')}“ als in Ordnung prüfen? Alle Prüfpunkte werden „in Ordnung“.`)) e.preventDefault();
-  });
-  let stop = null;
-  document.getElementById('cam').addEventListener('click', async () => {
-    const box = document.getElementById('scanner');
-    if (stop) { stop(); stop = null; box.hidden = true; return; }
-    box.hidden = false; note.textContent = 'Kamera wird gestartet …';
-    try { stop = await startScanner(box, add, '../../logic/vendor/jsqr/jsQR.js'); note.textContent = 'Codes nacheinander ins Bild halten.'; }
-    catch (e) { box.hidden = true; note.textContent = !window.isSecureContext ? 'Die Kamera geht nur über HTTPS. Den Code bitte abtippen.' : 'Die Kamera ließ sich nicht öffnen. Den Code bitte abtippen.'; }
-  });
-  render();
-}
-</script>
+<script src="<?= $base ?>logic/sammelpruefung.js?v=<?= @filemtime(__DIR__ . '/../../../sammelpruefung.js') ?: 1 ?>"></script>
 <?php require __DIR__ . '/../../../footer.php'; ?>

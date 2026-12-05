@@ -9,23 +9,23 @@
   </section>
   <section class="intro">
     <h1 class="hidden">Freiwillige Feuerwehr Mariakirchen</h1>
-    <?= ct_page('index.php') ?>
+    <?= ct_page('index.php', [
+        // Platzhalter im Text der Startseite (FIREWARE › Inhalte): {termin}, {einsatz}, {mitmachen} werden zu Kacheln; wo und ob, steht im Text
+        'termin' => function () use ($h) {
+            require_once __DIR__ . '/../termine.php';
+            $d = tm_public([])[0] ?? null;
+            return $d ? '<a class="teaser" href="' . ($d['kind'] === 'verein' ? 'verein/veranstaltungen.php' : 'feuerwehr/termine.php') . '"><small>Nächster Termin</small><strong>' . $h($d['title']) . '</strong><span>'
+                . day($d['date'], true) . ($d['time'] ? ', ' . substr($d['time'], 0, 5) . ' Uhr' : '') . ($d['place'] !== '' ? ', ' . $h($d['place']) : '') . '</span></a>' : '';
+        },
+        'einsatz' => function () use ($h) {
+            require_once __DIR__ . '/../einsaetze.php';
+            try { $e = ez_list(false)[0] ?? null; } catch (Throwable) { $e = null; }
+            return $e ? '<a class="teaser" href="feuerwehr/einsaetze.php"><small>Letzter Einsatz</small><strong>' . $h($e['keyword']) . '</strong><span>'
+                . day($e['date'], true) . ($e['place'] !== '' ? ', ' . $h($e['place']) : '') . '</span></a>' : '';
+        },
+        'mitmachen' => fn() => '<a class="teaser" href="verein/mitmachen.php"><small>Mitmachen</small><strong>Werden Sie Teil der Feuerwehr</strong><span>Aktiver Dienst, Jugendfeuerwehr oder Verein</span></a>',
+    ]) ?>
   </section>
 </main>
-<script>
-{
-  const win = document.getElementById('window'), word = win.querySelector('.words');
-  // Die Zeile unter dem Wort genau so breit wie FEUERWEHR: Buchstabenabstand ausrechnen
-  const line = word.querySelector('span'), lines = win.querySelectorAll('.words span');
-  function spread() {
-    lines.forEach(l => { l.style.letterSpacing = '0px'; });
-    const gap = Math.max(0, (word.querySelector('b').getBoundingClientRect().width - line.getBoundingClientRect().width) / (line.textContent.length - 1));
-    lines.forEach(l => { l.style.letterSpacing = gap + 'px'; l.style.marginRight = -gap + 'px'; });
-  }
-  document.fonts.ready.then(spread);
-  addEventListener('resize', spread);
-  // Wer im System "Bewegung reduzieren" gesetzt hat, bekommt nur das Standbild
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) win.querySelector('video').pause();
-}
-</script>
+<script src="<?= $base ?>logic/start.js?v=<?= @filemtime(__DIR__ . '/../start.js') ?: 1 ?>"></script>
 <?php require __DIR__ . '/../footer.php'; ?>

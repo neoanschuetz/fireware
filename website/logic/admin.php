@@ -13,13 +13,13 @@ function fw_prefix(array $pages): array {
 // Ziele mit ?neu öffnen ohnehin als Fenster (dialog.js). Leere Liste = keine Leiste.
 function fw_toolbar(array $tools): string {
     if (!$tools) return '';
-    $out = '<div class="toolbar" role="toolbar" aria-label="Werkzeuge">';
+    $out = '<div class="toolbar" role="toolbar" aria-label="Werkzeuge"><div class="tools">';
     foreach ($tools as $t) {
         [$icon, $label, $href] = $t;
         $out .= '<a href="' . htmlspecialchars($href) . '"' . (!empty($t[3]) ? ' target="_blank"' : '') . (!empty($t[4]) ? ' data-dialog' : '')
             . ' title="' . htmlspecialchars($label) . '">' . icon($icon) . '<span>' . htmlspecialchars($label) . '</span></a>';
     }
-    return $out . '</div>';
+    return $out . '</div></div>';
 }
 // Das „Dateisystem“-Muster jeder Listenseite: links ein Baum (Filter/Gruppen), in der Mitte die Liste, rechts das Datenblatt des
 // gewählten Eintrags, Werkzeugleiste unten (fw_toolbar). Auf dem Handy eine Spalte mit Zurück-Links. Ohne 'tree' zwei Spalten.
@@ -40,7 +40,7 @@ function fw_explorer(array $o): string {
     $out = '';
     $tools = $o['tools'] ?? [];
     if ($tools || isset($o['search'])) {
-        $bar = fw_toolbar($tools ?: [['back', 'Zurück', 'javascript:history.back()']]);
+        $bar = fw_toolbar($tools ?: [['back', 'Start', ($GLOBALS['app'] ?? '') . 'index.php']]); // kein javascript:-Link (CSP)
         if (isset($o['search'])) {
             $s = $o['search'];
             $find = '<form class="find" action="' . $e($s['action']) . '" role="search">' . icon('search') . '<input name="' . $e($s['name'] ?? 'q') . '" type="search" value="'
@@ -48,7 +48,6 @@ function fw_explorer(array $o): string {
                 . implode('', array_map(fn($k, $v) => '<input type="hidden" name="' . $e($k) . '" value="' . $e($v) . '">', array_keys($s['keep'] ?? []), $s['keep'] ?? [])) . '</form>';
             $bar = $tools ? substr($bar, 0, -6) . $find . '</div>' : '<div class="toolbar" role="toolbar" aria-label="Werkzeuge">' . $find . '</div>';
         }
-        $out .= $bar;
     }
     if (!empty($o['flash'])) $out .= '<p class="done" role="status">' . $e($o['flash']) . '</p>';
     $out .= '<div class="explorer' . ($tree ? '' : ' two') . '" data-pane="' . $e($tree ? $pane : ($pane === 'tree' ? 'list' : $pane)) . '">';
@@ -70,7 +69,7 @@ function fw_explorer(array $o): string {
         . '<h1>' . $e($l['title']) . '</h1></header><ul class="entries">';
     foreach ($l['items'] as $it) {
         $out .= '<li class="' . trim((!empty($it['selected']) ? 'selected ' : '') . ($it['class'] ?? '')) . '"><a href="' . $e($it[1]) . '">'
-            . (!empty($it['dot']) ? '<i class="dot ' . $e($it['dot']) . '" title="' . $e($it['dotTitle'] ?? '') . '"></i>' : '')
+            . (!empty($it['dot']) ? '<i class="dot ' . $e($it['dot']) . '" role="img" aria-label="' . $e($it['dotTitle'] ?? '') . '" title="' . $e($it['dotTitle'] ?? '') . '"></i>' : '')
             . (isset($it['icon']) ? icon($it['icon']) : (isset($it[2]) ? icon($it[2]) : '')) // Icon als 'icon' oder an dritter Stelle
             . '<span>' . ($it['html'] ?? $e($it[0])) . (isset($it['sub']) && $it['sub'] !== '' ? ' <small>' . $e($it['sub']) . '</small>' : '') . '</span>'
             . (isset($it['meta']) ? '<small>' . $e($it['meta']) . '</small>' : '') . '</a></li>';
@@ -83,7 +82,8 @@ function fw_explorer(array $o): string {
     } else {
         $out .= '<p class="muted empty">' . $e($o['detailEmpty'] ?? 'Eintrag wählen.') . '</p>';
     }
-    return $out . '</section></div>';
+    // Werkzeugleiste im HTML hinter Baum und Liste: sie schwebt unten (style.css), also kommt sie auch beim Tabben erst danach
+    return $out . '</section></div>' . ($bar ?? '');
 }
 
 function fw_paths(array $pages): array {
@@ -111,7 +111,7 @@ $head = '<link rel="manifest" href="' . $app . 'manifest.php"><meta name="theme-
     . '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
     . '<meta name="apple-mobile-web-app-title" content="FIREWARE"><link rel="apple-touch-icon" href="' . $app . '../assets/app/icon-180.png">'
     . '<script src="' . $app . '../logic/dialog.js" defer></script><script src="' . $app . '../logic/dokumente.js" defer></script><script src="' . $app . '../logic/toolbar.js" defer></script>'
-    . '<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("' . $app . 'sw.php").catch(() => {});</script>';
+    . '<meta name="fw-sw" content="' . $app . 'sw.php">'; // Service Worker meldet logic/seite.js an (keine Inline-Skripte, CSP)
 // Läuft die Anmeldung ohne zweiten Faktor (TWO_FACTOR=aus, nur zum Testen), erinnert ein Hinweis Admins daran – nur hier, nicht öffentlich
 $navExtra = auth_can_write('benutzer') && !auth_two_factor() ? '<p class="testmode" role="status">Testbetrieb: Anmeldung ohne zweiten Faktor</p>' : '';
 require __DIR__ . '/header.php';

@@ -7,7 +7,7 @@ header('Cache-Control: no-cache');
 const OFFLINE = `<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kein Netz</title><body style="margin:0;padding:2rem;font:1.1rem/1.5 system-ui,sans-serif;background:#191e28;color:#fff">
 <h1 style="font-size:1.6rem">Kein Netz</h1><p>FIREWARE braucht eine Verbindung zum Server. Bitte später noch einmal versuchen.</p>
-<p><button onclick="location.reload()" style="font:inherit;padding:.6em 1.2em;background:#a72920;color:#fff;border:0">Neu laden</button></p>`;
+<p><a href="" style="display:inline-block;padding:.6em 1.2em;background:#a72920;color:#fff;text-decoration:none">Neu laden</a></p>`;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

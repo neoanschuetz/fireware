@@ -1,10 +1,10 @@
 <?php
-// Meldungen an die Leitstelle (logic/ils.php) als Explorer: links nach Stand (Abmelden, Abgemeldet, Wieder anmelden, Erledigt),
+// Meldungen an die Leitstelle (logic/ils.php) als Explorer: links nach Stand (bei der ILS abmelden, abgemeldet, wieder anmelden, erledigt),
 // in der Mitte die Fälle, rechts der gewählte mit dem, was zu tun ist, und den Haken „abgemeldet“ / „wieder angemeldet“.
 // Sehen: Inventur oder Fahrzeuge (lesen); abhaken: eins davon mit Schreiben. ?stand=…, ?id=…
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
-if (!auth_can(['geraete', 'fahrzeuge'])) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!auth_can(['geraete', 'fahrzeuge'])) auth_deny();
 $report = ils_can_report();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$report) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }

@@ -28,9 +28,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     } elseif ($mode !== 'list') {
         $f = [
-            'title' => trim((string) ($_POST['title'] ?? '')),
+            'title' => mb_substr(trim((string) ($_POST['title'] ?? '')), 0, 160),
             'url' => trim((string) ($_POST['url'] ?? '')),
-            'category' => trim((string) ($_POST['category'] ?? '')),
+            'category' => mb_substr(trim((string) ($_POST['category'] ?? '')), 0, 80),
             'description' => trim((string) ($_POST['description'] ?? '')),
             'is_public' => ($_POST['public'] ?? '') === '1' ? 1 : 0,
         ];
@@ -122,7 +122,7 @@ $categories = $db->query("SELECT DISTINCT category FROM jf_videos WHERE category
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="videos.php">Abbrechen</a></p>
 </form>
 <?php if ($video): ?>
-<form class="delete" method="post" onsubmit="return confirm('Video löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Video löschen</button></form>
+<form class="delete" method="post" data-confirm="Video löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Video löschen</button></form>
 <?php endif ?>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

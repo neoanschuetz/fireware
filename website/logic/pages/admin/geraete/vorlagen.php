@@ -119,7 +119,7 @@ if ($mode === 'list') {
             ['Prüfvorlagen', 'vorlagen.php', 'print', 'count' => count($list), 'current' => $view === 'vorlagen' && $filterCat === null, 'children' => $children],
             ['Kategorien', 'vorlagen.php?ansicht=kategorien', 'folder', 'count' => count($categories), 'current' => $view === 'kategorien', 'sep' => true],
         ]],
-        'list' => ['label' => 'Liste', 'title' => $view === 'kategorien' ? 'Kategorien' : ($filterCat === null ? 'Prüfvorlagen' : ($filterCat ? $categories[$filterCat] : 'einzelne Geräte')),
+        'list' => ['label' => 'Liste', 'title' => $view === 'kategorien' ? 'Kategorien' : ($filterCat === null ? 'Prüfvorlagen' : ($filterCat ? ($categories[$filterCat] ?? 'Unbekannte Kategorie') : 'einzelne Geräte')),
             'items' => $items, 'empty' => $view === 'kategorien' ? 'Noch keine Kategorien.' : 'Noch keine Vorlagen. Beispiel: „Sichtprüfung Schläuche“, Kategorie Schläuche, 12 Monate, Prüfpunkte je Zeile.'],
         'detail' => $detail,
         'detailEmpty' => $view === 'kategorien' ? 'Kategorie wählen.' : 'Vorlage wählen.',
@@ -139,7 +139,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <label>Name<input name="name" value="<?= $h($categories[$catEdit]) ?>" required maxlength="80"></label>
   <p class="actions"><button type="submit" name="action" value="category-rename" class="cta">Umbenennen</button><a href="vorlagen.php?kat=<?= $catEdit ?>">Abbrechen</a></p>
 </form>
-<form class="delete" method="post" onsubmit="return confirm('Kategorie <?= $h($categories[$catEdit]) ?> löschen? Ihre Geräte haben dann keine.')"><?= $token ?><input type="hidden" name="id" value="<?= $catEdit ?>"><button type="submit" name="action" value="category-delete" class="ghost">Kategorie löschen</button></form>
+<form class="delete" method="post" data-confirm="Kategorie <?= $h($categories[$catEdit]) ?> löschen? Ihre Geräte haben dann keine."><?= $token ?><input type="hidden" name="id" value="<?= $catEdit ?>"><button type="submit" name="action" value="category-delete" class="ghost">Kategorie löschen</button></form>
 <?php else: ?>
 <form class="form" method="post"><?= $token ?><input type="hidden" name="action" value="category-add">
   <label>Name<input name="name" required maxlength="80" placeholder="z. B. Atemschutz" autofocus></label>
@@ -161,7 +161,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <p class="actions"><button type="submit" class="cta">Speichern</button><a href="vorlagen.php<?= $tpl ? '?vorlage=' . $tpl['id'] : '' ?>">Abbrechen</a></p>
 </form>
 <?php if ($tpl): ?>
-<form class="delete" method="post" onsubmit="return confirm('Vorlage löschen? Fälligkeiten dazu verschwinden, Protokolle bleiben.')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Vorlage löschen</button></form>
+<form class="delete" method="post" data-confirm="Vorlage löschen? Fälligkeiten dazu verschwinden, Protokolle bleiben."><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Vorlage löschen</button></form>
 <?php endif ?>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

@@ -3,6 +3,7 @@
 // und die Liste aller n.i.O.-Etiketten, gesammelt neu zu drucken. Getauscht wird mit demselben Code (ID bleibt), danach wieder i.O.
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page('geraete');
+gw_need_write(); // ein Werkzeug: ohne Schreibrecht gibt es hier nichts zu tun
 $db = db();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

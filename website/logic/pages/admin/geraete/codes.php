@@ -5,6 +5,7 @@
 require __DIR__ . '/../../../geraete.php';
 require __DIR__ . '/../../../pdf.php';
 $user = gw_page('geraete');
+gw_need_write(); // Etiketten drucken ist ein Werkzeug der Inventur: nur mit Schreibrecht
 $db = db();
 
 // Bogenformate: Spalten, Zeilen, Etikettenbreite und -höhe, Rand oben und links (mm); mit true am Ende das kleine Etikett:
@@ -84,13 +85,14 @@ if (isset($_GET['pdf'])) {
     // ort=alle: alle Geräte, auch ohne Standort
     if (isset($_GET['ort'])) $items = array_merge($items, $db->query("SELECT id FROM gw_items WHERE status <> 'ausgemustert'"
         . ($_GET['ort'] === 'alle' ? '' : ' AND location_id IN (' . implode(',', gw_subtree((int) $_GET['ort'])) . ')') . ' ORDER BY location_id, name')->fetchAll(PDO::FETCH_COLUMN));
+    $code = fn(string $target, int $id) => gw_code($target, $id) ?? gw_assign_code($target, $id); // fehlende Codes vergeben (Seite nur mit Schreibrecht)
     foreach ($items as $iid) {
         $i = gw_item((int) $iid);
-        if ($i) $labels[] = ['code' => gw_code('item', $i['id']) ?? gw_assign_code('item', $i['id']), 'name' => $i['name'], 'where' => gw_location_path($i['location_id'])];
+        if ($i && ($c = $code('item', $i['id']))) $labels[] = ['code' => $c, 'name' => $i['name'], 'where' => gw_location_path($i['location_id'])];
     }
     foreach (($_GET['orte'] ?? '') === 'alle' ? gw_subtree(null) : $ids('orte') as $lid) {
-        if (!isset(gw_locations()[$lid])) continue;
-        $labels[] = ['code' => gw_code('location', $lid) ?? gw_assign_code('location', $lid), 'name' => gw_locations()[$lid]['name'], 'where' => gw_location_path(gw_locations()[$lid]['parent_id'])];
+        if (!isset(gw_locations()[$lid]) || !($c = $code('location', $lid))) continue;
+        $labels[] = ['code' => $c, 'name' => gw_locations()[$lid]['name'], 'where' => gw_location_path(gw_locations()[$lid]['parent_id'])];
     }
     if (isset($_GET['frei'])) foreach ($db->query('SELECT code FROM gw_codes WHERE target IS NULL ORDER BY created_at, code')->fetchAll(PDO::FETCH_COLUMN) as $c) $labels[] = ['code' => $c];
     // ersetzen: alle n.i.O.-Etiketten (Etiketten tauschen, etikett.php), mit ihrem bisherigen Code
@@ -133,10 +135,5 @@ $sheetSelect = function (string $sel) use ($h) {
   <?= $sheetSelect($sheet) ?><button type="submit" class="ghost">Etiketten der gewählten Standorte</button>
 </form>
 <p class="muted">Einzelne Etiketten gibt es auch direkt auf der Seite jedes Geräts und Standorts.</p>
-<script>
-document.getElementById('places').addEventListener('submit', e => {
-  const picked = [...document.getElementById('place-list').selectedOptions].map(o => o.value);
-  e.target.orte.value = picked.includes('alle') ? 'alle' : picked.join(',');
-});
-</script>
+<script src="<?= $base ?>logic/etiketten.js?v=<?= @filemtime(__DIR__ . '/../../../etiketten.js') ?: 1 ?>"></script>
 <?php require __DIR__ . '/../../../footer.php'; ?>

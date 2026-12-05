@@ -54,12 +54,18 @@ function owner(array $paths, string $at): string {
 $current = owner(paths(array_merge(...array_values($nav))), $navAs ?? $here);
 
 // Die Einträge eines Menüs als Liste, Untermenüs als Liste in der Liste. Unterstrichen wird der Weg zur aktuellen Seite.
+// Führt eine Gruppe auf dieselbe Seite wie ihr erster Eintrag, ist ihr Titel nur Überschrift (ein Knopf, damit sich das Untermenü
+// auch per Tastatur öffnet). Ziele, die in neuem Fenster aufgehen, sind PDFs: „(PDF)“ dahinter.
 function menu(array $pages, string $base, string $here, string $current): string {
     $out = '<ul>';
     foreach ($pages as $path => $entry) {
         [$label, $sub] = is_array($entry) ? $entry : [$entry, []];
         $mark = preg_replace('~index\.php$~', '', $path) === $here ? 'page' : ($path === $current || in_array($current, paths($sub), true) ? 'true' : '');
-        $out .= '<li><a href="' . $base . preg_replace('~index\.php$~', '', $path) . '"' . ($mark ? ' aria-current="' . $mark . '"' : '') . (is_array($entry) && !empty($entry[2]) ? ' target="_blank"' : '') . '>' . htmlspecialchars($label) . '</a>'
+        $pdf = is_array($entry) && !empty($entry[2]);
+        $text = htmlspecialchars($label) . ($pdf && !$sub ? ' <small>(PDF)</small>' : '');
+        $out .= '<li>' . ($sub && array_key_first($sub) === $path
+                ? '<button type="button" class="group"' . ($mark ? ' aria-current="true"' : '') . '>' . $text . '</button>'
+                : '<a href="' . $base . preg_replace('~index\.php$~', '', $path) . '"' . ($mark ? ' aria-current="' . $mark . '"' : '') . ($pdf ? ' target="_blank"' : '') . '>' . $text . '</a>')
             . ($sub ? menu($sub, $base, $here, $current) : '') . '</li>';
     }
     return $out . '</ul>';
@@ -133,7 +139,7 @@ ob_start();
   </div>
 </nav>
 <?php
-$topNav = ob_get_clean() . ($navExtra ?? ''); // $navExtra: Zusatz unter der Kopfzeile (FIREWARE-Hinweise)
+$topNav = ob_get_clean() . ($navExtra ?? '') . '<span id="inhalt" tabindex="-1"></span>'; // $navExtra: Zusatz unter der Kopfzeile (FIREWARE-Hinweise); #inhalt: Ziel von „Zum Inhalt springen“
 ?>
 <!doctype html>
 <html lang="de">
@@ -166,60 +172,11 @@ $topNav = ob_get_clean() . ($navExtra ?? ''); // $navExtra: Zusatz unter der Kop
 <?php endif ?>
 <link rel="stylesheet" href="<?= $base ?>design/style.css?v=<?= @filemtime(__DIR__ . '/../design/style.css') ?: 1 ?>"><?php /* ?v=: nach einer Änderung lädt der Browser den Stil neu */ ?>
 <?= $head ?? '' ?>
-<script>
-// Tag oder Nacht: die eigene Wahl aus dem Umschalter gilt, sonst die Hell/Dunkel-Einstellung des Geräts
-const light = matchMedia('(prefers-color-scheme: light)');
-let choice;
-try { choice = localStorage.theme; } catch {} // Speicher kann im Browser gesperrt sein
-function applyTheme() {
-  document.documentElement.classList.toggle('day', (choice || (light.matches ? 'day' : 'night')) === 'day');
-}
-applyTheme(); // sofort, damit die Seite nicht erst dunkel aufblitzt
-light.addEventListener('change', applyTheme);
-addEventListener('click', e => {
-  if (!e.target.closest('.theme')) return;
-  choice = document.documentElement.classList.contains('day') ? 'night' : 'day';
-  try { localStorage.theme = choice; } catch {}
-  applyTheme();
-});
-// Menüs der Kopfzeile: Klick öffnet und schließt, es ist immer nur eines offen.
-// Klick daneben, Escape oder Weitertabben schließt; mit der Maus öffnen sie sich schon beim Überfahren (style.css)
-const closeMenus = except => document.querySelectorAll('.menu>[aria-expanded=true]').forEach(b => b === except || b.setAttribute('aria-expanded', 'false'));
-addEventListener('click', e => {
-  const button = e.target.closest('.menu>button');
-  closeMenus(button);
-  if (button) button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');
-});
-addEventListener('mouseover', e => { const menu = e.target.closest('.menu'); if (menu) closeMenus(menu.firstElementChild); });
-addEventListener('focusout', e => { const menu = e.target.closest('.menu'); if (menu && e.relatedTarget && !menu.contains(e.relatedTarget)) closeMenus(); });
-// Auf dem Handy klappt der Burger-Knopf das ganze Menü auf; ein Tipp daneben schließt es
-addEventListener('click', e => {
-  const burger = document.querySelector('.burger');
-  if (e.target.closest('.burger')) {
-    const open = burger.getAttribute('aria-expanded') !== 'true';
-    burger.setAttribute('aria-expanded', open);
-    // Die Bereiche klappen auf dem Handy einzeln auf (style.css); offen ist der, in dem die aktuelle Seite liegt
-    if (open) document.querySelectorAll('.menu:not(.account)>button[aria-current]').forEach(b => b.setAttribute('aria-expanded', 'true'));
-  }
-  else if (!e.target.closest('.items')) burger.setAttribute('aria-expanded', 'false');
-});
-// Reiter, die nicht in die Zeile passen: der gewählte steht sichtbar da, ein weicher Rand zeigt, dass es daneben weitergeht
-addEventListener('DOMContentLoaded', () => document.querySelectorAll('.tabs').forEach(t => {
-  const update = () => { t.classList.toggle('more-l', t.scrollLeft > 2); t.classList.toggle('more-r', t.scrollLeft + t.clientWidth < t.scrollWidth - 2); };
-  const cur = t.querySelector('[aria-current]');
-  if (cur && t.scrollWidth > t.clientWidth) { const c = cur.getBoundingClientRect(), r = t.getBoundingClientRect(); t.scrollLeft += c.left - r.left - (r.width - c.width) / 2; }
-  update();
-  t.addEventListener('scroll', update, { passive: true });
-  addEventListener('resize', update);
-}));
-addEventListener('keydown', e => {
-  const open = e.key === 'Escape' && document.querySelector('.top [aria-expanded=true]');
-  if (open) { closeMenus(); open.setAttribute('aria-expanded', 'false'); open.focus(); }
-});
-</script>
+<script src="<?= $base ?>logic/seite.js?v=<?= @filemtime(__DIR__ . '/seite.js') ?: 1 ?>"></script>
 </head>
 <?php /* FIREWARE (angemeldet, $account aus admin.php) ist dichter gesetzt: style.css unter .fw */ ?>
 <body<?= isset($account) ? ' class="fw"' : '' ?>>
+<a class="skip" href="#inhalt">Zum Inhalt springen</a>
 <?php if (isset($title) && empty($bare)): ?>
 <main class="page<?= $section === 'fahrzeuge' ? ' red' : '' ?>">
   <?= $topNav ?>

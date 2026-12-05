@@ -12,7 +12,7 @@ $item = $itemId ? gw_item($itemId) : null;
 $general = isset($_GET['allgemein']);
 $choose = isset($_GET['melden']);
 if ($itemId && (!$item || $item['status'] === 'ausgemustert')) { http_response_code(404); exit('Dieses Gerät gibt es nicht (mehr).'); }
-if (!$item && !$general && !$choose && !$full) { http_response_code(403); exit('Dafür fehlt die Berechtigung.'); }
+if (!$item && !$general && !$choose && !$full) auth_deny();
 if ($item || $general || $choose) gw_need_write('maengel'); // Mangel melden braucht Schreiben auf „Mängel melden“
 $fix = gw_full(true);             // erledigen, einsatzbereit umstellen
 $error = null;
@@ -22,7 +22,7 @@ $where = isset($locs[(int) ($_REQUEST['ort'] ?? 0)]) ? (int) $_REQUEST['ort'] : 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     if (($item || $general) && $action === 'report') {
-        $text = trim((string) ($_POST['text'] ?? ''));
+        $text = mb_substr(trim((string) ($_POST['text'] ?? '')), 0, 4000);
         $unready = !empty($_POST['unready']) ? 1 : 0;
         if ($text === '') $error = 'Bitte kurz beschreiben, was nicht passt.';
         else {
@@ -81,7 +81,7 @@ if (!$item && !$general) {
     $sel = null;
     foreach ([...$open, ...$fixed] as $d) if ((int) $d['id'] === (int) ($_GET['id'] ?? 0)) $sel = $d;
     $f = ($_GET['f'] ?? '') === 'behoben' || ($sel && $sel['resolved_at']) ? 'behoben' : 'offen';
-    $area = isset($_GET['ort']) ? (int) $_GET['ort'] : null;
+    $area = isset($_GET['ort']) && ((int) $_GET['ort'] === 0 || isset($locs[(int) $_GET['ort']])) ? (int) $_GET['ort'] : null; // 0 = ohne Standort, unbekannte = alle
     $areas = [];
     foreach ($open as $d) { $t = $top($d['location_id']); $areas[$t] = ($areas[$t] ?? 0) + 1; }
     $list = $f === 'behoben' ? $fixed : ($area === null ? $open : array_values(array_filter($open, fn($d) => $top($d['location_id']) === $area)));

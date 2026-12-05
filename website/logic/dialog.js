@@ -72,3 +72,18 @@
   dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); }); // Klick neben das Fenster
   dialog.addEventListener('close', () => body.replaceChildren());
 }
+
+// Rückfrage vor dem Abschicken: data-confirm am Formular oder am Knopf. Der Text steht als Attribut, nicht in Inline-JavaScript,
+// damit Namen mit Hochkomma ihn nicht aufbrechen. Läuft vor dem Fenster (capture), Abbrechen verhindert auch dessen Abschicken.
+document.addEventListener('submit', e => {
+  const text = e.submitter?.dataset.confirm ?? e.target.dataset.confirm;
+  if (text && !confirm(text)) e.preventDefault();
+}, true);
+
+// Ohne Inline-JavaScript (die CSP erlaubt keins): data-select markiert den Inhalt beim Fokus (Links und Schlüssel zum Kopieren),
+// data-check-all im Tabellenkopf hakt alle aktiven Kästchen der Tabelle mit an oder ab
+document.addEventListener('focusin', e => { if (e.target.matches?.('[data-select]')) e.target.select(); });
+document.addEventListener('click', e => {
+  const all = e.target.closest?.('input[data-check-all]');
+  if (all) for (const c of all.closest('table').querySelectorAll('tbody input[type=checkbox]:not(:disabled)')) c.checked = all.checked;
+});

@@ -42,7 +42,7 @@ if ($mode !== 'view') gw_need_write();
 function read_form(array $people, ?array $template, array $points, bool $correction, ?string &$error): ?array {
     $f = [
         'performed_on' => (string) ($_POST['performed_on'] ?? ''),
-        'performed_by' => trim((string) ($_POST['performed_by'] ?? '')),
+        'performed_by' => mb_substr(trim((string) ($_POST['performed_by'] ?? '')), 0, 160),
         'result' => (string) ($_POST['result'] ?? ''),
         'notes' => trim((string) ($_POST['notes'] ?? '')),
         'inspector_id' => (int) ($_POST['inspector'] ?? 0),
@@ -55,7 +55,7 @@ function read_form(array $people, ?array $template, array $points, bool $correct
     }
     $f['points'] = $out;
     $f['correction_note'] = $correction ? trim((string) ($_POST['correction_note'] ?? '')) : null;
-    if (!preg_match('/^\d{4}-\d\d-\d\d$/', $f['performed_on']) || $f['performed_on'] > date('Y-m-d')) $error = 'Bitte ein gültiges Prüfdatum eingeben (nicht in der Zukunft).';
+    if (!fw_date($f['performed_on']) || $f['performed_on'] > date('Y-m-d')) $error = 'Bitte ein gültiges Prüfdatum eingeben (nicht in der Zukunft).';
     elseif (in_array('', array_column($out, 'state'), true)) $error = 'Bitte jeden Prüfpunkt bewerten (in Ordnung, nicht in Ordnung oder entfällt).';
     elseif (!isset(GW_RESULTS[$f['result']])) $error = 'Bitte das Ergebnis wählen.';
     elseif ($f['result'] === 'bestanden' && in_array('nok', array_column($out, 'state'), true)) $error = 'Ein Prüfpunkt ist nicht in Ordnung: das Ergebnis kann nicht „bestanden“ sein.';
@@ -95,16 +95,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             gw_redirect("pruefung.php?id=$new", $mode === 'new' ? "Prüfung $number ist als Entwurf angelegt." : "Korrektur $number v$version ist angelegt.");
         }
     } elseif ($insp && $action === 'confirm' && $insp['status'] === 'entwurf' && $insp['inspector_id'] === $user['id']) {
+        // Statuswechsel nur aus dem erwarteten Stand (in SQL geprüft): zwei gleichzeitige Klicks können das Vier-Augen-Prinzip nicht verschränken
         $db->beginTransaction();
-        $db->prepare("UPDATE gw_inspections SET status = 'geprueft', inspector_confirmed_at = NOW() WHERE id = ?")->execute([$id]);
+        $q = $db->prepare("UPDATE gw_inspections SET status = 'geprueft', inspector_confirmed_at = NOW() WHERE id = ? AND status = 'entwurf' AND inspector_id = ? AND inspector_id <> approver_id");
+        $q->execute([$id, $user['id']]);
+        if (!$q->rowCount()) { $db->rollBack(); gw_redirect("pruefung.php?id=$id", 'Die Prüfung ist inzwischen geändert worden. Bitte den aktuellen Stand ansehen.'); }
         if ($template) {
             // Nächste Fälligkeit ab dem Prüfdatum
             $next = date('Y-m-d', strtotime($insp['performed_on'] . ' +' . $template['interval_months'] . ' months'));
             $db->prepare('UPDATE gw_item_templates SET next_due = ?, reminded = NULL WHERE item_id = ? AND template_id = ?')->execute([$next, $item['id'], $template['id']]);
         }
         if ($insp['result'] !== 'bestanden') {
-            $db->prepare('INSERT INTO gw_defects (item_id, reported_by, text, unready) VALUES (?, ?, ?, ?)')
-                ->execute([$item['id'], $user['id'], "Prüfung {$insp['number']} ({$insp['template_name']}): " . GW_RESULTS[$insp['result']] . ($insp['notes'] !== '' ? "\n{$insp['notes']}" : ''), $insp['result'] === 'nicht_bestanden' ? 1 : 0]);
+            $text = "Prüfung {$insp['number']} ({$insp['template_name']}): " . GW_RESULTS[$insp['result']] . ($insp['notes'] !== '' ? "\n{$insp['notes']}" : '');
+            // Nach Zurückgeben und erneutem Bestätigen (oder bei einer Korrektur) gibt es den offenen Mangel dieser Prüfung schon: aktualisieren statt doppelt
+            $q = $db->prepare("SELECT id FROM gw_defects WHERE item_id = ? AND resolved_at IS NULL AND text LIKE ? ORDER BY id DESC LIMIT 1");
+            $q->execute([$item['id'], 'Prüfung ' . addcslashes($insp['number'], '%_\\') . ' (%']);
+            if ($open = $q->fetchColumn()) $db->prepare('UPDATE gw_defects SET text = ?, unready = ? WHERE id = ?')->execute([$text, $insp['result'] === 'nicht_bestanden' ? 1 : 0, $open]);
+            else $db->prepare('INSERT INTO gw_defects (item_id, reported_by, text, unready) VALUES (?, ?, ?, ?)')
+                ->execute([$item['id'], $user['id'], $text, $insp['result'] === 'nicht_bestanden' ? 1 : 0]);
             gw_refresh_status($item['id']);
         }
         $db->commit();
@@ -112,16 +120,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($approver) send_mail([$approver['email']], "FIREWARE Inventur: Prüfung {$insp['number']} freigeben", gw_user_name($user) . " hat die Prüfung {$insp['number']} ({$item['name']}, {$insp['template_name']}) bestätigt. Bitte prüfen und freigeben:\n\n" . gw_url("pruefung.php?id=$id"));
         gw_redirect("pruefung.php?id=$id", 'Bestätigt. Jetzt fehlt noch die Freigabe.');
     } elseif ($insp && $action === 'approve' && $insp['status'] === 'geprueft' && $insp['approver_id'] === $user['id']) {
-        $db->prepare("UPDATE gw_inspections SET status = 'freigegeben', approved_at = NOW() WHERE id = ?")->execute([$id]);
+        $q = $db->prepare("UPDATE gw_inspections SET status = 'freigegeben', approved_at = NOW() WHERE id = ? AND status = 'geprueft' AND approver_id = ? AND inspector_id <> approver_id");
+        $q->execute([$id, $user['id']]);
+        if (!$q->rowCount()) gw_redirect("pruefung.php?id=$id", 'Die Prüfung ist inzwischen geändert worden. Bitte den aktuellen Stand ansehen.');
         gw_redirect("pruefung.php?id=$id", 'Freigegeben. Das Protokoll ist jetzt gesperrt; bitte ausdrucken und unterschreiben.');
     } elseif ($insp && $action === 'return' && $insp['status'] === 'geprueft' && $insp['approver_id'] === $user['id']) {
-        $db->prepare("UPDATE gw_inspections SET status = 'entwurf', inspector_confirmed_at = NULL WHERE id = ?")->execute([$id]);
+        $q = $db->prepare("UPDATE gw_inspections SET status = 'entwurf', inspector_confirmed_at = NULL WHERE id = ? AND status = 'geprueft'");
+        $q->execute([$id]);
+        if (!$q->rowCount()) gw_redirect("pruefung.php?id=$id", 'Die Prüfung ist inzwischen geändert worden. Bitte den aktuellen Stand ansehen.');
         $inspector = $people[$insp['inspector_id']] ?? null;
         $why = trim((string) ($_POST['why'] ?? ''));
         if ($inspector) send_mail([$inspector['email']], "FIREWARE Inventur: Prüfung {$insp['number']} zurückgegeben", gw_user_name($user) . " hat die Prüfung {$insp['number']} zurückgegeben" . ($why !== '' ? ":\n\n$why" : '.') . "\n\n" . gw_url("pruefung.php?id=$id"));
         gw_redirect("pruefung.php?id=$id", 'Zurück an den Prüfer.');
     } elseif ($insp && $action === 'delete' && $insp['status'] === 'entwurf') {
-        $db->prepare('DELETE FROM gw_inspections WHERE id = ?')->execute([$id]);
+        $db->prepare("DELETE FROM gw_inspections WHERE id = ? AND status = 'entwurf'")->execute([$id]);
         gw_redirect('geraet.php?id=' . $item['id'], 'Der Entwurf ist gelöscht.');
     }
     if (!$error) $error = 'Das geht in diesem Schritt nicht (mehr). Bitte die Seite neu laden.';
@@ -152,10 +164,12 @@ $val = fn($k, $d) => $_POST[$k] ?? $insp[$k] ?? $d;
   <label>Prüfdatum<input type="date" name="performed_on" required max="<?= date('Y-m-d') ?>" value="<?= $h($val('performed_on', date('Y-m-d'))) ?>"></label>
   <label><?= $external ? 'Geprüft von (Stelle, Name)' : 'Geprüft von' ?><input name="performed_by" maxlength="160" value="<?= $h($val('performed_by', $external ? ($template['external_body'] ?? '') : gw_user_name($user))) ?>"></label>
   <fieldset class="points"><legend>Prüfpunkte</legend>
+<?php if (count($points) > 1): ?>    <p><button type="button" class="ghost" data-all-ok><?= icon('check') ?>Alle offenen Punkte in Ordnung</button></p>
+<?php endif ?>
 <?php foreach ($points as $i => $p): $state = $_POST['state'][$i] ?? $p['state'] ?? '' ?>
     <div class="point">
-      <p><?= $h($p['text']) ?></p>
-      <div class="choice">
+      <p id="punkt-<?= $i ?>"><?= $h($p['text']) ?></p>
+      <div class="choice" role="radiogroup" aria-labelledby="punkt-<?= $i ?>">
 <?php foreach ($states as $k => $label): ?>        <label><input type="radio" name="state[<?= $i ?>]" value="<?= $k ?>"<?= $state === $k ? ' checked' : '' ?> required> <?= $label ?></label>
 <?php endforeach ?>
       </div>
@@ -179,14 +193,7 @@ $val = fn($k, $d) => $_POST[$k] ?? $insp[$k] ?? $d;
   </select></label>
   <p class="actions"><button type="submit" class="cta"><?= $mode === 'edit' ? 'Speichern' : 'Als Entwurf anlegen' ?></button><a href="<?= $insp ? "pruefung.php?id=$id" : 'geraet.php?id=' . $item['id'] ?>">Abbrechen</a></p>
 </form>
-<script>
-// Ergebnis vorschlagen: alles in Ordnung = bestanden, sonst mit Mängeln (nicht bestanden wählt man selbst)
-document.querySelector('.points')?.addEventListener('change', () => {
-  const states = [...document.querySelectorAll('.point')].map(p => p.querySelector('input:checked')?.value);
-  const result = document.querySelector('[name=result]');
-  if (states.every(Boolean) && result.value !== 'nicht_bestanden') result.value = states.includes('nok') ? 'mangel' : 'bestanden';
-});
-</script>
+<script src="<?= $base ?>logic/geraetepruefung.js?v=<?= @filemtime(__DIR__ . '/../../../geraetepruefung.js') ?: 1 ?>"></script>
 <?php else: ?>
 <?php $inspector = $people[$insp['inspector_id']] ?? null; $approver = $people[$insp['approver_id']] ?? null ?>
 <?php if ($newer): ?><p class="error">Diese Version ist überholt: <a href="pruefung.php?id=<?= $newer['id'] ?>">Version <?= $newer['version'] ?></a> korrigiert sie.</p><?php endif ?>
@@ -231,7 +238,7 @@ document.querySelector('.points')?.addEventListener('change', () => {
 <p class="muted">Wartet auf <?= $h(gw_user_name($insp['status'] === 'entwurf' ? $inspector : $approver)) ?>.</p>
 <?php endif ?>
 <?php if ($write && $insp['status'] === 'entwurf'): ?>
-<form method="post" class="delete" onsubmit="return confirm('Entwurf löschen?')"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Entwurf löschen</button></form>
+<form method="post" class="delete" data-confirm="Entwurf löschen?"><?= $token ?><button type="submit" name="action" value="delete" class="ghost">Entwurf löschen</button></form>
 <?php endif ?>
 <?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>
