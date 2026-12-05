@@ -9,8 +9,8 @@ Inventur unter *Inventur › Fahrzeug importieren* hochlädt.
 Jedes Fahrzeug ist gleich aufgebaut: **Fahrzeug › Seiten › Fächer › Geräte**.
 
 - **Seiten**: so, wie man um das Fahrzeug herumgeht. Übliche Namen: `Links` (Fahrerseite), `Rechts` (Beifahrerseite),
-  `Heck`, bei Bedarf `Dach`, `Front`, `Mannschaftsraum`. Lädt man später ein Foto der Seite hoch, liegen die Fächer als
-  Kästen darauf.
+  `Heck`, bei Bedarf `Dach`, `Front`, `Mannschaftsraum`. Lädt man später ein Foto der Seite hoch, lassen sich die Fächer
+  als Bereiche darauf einzeichnen.
 - **Fächer**: Geräteräume, Kästen, Halterungen. Namen wie am Fahrzeug beschriftet (`G1`, `G3`, `GR 2`, `Heckkasten`).
   Reihenfolge wie am Fahrzeug von vorne nach hinten (bzw. von links nach rechts beim Blick aufs Heck).
 - **Geräte**: optional. Nur aufnehmen, was zuverlässig bekannt ist (Beladeliste, Normbeladung, Fotos).
@@ -47,7 +47,7 @@ Felder:
 | `fahrzeug` | ja | Name des Fahrzeugs, wie in der App gewünscht (darf noch nicht existieren) |
 | `seiten[].name` | ja | Name der Seite |
 | `faecher[].name` | ja | Name des Fachs |
-| `faecher[].lage` | nein | `[x, y, Breite, Höhe]` in Prozent des Fotos der Seite (0–100). Weglassen = automatisch als Raster. Lässt sich später im Explorer per Ziehen anpassen. |
+| `faecher[].lage` | nein | Bereich auf dem Foto der Seite in Prozent (0–100): Rechteck `[x, y, Breite, Höhe]` oder Ecken `[[x, y], …]` (mindestens drei). Weglassen = noch nicht eingezeichnet. Lässt sich später im Explorer einzeichnen und anpassen. |
 | `geraete[].name` | ja | Gerätename |
 | `geraete[].kategorie` | nein | Kategorie; wird angelegt, falls neu. Prüfvorlagen der Kategorie gelten automatisch. |
 | `geraete[].hersteller`, `seriennummer`, `notizen` | nein | Texte |

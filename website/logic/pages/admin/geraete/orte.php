@@ -1,7 +1,7 @@
 <?php
 // Einen Standort anlegen (?neu&parent=…) oder bearbeiten (?id=…&bearbeiten): Name, Beschreibung, Lage im Baum, Foto, löschen.
 // Angezeigt wird ein Standort im Explorer (liste.php); ein Aufruf ohne neu/bearbeiten leitet dorthin.
-// Nimmt außerdem die Lage der Kästen auf dem Foto entgegen (action=layout, aus dem Explorer).
+// Nimmt außerdem die Bereiche der Standorte darin auf dem Foto entgegen (action=layout, aus dem Explorer).
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
 $db = db();
@@ -24,11 +24,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $description = trim((string) ($_POST['description'] ?? ''));
     $parent = (int) ($_POST['parent'] ?? 0) ?: null;
     if ($loc && $action === 'layout') {
-        // Lage der Kästen in Prozent des Fotos; leer = wieder automatisch
-        $q = $db->prepare('UPDATE gw_locations SET x = ?, y = ?, w = ?, h = ? WHERE id = ? AND parent_id = ?');
-        foreach (json_decode((string) ($_POST['layout'] ?? ''), true) ?: [] as $cid => $r) {
-            $r = is_array($r) && count($r) === 4 ? array_map(fn($v) => round(max(0, min(100, (float) $v)), 2), array_values($r)) : [null, null, null, null];
-            $q->execute([...$r, (int) $cid, $id]);
+        // {Standort-id: [[x, y], …] oder null}; null = Bereich entfernt
+        $q = $db->prepare('UPDATE gw_locations SET area = ?, x = NULL, y = NULL, w = NULL, h = NULL WHERE id = ? AND parent_id = ?');
+        foreach (json_decode((string) ($_POST['layout'] ?? ''), true) ?: [] as $cid => $area) {
+            $area = gw_area($area);
+            $q->execute([$area ? json_encode($area) : null, (int) $cid, $id]);
         }
         exit(json_encode(['ok' => true]));
     } elseif ($action === 'save') {
@@ -43,8 +43,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = (int) $db->lastInsertId();
                 gw_assign_code('location', $id);
             } else {
-                $db->prepare('UPDATE gw_locations SET name = ?, description = ?, parent_id = ?, sort = ? WHERE id = ?')
-                    ->execute([$name, $description, $parent, (int) ($_POST['sort'] ?? 0), $id]);
+                // area zuerst: der Bereich gilt nur auf dem Foto des bisherigen übergeordneten Standorts
+                $db->prepare('UPDATE gw_locations SET area = IF(parent_id <=> ?, area, NULL), name = ?, description = ?, parent_id = ?, sort = ? WHERE id = ?')
+                    ->execute([$parent, $name, $description, $parent, (int) ($_POST['sort'] ?? 0), $id]);
             }
             $error = gw_save_photo($_FILES['photo'] ?? [], "ort-$id");
             if (!$error) {
@@ -86,7 +87,7 @@ $parentNow = (int) ($_POST['parent'] ?? ($loc ? $loc['parent_id'] : ($_GET['pare
 <?php if (!$new): ?>
   <label>Reihenfolge<input name="sort" type="number" value="<?= (int) $v('sort', 0) ?>"><small>Kleinere Zahlen stehen weiter vorne.</small></label>
 <?php endif ?>
-  <label>Foto<input type="file" name="photo" accept="image/*"><small>Die Standorte darin lassen sich im Explorer als Kästen auf das Foto legen.</small></label>
+  <label>Foto<input type="file" name="photo" accept="image/*"><small>Die Standorte darin lassen sich im Explorer als Bereiche auf dem Foto einzeichnen, z. B. Räume auf einem Grundriss.</small></label>
   <p class="actions"><button type="submit" class="cta"><?= $new ? 'Anlegen' : 'Speichern' ?></button><a href="<?= $h(gw_explore($new ? $parentNow : $id)) ?>">Abbrechen</a></p>
 </form>
 <?php if (!$new): ?>

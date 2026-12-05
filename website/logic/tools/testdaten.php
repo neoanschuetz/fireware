@@ -110,8 +110,8 @@ $tree = [
 $items = [];
 $add = function (?int $parent, array $node, int $sort) use (&$add, &$items, $db, $cat) {
     [$kind, $name, $r, $children, $things] = $node;
-    $r ??= [null, null, null, null];
-    $db->prepare('INSERT INTO gw_locations (parent_id, name, description, sort, x, y, w, h) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')->execute([$parent, $name, ucfirst($kind), $sort, ...$r]);
+    $area = gw_area($r);
+    $db->prepare('INSERT INTO gw_locations (parent_id, name, description, sort, area) VALUES (?, ?, ?, ?, ?)')->execute([$parent, $name, ucfirst($kind), $sort, $area ? json_encode($area) : null]);
     $id = (int) $db->lastInsertId();
     gw_assign_code('location', $id);
     foreach ($things as [$iname, $c, $n, $maker]) {

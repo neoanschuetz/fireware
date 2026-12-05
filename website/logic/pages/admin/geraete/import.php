@@ -31,7 +31,7 @@ function check(mixed $d): array {
         foreach ((array) ($s['faecher'] ?? []) as $fi => $f) {
             $n['faecher']++;
             if (trim((string) ($f['name'] ?? '')) === '') $errors[] = 'Ein Fach auf Seite ' . ($si + 1) . ' hat keinen Namen.';
-            if (isset($f['lage']) && (!is_array($f['lage']) || count($f['lage']) !== 4)) $errors[] = "„lage“ von Fach {$f['name']} braucht vier Zahlen.";
+            if (isset($f['lage']) && !gw_area($f['lage'])) $errors[] = "„lage“ von Fach {$f['name']} braucht vier Zahlen [x, y, Breite, Höhe] oder mindestens drei Ecken [[x, y], …].";
             foreach ((array) ($f['geraete'] ?? []) as $g) {
                 if (trim((string) ($g['name'] ?? '')) === '') $errors[] = "Ein Gerät in Fach {$f['name']} hat keinen Namen.";
                 $n['geraete'] += max(1, min(50, (int) ($g['anzahl'] ?? 1)));
@@ -49,10 +49,10 @@ $data = $json !== '' ? json_decode($json, true) : null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'import' && !$errors && $summary) {
     $withItems = !empty($_POST['items']);
     $db->beginTransaction();
-    // Beschreibung „Fahrzeug“, „Seite“, „Fach“; lage = Kasten auf dem Foto der Seite in Prozent
-    $add = function (?int $parent, string $description, string $name, int $sort, ?array $r = null) use ($db): int {
-        $r = $r ? array_map(fn($v) => max(0, min(100, (float) $v)), array_values($r)) : [null, null, null, null];
-        $db->prepare('INSERT INTO gw_locations (parent_id, name, description, sort, x, y, w, h) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')->execute([$parent, $name, $description, $sort, ...$r]);
+    // Beschreibung „Fahrzeug“, „Seite“, „Fach“; lage = Bereich auf dem Foto der Seite in Prozent
+    $add = function (?int $parent, string $description, string $name, int $sort, ?array $lage = null) use ($db): int {
+        $area = gw_area($lage);
+        $db->prepare('INSERT INTO gw_locations (parent_id, name, description, sort, area) VALUES (?, ?, ?, ?, ?)')->execute([$parent, $name, $description, $sort, $area ? json_encode($area) : null]);
         $id = (int) $db->lastInsertId();
         gw_assign_code('location', $id);
         return $id;

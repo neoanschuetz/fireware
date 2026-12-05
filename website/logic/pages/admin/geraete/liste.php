@@ -1,6 +1,6 @@
 <?php
 // Explorer für Geräte und Standorte, wie ein Dateimanager: links der Baum der Standorte, in der Mitte der Inhalt des gewählten
-// Standorts (Standorte darin, Geräte; mit Foto auch als Kästen darauf), rechts das Datenblatt des gewählten Geräts.
+// Standorts (Standorte darin, Geräte; mit Foto auch als eingezeichnete Bereiche darauf), rechts das Datenblatt des gewählten Geräts.
 // Die Werkzeugleiste oben bezieht sich auf das Gewählte. Auf dem Handy ist immer nur eine Spalte zu sehen.
 // ?ort=… Standort (alle = alle Geräte als Liste), ?geraet=… Gerät, ?q=… Suche (auch Wortteile), ?status=…, ?archiv (ausgemustert)
 require __DIR__ . '/../../../geraete.php';
@@ -42,7 +42,7 @@ $count = function (int $id) use (&$count, $direct): int {
 // Der Weg zum gewählten Standort: diese Zweige sind im Baum offen
 $open = [];
 for ($p = $place; $p !== null && isset($locs[$p]); $p = $locs[$p]['parent_id']) $open[] = $p;
-// Auf dem Foto hervorgehoben: der Kasten, in dem das gewählte Gerät liegt
+// Auf dem Foto hervorgehoben: der Bereich, in dem das gewählte Gerät liegt
 $itemPath = [];
 for ($p = $item['location_id'] ?? null; $p !== null && isset($locs[$p]); $p = $locs[$p]['parent_id']) $itemPath[] = $p;
 
@@ -95,7 +95,7 @@ if ($item && $item['status'] !== 'ausgemustert') {
     }
     if ($place) {
         if ($write) $tools[] = ['edit', 'Bearbeiten', "orte.php?id=$place&bearbeiten"];
-        if ($write && $locs[$place]['photo'] && gw_children($place)) $tools[] = ['move', 'Kästen anordnen', '#arrange'];
+        if ($write && $locs[$place]['photo'] && gw_children($place)) $tools[] = ['shape', 'Bereiche einzeichnen', '#arrange'];
         $tools[] = ['print', 'Etiketten', "codes.php?pdf&ort=$place&orte=$place", true];
         if ($write) $tools[] = ['inventory', 'Inventur', "inventur.php?neu&ort=$place"];
     } else {
@@ -146,10 +146,33 @@ if ($place && !$item) {
 <?php if (!$flat && $place && $locs[$place]['photo'] && gw_photo_path($locs[$place]['photo'])): ?>
   <div class="board" data-place="<?= $place ?>">
     <img src="foto.php?ort=<?= $place ?>&amp;v=<?= filemtime(gw_photo_path($locs[$place]['photo'])) ?>" alt="Foto von <?= $h($locs[$place]['name']) ?>">
-<?php foreach (gw_boxes($place) as $cid => [$x, $y, $w, $hh]): ?>
-    <a class="box<?= in_array($cid, $itemPath, true) ? ' hit' : '' ?>" data-id="<?= $cid ?>" href="<?= gw_explore($cid) ?>" style="left:<?= $x ?>%;top:<?= $y ?>%;width:<?= $w ?>%;height:<?= $hh ?>%"><b><?= $h($locs[$cid]['name']) ?></b><small><?= $count($cid) ?></small><i class="grip"></i></a>
+<?php $areas = array_filter(array_map(fn($c) => gw_area($c['area']), gw_children($place))) ?>
+    <svg class="areas" viewBox="0 0 100 100" preserveAspectRatio="none">
+<?php foreach ($areas as $cid => $area): ?>
+      <a class="area<?= in_array($cid, $itemPath, true) ? ' hit' : '' ?>" data-id="<?= $cid ?>" href="<?= gw_explore($cid) ?>" aria-label="<?= $h($locs[$cid]['name']) ?>"><polygon points="<?= implode(' ', array_map(fn($pt) => implode(',', $pt), $area)) ?>"/></a>
+<?php endforeach ?>
+    </svg>
+<?php foreach ($areas as $cid => $area): [$cx, $cy] = gw_area_center($area) ?>
+    <span class="area-label" data-id="<?= $cid ?>" style="left:<?= round($cx, 2) ?>%;top:<?= round($cy, 2) ?>%"><b><?= $h($locs[$cid]['name']) ?></b><small><?= $count($cid) ?></small></span>
 <?php endforeach ?>
   </div>
+<?php if ($write && gw_children($place)): ?>
+  <div class="area-editor" hidden>
+    <p class="hint"></p>
+    <div class="area-places">
+<?php foreach (gw_children($place) as $c): ?>
+      <button type="button" data-id="<?= $c['id'] ?>" aria-pressed="false"><?= $h($c['name']) ?></button>
+<?php endforeach ?>
+    </div>
+    <p class="actions">
+      <button type="button" class="cta" data-do="finish">Bereich schließen</button>
+      <button type="button" class="ghost" data-do="redraw">Neu zeichnen</button>
+      <button type="button" class="ghost" data-do="remove">Bereich entfernen</button>
+      <button type="button" class="link" data-do="cancel">Abbrechen</button>
+    </p>
+  </div>
+  <script type="application/json" id="area-data"><?= json_encode(array_values(array_map(fn($c) => ['id' => $c['id'], 'name' => $c['name'], 'area' => gw_area($c['area'])], gw_children($place))), JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<?php endif ?>
 <?php endif ?>
   <ul class="entries">
 <?php if (!$flat): foreach (gw_children($place) as $c): ?>
@@ -257,44 +280,175 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
 <?php endif ?>
 </section>
 </div>
-<?php if ($full && $place && $locs[$place]['photo']): ?>
+<?php if ($write && $place && $locs[$place]['photo'] && gw_children($place)): ?>
 <form id="layout-form" method="post" action="orte.php?id=<?= $place ?>" hidden><?= $token ?><input type="hidden" name="action" value="layout"><input type="hidden" name="layout"></form>
 <script>
-// Kästen anordnen: ziehen verschiebt, die Ecke unten rechts ändert die Größe; gespeichert in Prozent des Fotos
+// Bereiche einzeichnen: je Standort darin ein Vieleck auf dem Foto, Ecken in Prozent des Fotos.
+// Neuer Bereich: Ecken nacheinander antippen, schließen über die erste Ecke. Bestehender: Ecken ziehen, die Punkte auf den
+// Kanten fügen eine Ecke ein, doppelt tippen löscht eine, die Fläche ziehen verschiebt alles.
 {
-  const button = document.getElementById('arrange'), board = document.querySelector('.board'), changed = {};
-  let arranging = false, drag = null;
-  button?.addEventListener('click', async e => {
-    e.preventDefault();
-    arranging = !arranging;
-    board.classList.toggle('arranging', arranging);
-    button.querySelector('span').textContent = arranging ? 'Anordnung speichern' : 'Kästen anordnen';
-    if (arranging || !Object.keys(changed).length) return;
-    const form = document.getElementById('layout-form');
-    form.layout.value = JSON.stringify(changed);
-    const r = await fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form)});
-    button.title = r.ok ? 'Gespeichert' : 'Speichern hat nicht geklappt';
-  });
-  board?.addEventListener('click', e => { if (arranging && e.target.closest('.box')) e.preventDefault(); });
-  board?.addEventListener('pointerdown', e => {
-    const box = e.target.closest('.box');
-    if (!arranging || !box) return;
-    e.preventDefault();
-    const r = board.getBoundingClientRect();
-    drag = {box, resize: e.target.classList.contains('grip'), x: e.clientX, y: e.clientY, r,
-      start: ['left', 'top', 'width', 'height'].map(k => parseFloat(box.style[k]))};
-    board.setPointerCapture(e.pointerId);
-  });
-  board?.addEventListener('pointermove', e => {
-    if (!drag) return;
-    const dx = (e.clientX - drag.x) / drag.r.width * 100, dy = (e.clientY - drag.y) / drag.r.height * 100;
-    let [x, y, w, h] = drag.start;
-    if (drag.resize) { w = Math.max(5, w + dx); h = Math.max(5, h + dy); } else { x += dx; y += dy; }
-    x = Math.max(0, Math.min(100 - w, x)); y = Math.max(0, Math.min(100 - h, y));
-    Object.assign(drag.box.style, {left: x + '%', top: y + '%', width: w + '%', height: h + '%'});
-    changed[drag.box.dataset.id] = [x, y, w, h];
-  });
-  board?.addEventListener('pointerup', () => { drag = null; });
+  const button = document.getElementById('arrange'), board = document.querySelector('.board'), panel = document.querySelector('.area-editor');
+  const data = document.getElementById('area-data');
+  if (button && board && panel && data) {
+    const NS = 'http://www.w3.org/2000/svg', svg = board.querySelector('svg.areas'), hint = panel.querySelector('.hint');
+    const places = JSON.parse(data.textContent), changed = {};
+    let editing = false, sel = null, drawing = null, drag = null, cursor = null, lastTap = {i: -1, t: 0};
+    const place = () => places.find(p => p.id === sel);
+    const round = n => Math.round(Math.min(100, Math.max(0, n)) * 100) / 100;
+    const at = e => { const r = board.getBoundingClientRect(); return [round((e.clientX - r.left) / r.width * 100), round((e.clientY - r.top) / r.height * 100)]; };
+    const points = list => list.map(p => p.join(',')).join(' ');
+    const center = list => {
+      let a = 0, x = 0, y = 0;
+      list.forEach(([x0, y0], i) => { const [x1, y1] = list[(i + 1) % list.length], f = x0 * y1 - x1 * y0; a += f; x += (x0 + x1) * f; y += (y0 + y1) * f; });
+      return Math.abs(a) < 1e-6 ? [list.reduce((s, p) => s + p[0], 0) / list.length, list.reduce((s, p) => s + p[1], 0) / list.length] : [x / (3 * a), y / (3 * a)];
+    };
+    const handle = ([x, y], kind, i) => {
+      const el = document.createElement('span');
+      el.className = 'handle ' + kind;
+      el.dataset.i = i;
+      el.style.left = x + '%'; el.style.top = y + '%';
+      board.append(el);
+    };
+
+    const render = () => {
+      for (const p of places) {
+        let a = svg.querySelector(`a[data-id="${p.id}"]`), label = board.querySelector(`.area-label[data-id="${p.id}"]`);
+        const area = p.id === sel && drawing ? null : p.area;
+        if (!area) { a?.remove(); label?.remove(); continue; }
+        if (!a) {
+          a = document.createElementNS(NS, 'a');
+          a.setAttribute('class', 'area');
+          a.setAttribute('href', 'liste.php?ort=' + p.id);
+          a.dataset.id = p.id;
+          a.append(document.createElementNS(NS, 'polygon'));
+          svg.append(a);
+        }
+        if (!label) {
+          label = document.createElement('span');
+          label.className = 'area-label';
+          label.dataset.id = p.id;
+          label.append(document.createElement('b'));
+          label.firstChild.textContent = p.name;
+          board.append(label);
+        }
+        a.firstChild.setAttribute('points', points(area));
+        a.classList.toggle('selected', editing && p.id === sel);
+        const [x, y] = center(area);
+        label.style.left = x + '%'; label.style.top = y + '%';
+      }
+      board.querySelectorAll('.handle').forEach(el => el.remove());
+      let draft = svg.querySelector('.draft');
+      if (drawing) {
+        if (!draft) { draft = document.createElementNS(NS, 'polyline'); draft.setAttribute('class', 'draft'); svg.append(draft); }
+        draft.setAttribute('points', points(cursor ? [...drawing, cursor] : drawing));
+        drawing.forEach((p, i) => handle(p, i === 0 && drawing.length >= 3 ? 'vertex first' : 'vertex', i));
+      } else {
+        draft?.remove();
+        const area = editing && place()?.area;
+        if (area) area.forEach((p, i) => {
+          const q = area[(i + 1) % area.length];
+          handle(p, 'vertex', i);
+          handle([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 'mid', i);
+        });
+      }
+      panel.querySelectorAll('.area-places button').forEach(b => {
+        const p = places.find(p => p.id === +b.dataset.id);
+        b.setAttribute('aria-pressed', String(p.id === sel));
+        b.classList.toggle('set', !!p.area);
+      });
+      const name = place()?.name;
+      hint.textContent = !sel ? 'Standort wählen, dann seine Ecken nacheinander auf dem Foto antippen.'
+        : drawing ? `Ecken von „${name}“ nacheinander antippen. Zum Schließen die erste Ecke antippen.`
+        : `„${name}“: Ecken ziehen, die kleinen Punkte auf den Kanten fügen eine Ecke ein, doppelt tippen löscht eine. Die Fläche ziehen verschiebt den Bereich.`;
+      panel.querySelector('[data-do="finish"]').hidden = !drawing;
+      panel.querySelector('[data-do="finish"]').disabled = !drawing || drawing.length < 3;
+      panel.querySelector('[data-do="redraw"]').hidden = !sel || !!drawing || !place().area;
+      panel.querySelector('[data-do="remove"]').hidden = !sel || !!drawing || !place().area;
+    };
+    const touch = p => { changed[p.id] = p.area; };
+    const select = id => { sel = id; drawing = place().area ? null : []; cursor = null; render(); };
+    const finish = () => {
+      if (!drawing || drawing.length < 3) return;
+      const p = place();
+      p.area = drawing; drawing = null; cursor = null;
+      touch(p); render();
+    };
+
+    button.addEventListener('click', async e => {
+      e.preventDefault();
+      if (!editing) {
+        editing = true;
+        board.classList.add('editing');
+        panel.hidden = false;
+        button.querySelector('span').textContent = 'Bereiche speichern';
+        return render();
+      }
+      if (drawing && drawing.length >= 3) finish();
+      if (!Object.keys(changed).length) return location.reload();
+      const form = document.getElementById('layout-form');
+      form.layout.value = JSON.stringify(changed);
+      const r = await fetch(form.getAttribute('action'), {method: 'POST', body: new FormData(form)}).catch(() => null);
+      if (r?.ok) { for (const k in changed) delete changed[k]; location.reload(); }
+      else hint.textContent = 'Speichern hat nicht geklappt. Bitte noch einmal versuchen.';
+    });
+    panel.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.id) return select(+b.dataset.id);
+      const p = place();
+      if (b.dataset.do === 'finish') finish();
+      if (b.dataset.do === 'redraw') { drawing = []; render(); }
+      if (b.dataset.do === 'remove') { p.area = null; touch(p); sel = null; drawing = null; render(); }
+      if (b.dataset.do === 'cancel') { for (const k in changed) delete changed[k]; location.reload(); }
+    });
+    board.addEventListener('click', e => { if (editing) e.preventDefault(); });
+    board.addEventListener('pointerdown', e => {
+      if (!editing) return;
+      e.preventDefault();
+      const h = e.target.closest('.handle'), a = e.target.closest('a.area'), pos = at(e);
+      if (drawing) {
+        if (h && +h.dataset.i === 0 && drawing.length >= 3) return finish();
+        drawing.push(pos);
+        return render();
+      }
+      const area = place()?.area;
+      if (h && h.classList.contains('mid')) { area.splice(+h.dataset.i + 1, 0, pos); drag = {i: +h.dataset.i + 1}; touch(place()); }
+      else if (h) {
+        const i = +h.dataset.i;
+        if (lastTap.i === i && e.timeStamp - lastTap.t < 400 && area.length > 3) {
+          area.splice(i, 1); touch(place()); lastTap = {i: -1, t: 0};
+          return render();
+        }
+        lastTap = {i, t: e.timeStamp};
+        drag = {i};
+      } else if (a && +a.dataset.id === sel) drag = {from: pos, start: area.map(p => [...p])};
+      else if (a) return select(+a.dataset.id);
+      else return;
+      board.setPointerCapture(e.pointerId);
+      render();
+    });
+    board.addEventListener('pointermove', e => {
+      if (drawing && editing) { cursor = at(e); return render(); }
+      if (!drag) return;
+      const p = place(), pos = at(e);
+      if (drag.from) {
+        const xs = drag.start.map(q => q[0]), ys = drag.start.map(q => q[1]);
+        const dx = Math.max(-Math.min(...xs), Math.min(100 - Math.max(...xs), pos[0] - drag.from[0]));
+        const dy = Math.max(-Math.min(...ys), Math.min(100 - Math.max(...ys), pos[1] - drag.from[1]));
+        p.area = drag.start.map(([x, y]) => [round(x + dx), round(y + dy)]);
+      } else p.area[drag.i] = pos;
+      touch(p);
+      render();
+    });
+    board.addEventListener('pointerup', () => { drag = null; });
+    board.addEventListener('pointerleave', () => { if (drawing) { cursor = null; render(); } });
+    document.addEventListener('keydown', e => {
+      if (!editing) return;
+      if (e.key === 'Enter' && drawing) { e.preventDefault(); finish(); }
+      if (e.key === 'Escape' && drawing) { drawing = place().area ? null : []; cursor = null; render(); }
+    });
+    addEventListener('beforeunload', e => { if (Object.keys(changed).length) e.preventDefault(); });
+  }
 }
 </script>
 <?php endif ?>

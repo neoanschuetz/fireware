@@ -236,13 +236,33 @@ footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:1.5rem
 .day .mini .overdue>:last-child{color:var(--red)}
 .board{position:relative;max-width:46rem;margin:.8rem .9rem;user-select:none}
 .board img{display:block;width:100%;height:auto}
-.box{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;border:2px solid #fff;background:rgba(25,30,40,.45);color:#fff;font-size:.9rem;font-weight:600;text-align:center;text-decoration:none;touch-action:none}
-.box:hover{background:rgba(25,30,40,.7)}
-.box small{font-weight:400;opacity:.85}
-.box.hit{border-color:#f2e94e;background:rgba(242,233,78,.55);color:#191e28}
-.box .grip{display:none;position:absolute;right:0;bottom:0;width:14px;height:14px;background:#fff;cursor:nwse-resize}
-.board.arranging .box{cursor:move;outline:2px dashed #fff;outline-offset:-6px}
-.board.arranging .grip{display:block}
+.board.editing{touch-action:none}
+.areas{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.areas polygon{fill:rgba(25,30,40,.35);stroke:#fff;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.areas a:hover polygon,.areas a:focus-visible polygon{fill:rgba(25,30,40,.6)}
+.areas a:focus{outline:none}
+.areas .hit polygon{fill:rgba(242,233,78,.5);stroke:#f2e94e}
+.areas .selected polygon{fill:rgba(229,72,60,.35);stroke:#e5483c;stroke-dasharray:6 4;cursor:move}
+.areas .draft{fill:rgba(229,72,60,.2);stroke:#e5483c;stroke-width:2;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.board.editing .areas a{cursor:pointer}
+.area-label{position:absolute;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);max-width:40%;padding:.1em .4em;color:#fff;font-size:.9rem;font-weight:600;line-height:1.2;text-align:center;text-shadow:0 1px 3px rgba(0,0,0,.8);pointer-events:none}
+.area-label small{font-weight:400;opacity:.85}
+.handle{position:absolute;z-index:1;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid #e5483c;border-radius:50%;background:#fff;cursor:grab}
+.handle::after{content:"";position:absolute;inset:-10px}
+.handle.mid{width:10px;height:10px;margin:-5px 0 0 -5px;border-width:1px;opacity:.75;cursor:copy}
+.handle.first{width:18px;height:18px;margin:-9px 0 0 -9px;background:#e5483c;cursor:pointer}
+.area-editor{max-width:46rem;margin:0 .9rem 1rem}
+.area-editor [hidden]{display:none}
+.area-editor .hint{margin:0 0 .6em;font-size:.875rem;opacity:.85}
+.area-places{display:flex;flex-wrap:wrap;gap:.4em}
+.area-places button{padding:.35em .8em;border:1px solid var(--line);border-radius:999px;background:var(--plane);font:inherit;font-size:.875rem;color:inherit;cursor:pointer}
+.area-places button.set::before{content:"✓ ";color:#3a9a5b}
+.area-places button[aria-pressed=true]{border-color:#e5483c;background:#e5483c;color:#fff}
+.area-places button[aria-pressed=true].set::before{color:inherit}
+.area-editor .actions{display:flex;flex-wrap:wrap;align-items:center;gap:.6em;margin:.8em 0 0}
+.area-editor .cta{border:0;font:inherit;font-weight:600;cursor:pointer;padding:.5em 1em}
+.area-editor .cta:disabled{opacity:.5;cursor:default}
+.area-editor .ghost{padding:.4em .9em}
 
 /* ---------- Inventur ---------- */
 /* Übersicht: Kennzahlen als große Ziffern, rot wenn etwas zu tun ist; jede führt zur Liste dahinter */

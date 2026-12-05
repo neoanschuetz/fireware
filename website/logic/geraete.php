@@ -326,17 +326,37 @@ function gw_photo_path(string $name): ?string {
     return is_file($f) ? $f : null;
 }
 
-// Die Kästen der Standorte unter $parent auf dessen Foto, in Prozent [x, y, w, h]; ohne gespeicherte Lage als Raster
-function gw_boxes(int $parent): array {
-    $children = array_values(gw_children($parent));
-    $cols = max(1, (int) ceil(sqrt(count($children))));
-    $rows = max(1, (int) ceil(count($children) / $cols));
+// Bereich eines Standorts auf dem Foto des übergeordneten: Ecken [[x, y], …] in Prozent des Fotos.
+// Nimmt auch vier Zahlen [x, y, Breite, Höhe] als Rechteck an (Import). Ungültig oder leer = null.
+function gw_area(mixed $v): ?array {
+    if (is_string($v)) $v = json_decode($v, true);
+    if (!is_array($v)) return null;
+    $v = array_values($v);
+    if (count($v) === 4 && !array_filter($v, 'is_array')) {
+        if (array_filter($v, fn($n) => !is_numeric($n))) return null;
+        [$x, $y, $w, $h] = array_map('floatval', $v);
+        $v = [[$x, $y], [$x + $w, $y], [$x + $w, $y + $h], [$x, $y + $h]];
+    }
+    if (count($v) < 3 || count($v) > 200) return null;
     $out = [];
-    foreach ($children as $i => $c) {
-        $out[$c['id']] = $c['x'] !== null ? array_map('floatval', [$c['x'], $c['y'], $c['w'], $c['h']])
-            : [4 + ($i % $cols) * 92 / $cols, 4 + intdiv($i, $cols) * 92 / $rows, 92 / $cols - 3, 92 / $rows - 3];
+    foreach ($v as $p) {
+        $p = is_array($p) ? array_values($p) : [];
+        if (count($p) !== 2 || !is_numeric($p[0]) || !is_numeric($p[1])) return null;
+        $out[] = array_map(fn($n) => round(max(0, min(100, (float) $n)), 2), $p);
     }
     return $out;
+}
+
+// Schwerpunkt eines Bereichs (dort steht die Beschriftung); bei Fläche 0 der Mittelwert der Ecken
+function gw_area_center(array $pts): array {
+    $a = $cx = $cy = 0;
+    foreach ($pts as $i => [$x0, $y0]) {
+        [$x1, $y1] = $pts[($i + 1) % count($pts)];
+        $f = $x0 * $y1 - $x1 * $y0;
+        $a += $f; $cx += ($x0 + $x1) * $f; $cy += ($y0 + $y1) * $f;
+    }
+    if (abs($a) < 1e-6) return [array_sum(array_column($pts, 0)) / count($pts), array_sum(array_column($pts, 1)) / count($pts)];
+    return [$cx / (3 * $a), $cy / (3 * $a)];
 }
 
 // Adresse eines Standorts oder Geräts im Explorer (liste.php)
