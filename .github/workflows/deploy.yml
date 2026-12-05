@@ -61,7 +61,7 @@ jobs:
       SFTP_PORT: ${{ vars.SFTP_PORT || 22 }}
       DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, per Commit festgelegt (ein verschobener Tag bringt keinen fremden Code in den Job mit den Geheimnissen)
         with:
           sparse-checkout: .github
 
@@ -80,8 +80,10 @@ jobs:
       - name: Version holen
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_IN: ${{ inputs.tag }} # als Variable, nie direkt ins Skript: sonst ließen sich über die Eingabe Befehle einschleusen
         run: |
-          TAG="${{ inputs.tag }}"
+          TAG="$TAG_IN"
+          [[ -z "$TAG" || "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version muss wie v1.2.3 aussehen"; exit 1; }
           [ -n "$TAG" ] || TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "Version: $TAG"

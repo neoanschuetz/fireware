@@ -2,6 +2,9 @@
 // Sicherung der Datenbank in reinem PHP (Webspace ohne Shell und ohne mysqldump): alle Tabellen mit Aufbau und Daten als
 // SQL in logic/data/backups/<Zeit>-<Anlass>.sql.gz (von außen nicht abrufbar, beim Ausrollen nie überschrieben).
 // Aufgerufen vor jedem Ausrollen (pages/deploy.php). Wiederherstellen: Datei entpacken und in phpMyAdmin importieren.
+// Aufbewahrt: höchstens 10 und höchstens 30 Tage (die neueste bleibt immer).
+
+const BACKUP_DAYS = 30;
 
 function db_backup(PDO $db, string $label = 'sicherung', int $keep = 10): string {
     @set_time_limit(300);
@@ -46,9 +49,10 @@ function db_backup(PDO $db, string $label = 'sicherung', int $keep = 10): string
     }
     gzclose($gz);
     rename("$file.tmp", $file);
-    // Nur die letzten $keep behalten
+    // Nur die letzten $keep behalten und keine älter als BACKUP_DAYS (gelöschte Personen sollen nicht ewig in Sicherungen stehen);
+    // die eben geschriebene bleibt immer
     $all = glob("$dir/*.sql.gz");
     rsort($all);
-    foreach (array_slice($all, $keep) as $old) unlink($old);
+    foreach (array_slice($all, 1) as $i => $old) if ($i + 1 >= $keep || filemtime($old) < time() - BACKUP_DAYS * 86400) unlink($old);
     return $file;
 }

@@ -1,6 +1,7 @@
 <?php
 // E-Mail-Versand der Verwaltung. Mit MAIL_HOST in logic/.env über SMTP (PHPMailer), sonst über PHP mail().
-// Zum lokalen Testen: MAIL_FILE=1 in logic/.env schreibt jede Mail nach logic/data/mail.log, statt sie zu senden.
+// Zum lokalen Testen: MAIL_FILE=1 schreibt jede Mail nach logic/data/mail.log, statt sie zu senden. Gilt nur, wo logic/.env.local liegt
+// (also nie auf dem Server: dort stünden Anmeldecodes und Passwort-Links im Klartext); die Datei wird nach 7 Tagen geleert.
 function send_mail(array $to, string $subject, string $body): bool {
     $to = array_values(array_filter($to));
     if (!$to) return false;
@@ -9,7 +10,10 @@ function send_mail(array $to, string $subject, string $body): bool {
     try {
         if (!empty($c['file'])) {
             @mkdir(__DIR__ . '/data', 0770);
-            return (bool) file_put_contents(__DIR__ . '/data/mail.log', date('c') . "\nAn: " . implode(', ', $to) . "\nBetreff: $subject\n\n$body\n\n", FILE_APPEND);
+            $log = __DIR__ . '/data/mail.log';
+            $first = is_file($log) ? strtotime(strtok((string) file_get_contents($log, false, null, 0, 40), "\n")) : false;
+            if ($first && $first < time() - 7 * 86400) file_put_contents($log, '');
+            return (bool) file_put_contents($log, date('c') . "\nAn: " . implode(', ', $to) . "\nBetreff: $subject\n\n$body\n\n", FILE_APPEND);
         }
         if (!empty($c['host'])) {
             require_once __DIR__ . '/vendor/phpmailer/Exception.php';

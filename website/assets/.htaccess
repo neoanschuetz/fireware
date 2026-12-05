@@ -1,0 +1,4 @@
+# In assets/ liegen nur Bilder, Videos und Dateien: hier wird nie PHP ausgeführt (zweite Sicherung, falls je ein Upload durchrutscht)
+<FilesMatch "\.(php\d?|phtml|phar)$">
+    Require all denied
+</FilesMatch>
