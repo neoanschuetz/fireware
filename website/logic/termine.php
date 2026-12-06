@@ -73,6 +73,15 @@ function tm_feed_dates(?int $roleId): array {
     return array_values(array_filter($rows, fn($d) => empty($map[$d['id']]) || in_array($roleId, $map[$d['id']], true)));
 }
 
+// Die nächsten Termine für ein Konto (Startseite „Was steht an“): ab heute, höchstens $days Tage voraus, öffentliche und interne
+// wie im Kalender-Abo (für alle oder für diese Rolle)
+function tm_next(int $roleId, int $limit = 3, int $days = 60): array {
+    $q = db()->prepare('SELECT * FROM tm_dates WHERE date >= CURDATE() AND date <= CURDATE() + INTERVAL ? DAY ORDER BY date, time IS NULL, time, id');
+    $q->execute([$days]);
+    $map = tm_role_map();
+    return array_slice(array_values(array_filter($q->fetchAll(), fn($d) => empty($map[$d['id']]) || in_array($roleId, $map[$d['id']], true))), 0, $limit);
+}
+
 function tm_ics(array $dates, string $name, string $host): string {
     $text = fn(string $s) => str_replace(["\\", ';', ',', "\r\n", "\n"], ['\\\\', '\;', '\,', '\n', '\n'], $s);
     // Zeilen über 75 Byte umbrechen, ohne ein UTF-8-Zeichen zu teilen

@@ -1,6 +1,7 @@
 <?php
 // Sich selbst als Wirt eines Stammtischs ein- oder austragen (nur POST: termin=…, action=add|remove). Dafür genügt Lesen auf „Stammtisch“;
 // darum hier kein auth_require mit Recht (das verlangte für POST Schreiben), sondern die Prüfung von Hand. Betrifft nur das eigene Konto.
+// zurueck=start: danach zur Startseite (Knopf in „Was steht an“), sonst zum Termin.
 require __DIR__ . '/../../../auth.php';
 require __DIR__ . '/../../../stammtisch.php';
 $user = auth_require('../../login.php');
@@ -22,5 +23,5 @@ if ($entry['date'] < date('Y-m-d')) {
     $flash = 'Danke! Du bist als Wirt eingetragen.';
 }
 $_SESSION['flash'] = $flash;
-header('Location: index.php?id=' . $entry['id'], true, 303);
+header('Location: ' . (($_POST['zurueck'] ?? '') === 'start' ? '../' : 'index.php?id=' . $entry['id']), true, 303);
 exit;
