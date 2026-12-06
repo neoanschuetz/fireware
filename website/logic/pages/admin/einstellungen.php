@@ -4,15 +4,16 @@
 require __DIR__ . '/../../geraete.php';
 require __DIR__ . '/../../dokumente.php';
 require __DIR__ . '/../../fahrzeuge.php';
+require __DIR__ . '/../../stammtisch.php';
 // Abgeschaltete Bereiche (Admin › Bereiche) fehlen hier; ist die Inventur aus, kommt nur noch der Admin herein
-$area = ['inventur' => fw_area_on('inventur'), 'mitglieder' => fw_area_on('mitglieder'), 'fahrzeuge' => fw_area_on('fahrzeuge')];
+$area = ['inventur' => fw_area_on('inventur'), 'mitglieder' => fw_area_on('mitglieder'), 'fahrzeuge' => fw_area_on('fahrzeuge'), 'stammtisch' => fw_area_on('stammtisch')];
 $user = gw_page($area['inventur'] ? 'geraete' : 'benutzer');
 gw_need_write($area['inventur'] ? 'geraete' : 'benutzer'); // Einstellungen ändern nur mit Schreibrecht auf die Inventur (bzw. als Admin)
 $roles = roles();
 $admin = auth_can_write('benutzer'); // Admin = darf Benutzer und Rollen ändern (bloßes Leserecht reicht nicht für Cron-Schlüssel und fremde Erinnerungen)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['action'] ?? '') === 'run') {
-        $n = gw_reminders(true) + ($admin ? mb_reminders(true) + doc_reminders(true) + fz_reminders(true) : 0);
+        $n = gw_reminders(true) + ($admin ? mb_reminders(true) + doc_reminders(true) + fz_reminders(true) + st_reminders(true) : 0);
         gw_redirect('einstellungen.php#versand', $n ? "Erinnerung an $n Empfänger verschickt." : 'Nichts zu erinnern (oder kein Empfänger, oder die E-Mail ging nicht raus).');
     }
     if ($admin && in_array($_POST['action'] ?? '', ['cron_new', 'cron_off'], true)) {
@@ -36,10 +37,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             fz_setting_save('fz_hu_days', max(1, min(365, (int) ($_POST['fz_hu_days'] ?? 30))));
             fz_setting_save('fz_hu_roles', array_values(array_intersect(array_map('intval', (array) ($_POST['fz_hu_roles'] ?? [])), array_keys($roles))));
         }
+        if ($area['stammtisch']) {
+            st_setting_save('st_days', max(1, min(365, (int) ($_POST['st_days'] ?? 7))));
+            st_setting_save('st_roles', array_values(array_intersect(array_map('intval', (array) ($_POST['st_roles'] ?? [])), array_keys($roles))));
+        }
     }
     gw_redirect('einstellungen.php', 'Gespeichert.');
 }
-$s = gw_settings() + mb_settings() + doc_settings() + fz_settings();
+$s = gw_settings() + mb_settings() + doc_settings() + fz_settings() + st_settings();
 $flash = gw_flash();
 $title = 'Einstellungen';
 require __DIR__ . '/../../admin.php';
@@ -58,7 +63,8 @@ $sections = ($area['inventur'] ? ['inventur' => ['inventory', 'Inventur', [$on('
     + ['ils' => ['siren', 'Leitstelle (ILS)', $s['ils_roles'] ? ['an', 'ok'] : ['niemand', 'warn']]];
 if ($admin) $sections += ($area['mitglieder'] ? ['mitglieder' => ['users', 'Mitglieder', [$on('mb_resp_roles', 'mb_month_club_roles', 'mb_month_service_roles') . ' von 3 an', '']]] : [])
     + ['dokumente' => ['text', 'Dokumente', [$on('doc_month_roles', 'doc_valid_roles') . ' von 2 an', '']]]
-    + ($area['fahrzeuge'] ? ['fahrzeuge' => ['truck', 'Fahrzeuge', $s['fz_hu_roles'] ? ['HU-Erinnerung an', 'ok'] : ['aus', '']]] : []);
+    + ($area['fahrzeuge'] ? ['fahrzeuge' => ['truck', 'Fahrzeuge', $s['fz_hu_roles'] ? ['HU-Erinnerung an', 'ok'] : ['aus', '']]] : [])
+    + ($area['stammtisch'] ? ['stammtisch' => ['beer', 'Stammtisch', $s['st_roles'] ? ['an', 'ok'] : ['aus', '']]] : []);
 $lastRun = $s['last_reminder_run'] ?? '';
 $sections['versand'] = ['send', 'Versand', $lastRun ? ['zuletzt ' . gw_date($lastRun), $lastRun >= date('Y-m-d', strtotime('-1 day')) ? 'ok' : 'warn'] : ['noch nie', 'warn']];
 if ($admin) $sections['aufruf'] = ['clock', 'Aufruf von außen', $s['cron_key'] !== '' ? ['an', 'ok'] : ['aus', '']];
@@ -127,6 +133,15 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
   <div class="panel-body">
     <?= $number('fz_hu_days', 'HU melden ab', 'Tage vor der Fälligkeit, einmal je Fälligkeit') ?>
     <?= $chips('fz_hu_roles', 'HU-Erinnerung geht an') ?>
+  </div>
+</section>
+<?php endif ?>
+<?php if ($area['stammtisch']): ?>
+<section class="panel" id="stammtisch">
+  <?= $head('stammtisch', 'Stammtisch-Termine, für die sich noch kein Wirt eingetragen hat. Keine Rolle gewählt = aus.') ?>
+  <div class="panel-body">
+    <?= $number('st_days', '„Wirt fehlt“ melden ab', 'Tage vor dem Termin, einmal je Termin (erneut, wenn ein Wirt wieder abspringt)') ?>
+    <?= $chips('st_roles', '„Wirt fehlt“ geht an') ?>
   </div>
 </section>
 <?php endif ?>

@@ -109,7 +109,7 @@ function tm_ics(array $dates, string $name, string $host): string {
         $lines[] = 'SUMMARY:' . $text($d['title']);
         if ($d['place'] !== '') $lines[] = 'LOCATION:' . $text($d['place']);
         if ($d['note'] !== '') $lines[] = 'DESCRIPTION:' . $text($d['note']);
-        $lines[] = 'CATEGORIES:' . $text(TM_KINDS[$d['kind']]);
+        $lines[] = 'CATEGORIES:' . $text(TM_KINDS[$d['kind']] ?? $d['kind']); // Stammtisch bringt seinen Namen mit (st_feed_dates)
         $lines[] = 'CLASS:' . ($d['is_public'] ? 'PUBLIC' : 'PRIVATE');
         $lines[] = 'END:VEVENT';
     }

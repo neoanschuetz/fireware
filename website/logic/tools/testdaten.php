@@ -31,6 +31,7 @@ if (in_array('--neu', $argv, true)) {
     $db->exec('DELETE FROM fz_trips');
     $db->exec('DELETE FROM ez_incidents');
     $db->exec('DELETE FROM tm_dates');
+    $db->exec('DELETE FROM st_dates');
     $db->exec("DELETE FROM role_access WHERE kind = 'termin'");
     foreach (['ks_fees', 'ks_sepa_runs', 'ks_members'] as $t) $db->exec("DELETE FROM $t");
     $db->exec('DELETE FROM documents');
@@ -43,7 +44,7 @@ if (in_array('--neu', $argv, true)) {
 }
 
 // Testrolle, die alles nur lesen darf (zum Prüfen der Lese-/Schreibrechte), Nummer 50, damit sie keiner echten Rolle in die Quere kommt
-$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,jugend')
+$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,jugend,stammtisch')
     ON DUPLICATE KEY UPDATE permissions = VALUES(permissions), read_permissions = VALUES(read_permissions)");
 
 // Testkonten
@@ -492,6 +493,19 @@ foreach ([$y0, $y1] as $y) {
     $book($bar, "$y-11-30", -8950, 5, 'Blumen Lindner', 'Geschenk 60. Geburtstag', 'Quittung-Blumen.jpg');
     $book($giro, "$y-12-05", -74900, 6, 'Feuerwehrbedarf Süd', 'Ehrenamtsjacken Vorstand');
     if ("$y-07-15" <= date('Y-m-d')) ks_transfer(['id' => $bar], ['id' => $giro], "$y-07-15", 350000, 'Bareinzahlung Sommerfest');
+}
+// Stammtisch: Kameraden lesen (sehen, selbst eintragen), der Vorstand verwaltet; alle 2 Wochen, einige mit Wirt, der nächste ohne
+$db->exec("UPDATE roles SET read_permissions = CONCAT_WS(',', NULLIF(read_permissions, ''), 'stammtisch') WHERE name = 'Kamerad' AND NOT FIND_IN_SET('stammtisch', read_permissions)");
+$db->exec("UPDATE roles SET permissions = CONCAT_WS(',', NULLIF(permissions, ''), 'stammtisch') WHERE name = 'Vorstand' AND NOT FIND_IN_SET('stammtisch', permissions)");
+$stDate = $db->prepare("INSERT INTO st_dates (date, time, place, note) VALUES (?, '19:30', 'Gasthaus zur Post', '')");
+$stHost = $db->prepare('INSERT INTO st_hosts (date_id, person_id, name) VALUES (?, ?, ?)');
+$stPeople = $db->query("SELECT id FROM mb_people WHERE division = 'aktiv' ORDER BY id LIMIT 8")->fetchAll(PDO::FETCH_COLUMN);
+$friday = strtotime('friday this week');
+foreach (range(-3, 6) as $n) {
+    $stDate->execute([date('Y-m-d', strtotime(($n * 14) . ' days', $friday))]);
+    $sid = (int) $db->lastInsertId();
+    if (($n < 1 || $n % 3 === 2) && $stPeople) $stHost->execute([$sid, $stPeople[($n + 3) % count($stPeople)], '']);
+    if ($n === 4) $stHost->execute([$sid, null, 'Sepp vom Schützenverein']);
 }
 
 $count = fn($t) => $db->query("SELECT COUNT(*) FROM $t")->fetchColumn();

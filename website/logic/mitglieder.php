@@ -256,6 +256,7 @@ function mb_delete_person(int $id): string {
             $db->prepare('DELETE FROM mb_entries WHERE person_id = ?')->execute([$id]);
             $db->prepare('UPDATE gw_items SET holder_id = NULL WHERE holder_id = ?')->execute([$id]);
             $db->prepare('UPDATE fz_trips SET driver_id = NULL WHERE driver_id = ?')->execute([$id]);
+            $db->prepare('DELETE FROM st_hosts WHERE person_id = ?')->execute([$id]); // Stammtisch: Wirt-Einträge fallen weg wie beim Löschen
             $db->prepare("UPDATE ks_members SET holder = '', iban = '', bic = '', note = '', method = IF(method = 'lastschrift', 'ueberweisung', method) WHERE person_id = ?")->execute([$id]);
             $db->prepare("UPDATE mb_people SET first_name = 'Ehemaliges Mitglied', last_name = CONCAT('#', id), birth_date = NULL, street = '', zip = '',
                 city = '', phone = '', mobile = '', email = '', notes = '', user_id = NULL, licence = '', size_jacket = '', size_trousers = '',

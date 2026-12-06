@@ -143,4 +143,10 @@ if ($trips) {
         . implode(', ', array_map(fn($v, $n) => "$v ($n)", array_keys($c = array_count_values(array_column($trips, 'short'))), $c))]);
 }
 
+$hosted = $all('SELECT d.date FROM st_hosts h JOIN st_dates d ON d.id = h.date_id WHERE h.person_id = ? ORDER BY d.date');
+if ($hosted) {
+    $section('Stammtisch als Wirt');
+    $list([implode(', ', array_map(fn($d) => mb_date($d['date']), $hosted))]);
+}
+
 $pdf->output('Datenauskunft-' . preg_replace('/[^A-Za-z0-9-]/', '_', $person['last_name'] . '-' . $person['first_name']) . '-' . date('Y-m-d') . '.pdf');

@@ -57,6 +57,16 @@ $apps = [
             'kasse/zahlung.php' => 'kasse/beitraege.php', 'kasse/beitrag.php' => 'kasse/beitraege.php', 'kasse/lastschrift.php' => 'kasse/beitraege.php',
             'kasse/konto.php' => 'kasse/einrichtung.php', 'kasse/kategorie.php' => 'kasse/einrichtung.php', 'kasse/vorgaben.php' => 'kasse/einrichtung.php'],
     ],
+    // Stammtisch ('stammtisch'): Lesen = sehen und sich selbst als Wirt eintragen, Schreiben = verwalten
+    'stammtisch' => [
+        'name' => 'Stammtisch',
+        'icon' => 'beer',
+        'text' => 'Termine mit Wirten',
+        'href' => 'stammtisch/',
+        'can' => 'stammtisch',
+        'pages' => fn() => ['stammtisch/index.php' => 'Termine'],
+        'navAs' => ['stammtisch/termin.php' => 'stammtisch/index.php', 'stammtisch/wirt.php' => 'stammtisch/index.php', 'stammtisch/selbst.php' => 'stammtisch/index.php'],
+    ],
     // Ordner heißt weiter geraete/: die Adressen stehen auf den gedruckten QR-Etiketten
     'geraete' => [
         'name' => 'Inventur',

@@ -436,6 +436,7 @@ const AUTH_RIGHTS = [
     'fahrzeuge'  => ['Fahrzeuge', 'Fahrzeuge anlegen, archivieren, Website-Seite mit Bildern; Fahrten ändern'],
     'inhalte'    => ['Inhalte', 'Textseiten der Website als Markdown ändern (Startseite, Verein, Bürgerinfo, Impressum …)'],
     'kasse'      => ['Kasse', 'Kassenbuch mit Belegen, Mitgliedsbeiträge mit Bankdaten, SEPA-Lastschrift, Kontoauszug einlesen, Jahresabschluss'],
+    'stammtisch' => ['Stammtisch', 'Lesen: Termine und Wirte sehen, sich selbst als Wirt eintragen. Schreiben: Termine anlegen, Wirte für alle eintragen'],
     'mcp'        => ['MCP-Zugang', 'Schlüssel für Claude anlegen: Altdaten als Import-Stapel einreichen (übernehmen braucht das Recht des Bereichs); nur Schreiben wirkt'],
 ];
 
