@@ -836,7 +836,7 @@ body.app{padding-bottom:env(safe-area-inset-bottom)}
 
 /* Große Auswahl-Knöpfe (Start: Rechnung einreichen, Mangel melden; Mangel melden: mit QR-Code oder allgemein) */
 .content .big-choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.8rem;max-width:44rem;margin:0 0 1.6rem;padding:0;list-style:none}
-.big-choice a{display:flex;align-items:center;gap:1rem;min-height:4.5rem;padding:.9rem 1.1rem;border:1px solid var(--line);background:var(--soft,transparent);color:inherit;text-decoration:none}
+.content .big-choice a{display:flex;align-items:center;gap:1rem;min-height:4.5rem;padding:.9rem 1.1rem;border:1px solid var(--line);background:var(--soft,transparent);color:inherit;text-decoration:none}
 .big-choice a:hover,.big-choice a:focus-visible{border-color:var(--red)}
 .big-choice .icon{flex:none;width:2.4rem;height:2.4rem;color:var(--red);stroke-width:1.75}
 .big-choice span{display:grid;gap:.15em}

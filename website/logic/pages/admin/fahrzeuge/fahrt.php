@@ -1,5 +1,5 @@
 <?php
-// Eine Fahrt ins Fahrtenbuch eintragen (?neu&fahrzeug=…) oder ändern (?id=…), als Fenster.
+// Eine Fahrt ins Fahrtenbuch eintragen (?neu&fahrzeug=…) oder ändern (?id=…), als Fenster. ?neu ohne Fahrzeug (Startseite) fragt zuerst danach.
 // Eintragen darf jeder, der Fahrzeuge sieht; ändern und löschen nur, wer sie eingetragen hat, oder wer das Recht „Fahrzeuge“ hat.
 // km-Stand zu Beginn ist der letzte km-Stand am Ende; der Fahrer ist die mit dem eigenen Konto verknüpfte Person.
 require __DIR__ . '/../../../fahrzeuge.php';
@@ -17,6 +17,18 @@ if (isset($_GET['id'])) {
     if (!fz_manage() && $trip['created_by'] !== $user['id']) { http_response_code(403); exit('Ändern kann diese Fahrt nur, wer sie eingetragen hat.'); }
 }
 $vehicle = fz_vehicle((int) ($trip['vehicle_id'] ?? $_GET['fahrzeug'] ?? 0));
+if (!$vehicle && !$trip && !isset($_GET['fahrzeug'])) {
+    // Erst das Fahrzeug wählen; Adressen ab der Wurzel, weil das Fenster auch auf der Startseite aufgeht
+    $title = 'Fahrt eintragen';
+    require __DIR__ . '/../../../admin.php';
+    $here = dirname((string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH));
+    $choices = array_filter(fz_all(), fn($v) => !$v['archived']);
+    echo $choices ? '<p>Welches Fahrzeug?</p><ul class="big-choice">' . implode('', array_map(fn($v) => '<li><a data-dialog href="' . $h("$here/fahrt.php?neu&fahrzeug={$v['id']}") . '">'
+        . icon('truck') . '<span><strong>' . $h($v['short']) . '</strong><small>' . $h(implode(' · ', array_filter([$v['kind'], $v['plate']]))) . '</small></span></a></li>', $choices)) . '</ul>'
+        : '<p class="muted">Es gibt noch kein Fahrzeug.</p>';
+    require __DIR__ . '/../../../footer.php';
+    exit;
+}
 if (!$vehicle) { http_response_code(404); exit('Dieses Fahrzeug gibt es nicht.'); }
 if (!$trip && $vehicle['archived']) { http_response_code(409); exit('Das Fahrzeug ist archiviert.'); }
 $back = "index.php?id={$vehicle['id']}&tab=fahrten";

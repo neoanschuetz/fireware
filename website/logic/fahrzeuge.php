@@ -64,11 +64,24 @@ function fz_drivers(): array {
     return db()->query("SELECT id, CONCAT(last_name, ', ', first_name) FROM mb_people WHERE division = 'aktiv' AND service_until IS NULL ORDER BY last_name, first_name")->fetchAll(PDO::FETCH_KEY_PAIR);
 }
 
-// Die Person in der Kartei, die mit dem angemeldeten Konto verknüpft ist (Vorschlag als Fahrer)
+// Die Person in der Kartei zum angemeldeten Konto (Vorschlag als Fahrer): die verknüpfte (Kartei › Person › FIREWARE-Konto),
+// sonst die einzige aktive mit derselben E-Mail-Adresse, sonst die einzige aktive mit demselben Namen („Vorname Nachname“)
 function fz_me(): ?int {
-    $q = db()->prepare('SELECT id FROM mb_people WHERE user_id = ?');
-    $q->execute([auth_user()['id'] ?? 0]);
-    return ($id = $q->fetchColumn()) ? (int) $id : null;
+    $user = auth_user();
+    if (!$user) return null;
+    $db = db();
+    $q = $db->prepare('SELECT id FROM mb_people WHERE user_id = ?');
+    $q->execute([$user['id']]);
+    if ($id = $q->fetchColumn()) return (int) $id;
+    $active = "division = 'aktiv' AND service_until IS NULL AND user_id IS NULL";
+    foreach (["LOWER(email) = LOWER(?)" => $user['email'], "CONCAT(first_name, ' ', last_name) = ?" => trim((string) ($user['name'] ?? ''))] as $match => $value) {
+        if ($value === '') continue;
+        $q = $db->prepare("SELECT id FROM mb_people WHERE $active AND $match LIMIT 2");
+        $q->execute([$value]);
+        $ids = $q->fetchAll(PDO::FETCH_COLUMN);
+        if (count($ids) === 1) return (int) $ids[0];
+    }
+    return null;
 }
 
 // ---------- HU-Erinnerung (eingestellt vom Admin unter Admin › Einstellungen) ----------

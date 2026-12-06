@@ -3,10 +3,11 @@
 require __DIR__ . '/../../auth.php';
 $user = auth_require('../login.php');
 $apps = array_filter(require __DIR__ . '/../../apps.php', fn($a) => auth_can($a['can']) && $a['pages']()); // ohne sichtbare Unterpunkte keine Kachel
-// Für alle gleich oben: Rechnung einreichen (an den Kassier) und Mangel melden (an den Gerätewart), sofern die Bereiche an sind
+// Für alle gleich oben: Rechnung einreichen (an den Kassier), Mangel melden (an den Gerätewart) und Fahrt eintragen, sofern die Bereiche an sind
 $quick = [];
 if (fw_area_on('kasse')) $quick[] = ['kasse/einreichen.php', 'camera', 'Rechnung einreichen', 'Foto machen, Betrag eintragen – an den Kassier'];
 if (fw_area_on('inventur') && auth_can_write('maengel')) $quick[] = ['geraete/maengel.php?melden', 'alert', 'Mangel melden', 'Gerät mit QR-Code oder allgemein – an den Gerätewart'];
+if (fw_area_on('fahrzeuge') && auth_can_write(['fahrzeuge', 'maengel', 'einsaetze'])) $quick[] = ['fahrzeuge/fahrt.php?neu', 'route', 'Fahrt eintragen', 'Fahrtenbuch: Fahrzeug, Anlass, km-Stand'];
 $waiting = 0;
 if (fw_area_on('kasse') && auth_can('kasse')) { require_once __DIR__ . '/../../kasse.php'; $waiting = ks_receipts_open(); }
 $title = 'Start';
