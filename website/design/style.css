@@ -46,18 +46,20 @@ h2{font-family:"Barlow Condensed","DIN Condensed",Bahnschrift,"Arial Narrow",san
 @media (hover:hover){.menu:hover>ul{display:block}}
 .menu li+li{margin-top:.55em}
 .menu li>a,.menu li button{display:inline-flex;align-items:center;gap:.6em}
-.menu li>button.group{padding:0;border:0;background:none;color:inherit;font:inherit;cursor:default}
-.menu ul button.group:hover{text-decoration:none}
 .menu ul a:hover,.menu ul button:hover,.menu ul [aria-current]{text-decoration:underline}
 /* Untermenü: ohne Maus und auf schmalen Bildschirmen eingerückt unter seiner Seite */
 .menu ul ul{padding:.35em 0 0 1em;font-weight:400}
-/* Mit Maus klappt es rechts neben dem Menü auf. Es schließt etwas verzögert, damit der schräge Weg dorthin gelingt;
+/* Mit Maus klappt es rechts neben dem Menü auf. Menü und Untermenü schließen etwas verzögert, damit der schräge Weg dorthin gelingt
+   (auch wenn er kurz aus dem Menü hinausführt); das gerade überfahrene Untermenü liegt oben;
    der durchsichtige Rand überbrückt den Innenabstand des Menüs und lässt einen schmalen Spalt */
 @media (hover:hover) and (min-width:821px){
+  .menu>ul{display:block;visibility:hidden;transition:visibility 0s .3s}
+  .menu:hover>ul,.menu [aria-expanded=true]+ul{visibility:visible;transition-delay:0s}
+  .items:has(.menu:hover) .menu:not(:hover)>ul{visibility:hidden;transition-delay:0s}
   .menu li{position:relative}
-  .menu li:has(ul)>a::after,.menu li:has(ul)>button.group::after{content:"";display:inline-block;margin-left:.15em;border:.28em solid transparent;border-left-color:currentColor;border-right:0}
+  .menu li:has(ul)>a::after{content:"";display:inline-block;margin-left:.15em;border:.28em solid transparent;border-left-color:currentColor;border-right:0}
   .menu ul ul{position:absolute;top:-.8em;left:100%;padding:.8em 1.4em .8em 1em;font-weight:inherit;background:#fff padding-box;border-left:calc(1.4em + 2px) solid transparent;filter:drop-shadow(0 .5em .9em rgba(0,0,0,.2));visibility:hidden;transition:visibility 0s .25s}
-  .menu li:hover>ul,.menu li:focus-within>ul{visibility:visible;transition-delay:0s}
+  .menu li:hover>ul,.menu li:focus-within>ul{visibility:visible;transition-delay:0s;z-index:1}
 }
 /* Tag/Nacht: breit nur das Icon der Ansicht, zu der der Knopf wechselt; der Text bleibt für Bildschirmleser */
 .theme{display:flex;align-items:center;margin-left:auto}

@@ -63,9 +63,8 @@ function menu(array $pages, string $base, string $here, string $current): string
         $mark = preg_replace('~index\.php$~', '', $path) === $here ? 'page' : ($path === $current || in_array($current, paths($sub), true) ? 'true' : '');
         $pdf = is_array($entry) && !empty($entry[2]);
         $text = htmlspecialchars($label) . ($pdf && !$sub ? ' <small>(PDF)</small>' : '');
-        $out .= '<li>' . ($sub && array_key_first($sub) === $path
-                ? '<button type="button" class="group"' . ($mark ? ' aria-current="true"' : '') . '>' . $text . '</button>'
-                : '<a href="' . $base . preg_replace('~index\.php$~', '', $path) . '"' . ($mark ? ' aria-current="' . $mark . '"' : '') . ($pdf ? ' target="_blank"' : '') . '>' . $text . '</a>')
+        // Auch eine Gruppe (mit Untermenü) ist ein Link, auf ihre erste Seite: sonst wäre sie anklickbar, ohne dass etwas passiert
+        $out .= '<li><a href="' . $base . preg_replace('~index\.php$~', '', $path) . '"' . ($mark ? ' aria-current="' . $mark . '"' : '') . ($pdf ? ' target="_blank"' : '') . '>' . $text . '</a>'
             . ($sub ? menu($sub, $base, $here, $current) : '') . '</li>';
     }
     return $out . '</ul>';

@@ -19,7 +19,6 @@ addEventListener('click', e => {
 // Klick daneben, Escape oder Weitertabben schließt; mit der Maus öffnen sie sich schon beim Überfahren (style.css)
 const closeMenus = except => document.querySelectorAll('.menu>[aria-expanded=true]').forEach(b => b === except || b.setAttribute('aria-expanded', 'false'));
 addEventListener('click', e => {
-  if (e.target.closest('.menu button.group')) return; // Gruppen-Überschrift im Menü (logic/header.php): Menü bleibt offen
   const button = e.target.closest('.menu>button');
   closeMenus(button);
   if (button) button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');

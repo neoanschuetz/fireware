@@ -24,15 +24,16 @@ $apps = [
             'fahrzeuge/fahrzeug.php' => 'fahrzeuge/index.php', 'fahrzeuge/fahrt.php' => 'fahrzeuge/index.php', 'fahrzeuge/ausfall.php' => 'fahrzeuge/index.php', 'fahrzeuge/bild.php' => 'fahrzeuge/index.php',
             'jugendfeuerwehr/datei.php' => 'jugendfeuerwehr/index.php'],
     ],
-    // Verwaltung: Inhalte (Textseiten 'inhalte', Galerie 'galerie', Dokumente 'dokumente'), Termine ('termine'), Kasse ('kasse') und Mitglieder
+    // Verwaltung: Inhalte (Textseiten 'inhalte', Galerie 'galerie', Dokumente 'dokumente'), Termine ('termine'), Stammtisch ('stammtisch':
+    // Lesen = sehen und sich selbst als Wirt eintragen, Schreiben = verwalten), Kasse ('kasse') und Mitglieder
     // ('mitglieder', 'personal', Jugendwart mit 'jugend' nur Kinder und Jugend). Jeder sieht die Unterpunkte, für die er das Recht hat.
     // Die Übungs-/Einsatzliste ist ein PDF (neuer Tab): alle drei für den Dienst, der Jugendwart nur die der Jugend.
     // Unterschrieben wird in Akte und Inventur (dokumente/ausgabe, rueckgabe, unterschreiben.php als Fenster); diese prüfen ihre Rechte selbst.
     'verwaltung' => [
         'name' => 'Verwaltung',
         'icon' => 'folder',
-        'text' => 'Mitglieder, Termine, Kasse, Textseiten, Galerie und Dokumente',
-        'can' => ['inhalte', 'galerie', 'dokumente', 'termine', 'mitglieder', 'personal', 'jugend', 'kasse'],
+        'text' => 'Mitglieder, Termine, Stammtisch, Kasse, Textseiten, Galerie und Dokumente',
+        'can' => ['inhalte', 'galerie', 'dokumente', 'termine', 'stammtisch', 'mitglieder', 'personal', 'jugend', 'kasse'],
         'pages' => function () {
             $content = (auth_can('inhalte') ? ['inhalte/index.php' => 'Textseiten'] : []) + (auth_can('galerie') ? ['galerie/index.php' => 'Galerie'] : [])
                 + (auth_can('dokumente') ? ['dokumente/index.php' => 'Dokumente'] : []);
@@ -43,6 +44,7 @@ $apps = [
             ] : (auth_can('jugend') ? ['mitglieder/anwesenheit.php' => ['Übungs-/Einsatzliste Jugend', [], true]] : []));
             return (auth_can(['mitglieder', 'personal', 'jugend']) ? ['mitglieder/liste.php' => ['Mitglieder', $members]] : [])
                 + (auth_can('termine') ? ['termine/index.php' => 'Termine'] : [])
+                + (auth_can('stammtisch') ? ['stammtisch/index.php' => 'Stammtisch'] : [])
                 + (auth_can('kasse') ? ['kasse/index.php' => ['Kasse', ['kasse/index.php' => 'Kassenbuch', 'kasse/eingereicht.php' => 'Eingereichte Rechnungen', 'kasse/beitraege.php' => 'Mitgliedsbeiträge']
                     // Werkzeuge nur mit Schreibrecht: wer nur lesen darf, sieht sie gar nicht
                     + (auth_can_write('kasse') ? ['kasse/kontoauszug.php' => 'Kontoauszug einlesen', 'kasse/regeln.php' => 'Regeln für Kontoauszüge'] : []) + ['kasse/pruefung.php' => 'Kassenprüfung']
@@ -50,22 +52,13 @@ $apps = [
                 + ($content ? [array_key_first($content) => ['Inhalte', $content]] : []);
         },
         'navAs' => ['mitglieder/person.php' => 'mitglieder/liste.php', 'mitglieder/eintrag.php' => 'mitglieder/liste.php', 'termine/termin.php' => 'termine/index.php',
+            'stammtisch/termin.php' => 'stammtisch/index.php', 'stammtisch/wirt.php' => 'stammtisch/index.php', 'stammtisch/selbst.php' => 'stammtisch/index.php',
             'inhalte/seite.php' => 'inhalte/index.php', 'galerie/bild.php' => 'galerie/index.php', 'galerie/waehlen.php' => 'galerie/index.php', 'galerie/album.php' => 'galerie/index.php',
             'dokumente/bearbeiten.php' => 'dokumente/index.php', 'dokumente/kategorien.php' => 'dokumente/index.php', 'dokumente/vorlagen.php' => 'dokumente/index.php',
             'dokumente/ungueltig.php' => 'dokumente/index.php', 'dokumente/unterschreiben.php' => 'dokumente/index.php',
             'kasse/buchung.php' => 'kasse/index.php', 'kasse/abschluss.php' => 'kasse/index.php', 'kasse/export.php' => 'kasse/index.php',
             'kasse/zahlung.php' => 'kasse/beitraege.php', 'kasse/beitrag.php' => 'kasse/beitraege.php', 'kasse/lastschrift.php' => 'kasse/beitraege.php',
             'kasse/konto.php' => 'kasse/einrichtung.php', 'kasse/kategorie.php' => 'kasse/einrichtung.php', 'kasse/vorgaben.php' => 'kasse/einrichtung.php'],
-    ],
-    // Stammtisch ('stammtisch'): Lesen = sehen und sich selbst als Wirt eintragen, Schreiben = verwalten
-    'stammtisch' => [
-        'name' => 'Stammtisch',
-        'icon' => 'beer',
-        'text' => 'Termine mit Wirten',
-        'href' => 'stammtisch/',
-        'can' => 'stammtisch',
-        'pages' => fn() => ['stammtisch/index.php' => 'Termine'],
-        'navAs' => ['stammtisch/termin.php' => 'stammtisch/index.php', 'stammtisch/wirt.php' => 'stammtisch/index.php', 'stammtisch/selbst.php' => 'stammtisch/index.php'],
     ],
     // Ordner heißt weiter geraete/: die Adressen stehen auf den gedruckten QR-Etiketten
     'geraete' => [
