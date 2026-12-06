@@ -90,6 +90,7 @@ if ($item && $item['status'] !== 'ausgemustert') {
     if ($write) {
         $due = gw_due(null, $item['id']);
         if ($due) $tools[] = ['check', $due[0]['is_external'] ? 'Ergebnis eintragen' : 'Prüfen', "pruefung.php?geraet={$item['id']}&vorlage={$due[0]['template_id']}"];
+        $tools[] = ['file-pen', $due ? 'Andere Prüfung …' : 'Prüfung durchführen', "durchfuehren.php?geraet={$item['id']}", false, true];
         $tools[] = $item['holder_id'] ? ['back', 'Rücknahme', "../dokumente/rueckgabe.php?geraet={$item['id']}", false, true] : ['account', 'Ausgeben', "../dokumente/ausgabe.php?geraet={$item['id']}", false, true];
         $tools[] = ['edit', 'Bearbeiten', "geraet.php?id={$item['id']}&bearbeiten"];
     }
@@ -100,6 +101,7 @@ if ($item && $item['status'] !== 'ausgemustert') {
         $tools[] = ['folder-plus', 'Neuer Standort', 'orte.php?neu' . ($place ? "&parent=$place" : '')];
     }
     if ($place) {
+        if ($write) $tools[] = ['file-pen', 'Prüfen', "durchfuehren.php?ort=$place", false, true];
         if ($write) $tools[] = ['edit', 'Bearbeiten', "orte.php?id=$place&bearbeiten"];
         if ($write && $view === 'foto' && gw_children($place)) $tools[] = ['shape', 'Auf Foto einzeichnen', '#arrange'];
         if ($write && $view === '3d' && gw_marker_places($place)) $tools[] = ['pin', 'Markierungen setzen', '#markers'];
@@ -320,6 +322,27 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
 <?php endif ?>
     </dl>
 <?php if ($code): ?>    <?= $labelHint($code, "codes.php?pdf&amp;orte=$place") ?><div class="qr-small"><?= qr_svg(gw_code_url($code), 'QR-Code von ' . $locs[$place]['name']) ?></div>
+<?php endif ?>
+<?php
+$checks = $full ? gw_due(null, null, $place) : [];
+$q2 = $db->prepare('SELECT id, number, version, template_name, performed_on, result FROM gw_inspections WHERE location_id = ? ORDER BY performed_on DESC, id DESC LIMIT 5');
+$q2->execute([$place]);
+$protocols = $full ? $q2->fetchAll() : [];
+?>
+<?php if ($checks || $protocols): ?>
+    <h2>Prüfungen</h2>
+<?php if ($checks): ?>
+    <ul class="mini">
+<?php foreach ($checks as $c): ?>      <li class="<?= gw_due_state($c['next_due']) ?>"><span><?= $h($c['template']) ?></span><span><?= $h(gw_due_label($c['next_due'])) ?><?php if ($write): ?> <a href="pruefung.php?ort=<?= $place ?>&amp;vorlage=<?= $c['template_id'] ?>"><?= $c['is_external'] ? 'eintragen' : 'prüfen' ?></a><?php endif ?></span></li>
+<?php endforeach ?>
+    </ul>
+<?php endif ?>
+<?php if ($protocols): ?>
+    <ul class="mini">
+<?php foreach ($protocols as $p): ?>      <li><a href="pruefung.php?id=<?= $p['id'] ?>"><?= $h($p['number']) ?><?= $p['version'] > 1 ? ' v' . $p['version'] : '' ?></a><span><?= gw_date($p['performed_on']) ?> · <?= GW_RESULTS[$p['result']] ?></span></li>
+<?php endforeach ?>
+    </ul>
+<?php endif ?>
 <?php endif ?>
   </div>
 <?php else: ?>

@@ -190,11 +190,11 @@ function gw_subtree(?int $id): array {
 }
 
 // Alle Standorte als eingerückte Auswahlliste
-function gw_location_options(?int $selected, ?int $parent = null, int $depth = 0, ?int $skip = null): string {
+function gw_location_options(int|array|null $selected, ?int $parent = null, int $depth = 0, ?int $skip = null): string {
     $out = '';
     foreach (gw_children($parent) as $l) {
         if ($l['id'] === $skip) continue;
-        $out .= '<option value="' . $l['id'] . '"' . ($l['id'] === $selected ? ' selected' : '') . '>' . str_repeat('  ', $depth) . ($depth ? '└ ' : '')
+        $out .= '<option value="' . $l['id'] . '"' . ((is_array($selected) ? in_array($l['id'], $selected, true) : $l['id'] === $selected) ? ' selected' : '') . '>' . str_repeat('  ', $depth) . ($depth ? '└ ' : '')
             . htmlspecialchars($l['name'] . ($l['description'] !== '' ? " ({$l['description']})" : '')) . '</option>' . gw_location_options($selected, $l['id'], $depth + 1, $skip);
     }
     return $out;
@@ -218,17 +218,69 @@ function gw_attach_templates(int $item): void {
         ->execute([$item]);
 }
 
-// Alle anstehenden Prüfungen aktiver Geräte; $within: nur fällig bis heute + so viele Tage (null = alle)
-function gw_due(?int $within = null, ?int $item = null): array {
-    $sql = 'SELECT it.item_id, it.template_id, it.next_due, it.reminded, i.name AS item, i.location_id, i.status, t.name AS template, t.is_external, t.external_body, t.interval_months
-        FROM gw_item_templates it JOIN gw_items i ON i.id = it.item_id JOIN gw_templates t ON t.id = it.template_id
-        WHERE i.status <> \'ausgemustert\'';
-    $args = [];
-    if ($within !== null) { $sql .= ' AND (it.next_due IS NULL OR it.next_due <= CURDATE() + INTERVAL ? DAY)'; $args[] = $within; }
-    if ($item !== null) { $sql .= ' AND it.item_id = ?'; $args[] = $item; }
-    $q = db()->prepare($sql . ' ORDER BY it.next_due IS NOT NULL, it.next_due, i.name');
+// Alle anstehenden Prüfungen aktiver Geräte und der Standorte; $within: nur fällig bis heute + so viele Tage (null = alle).
+// Je Zeile entweder item_id (Gerät; location_id = sein Standort) oder place_id (Standortprüfung; location_id = der Standort selbst).
+// 'item' ist der Name des Geräts bzw. Standorts.
+function gw_due(?int $within = null, ?int $item = null, ?int $place = null): array {
+    $cols = 't.name AS template, t.is_external, t.external_body, t.interval_months';
+    $parts = $args = [];
+    if ($place === null) {
+        $sql = "SELECT it.item_id, NULL AS place_id, it.template_id, it.next_due, it.reminded, i.name AS item, i.location_id, i.status, $cols
+            FROM gw_item_templates it JOIN gw_items i ON i.id = it.item_id JOIN gw_templates t ON t.id = it.template_id WHERE i.status <> 'ausgemustert' AND t.target = 'item'";
+        if ($within !== null) { $sql .= ' AND (it.next_due IS NULL OR it.next_due <= CURDATE() + INTERVAL ? DAY)'; $args[] = $within; }
+        if ($item !== null) { $sql .= ' AND it.item_id = ?'; $args[] = $item; }
+        $parts[] = $sql;
+    }
+    if ($item === null) {
+        $sql = "SELECT NULL AS item_id, lt.location_id AS place_id, lt.template_id, lt.next_due, lt.reminded, l.name AS item, l.id AS location_id, 'ok' AS status, $cols
+            FROM gw_location_templates lt JOIN gw_locations l ON l.id = lt.location_id JOIN gw_templates t ON t.id = lt.template_id WHERE t.target = 'location'";
+        if ($within !== null) { $sql .= ' AND (lt.next_due IS NULL OR lt.next_due <= CURDATE() + INTERVAL ? DAY)'; $args[] = $within; }
+        if ($place !== null) { $sql .= ' AND lt.location_id = ?'; $args[] = $place; }
+        $parts[] = $sql;
+    }
+    $q = db()->prepare('SELECT * FROM (' . implode(' UNION ALL ', $parts) . ') d ORDER BY next_due IS NOT NULL, next_due, item');
     $q->execute($args);
-    return $q->fetchAll();
+    return array_map(fn($d) => $d['place_id'] === null ? $d : ['item' => gw_location_path($d['place_id'])] + $d, $q->fetchAll());
+}
+
+// Nach einer bestätigten Prüfung: Vorlage dem Gerät bzw. Standort zuordnen (falls noch nicht) und die nächste Fälligkeit setzen
+function gw_set_due(string $target, int $id, int $template, string $next, bool $assign = true): void {
+    $table = $target === 'location' ? 'gw_location_templates' : 'gw_item_templates';
+    $col = $target === 'location' ? 'location_id' : 'item_id';
+    if ($assign) db()->prepare("INSERT INTO $table ($col, template_id, next_due) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE next_due = VALUES(next_due), reminded = NULL")
+        ->execute([$id, $template, $next]);
+    else db()->prepare("UPDATE $table SET next_due = ?, reminded = NULL WHERE $col = ? AND template_id = ?")->execute([$next, $id, $template]);
+}
+
+// Prüfpunkte einer Vorlage, eine Zeile je Punkt: „# Bereifung“ ist eine Zwischenüberschrift, „Reifendruck vorne | Soll 3,8 bar“
+// ein Punkt mit Hinweis. Ergebnis: [['text' => …, 'hint' => …?], ['text' => …, 'head' => 1], …]
+function gw_points(string $text): array {
+    $out = [];
+    foreach (preg_split('/\R/', $text) as $line) {
+        $line = trim($line);
+        if ($line === '') continue;
+        if (preg_match('/^#+\s+(.+)$/u', $line, $m)) { $out[] = ['text' => trim($m[1]), 'head' => 1]; continue; }
+        [$t, $hint] = array_map('trim', explode('|', $line, 2)) + [1 => ''];
+        if ($t !== '') $out[] = ['text' => $t] + ($hint !== '' ? ['hint' => $hint] : []);
+    }
+    return $out;
+}
+
+// Beladung eines Standorts als Prüfpunkte: Überschrift „Beladung“, dann je Fach (Weg ab dem Standort, z. B. „Links › G1“) die
+// Geräte darin einzeln mit Seriennummer. Leer, wenn dort keine Geräte liegen.
+function gw_load_points(int $place): array {
+    $q = db()->prepare("SELECT id, name, serial FROM gw_items WHERE location_id = ? AND status <> 'ausgemustert' ORDER BY name, id");
+    $out = [];
+    $walk = function (int $id, ?string $path) use (&$walk, &$out, $q, $place) {
+        $q->execute([$id]);
+        if ($items = $q->fetchAll()) {
+            $out[] = ['text' => $path ?? gw_locations()[$place]['name'], 'head' => 2];
+            foreach ($items as $i) $out[] = ['text' => $i['name'], 'item_id' => (int) $i['id']] + ($i['serial'] !== '' ? ['hint' => 'Seriennr. ' . $i['serial']] : []);
+        }
+        foreach (gw_children($id) as $c) $walk($c['id'], $path === null ? $c['name'] : "$path › {$c['name']}");
+    };
+    $walk($place, null);
+    return $out ? [['text' => 'Beladung', 'head' => 1], ...$out] : [];
 }
 
 function gw_due_state(?string $due): string {
@@ -298,8 +350,9 @@ function gw_reminders(bool $force = false): int {
     }
     $sent = gw_mail($s['remind_roles'], count($due) === 1 ? 'eine Prüfung steht an' : count($due) . ' Prüfungen stehen an',
         "Diese Prüfungen sind bald oder schon fällig:\n\n" . implode("\n", $lines) . "\n\nÜbersicht: " . gw_url(''));
-    $q = db()->prepare('UPDATE gw_item_templates SET reminded = ? WHERE item_id = ? AND template_id = ?');
-    foreach ($due as $d) $q->execute([$d['next_due'], $d['item_id'], $d['template_id']]);
+    $qi = db()->prepare('UPDATE gw_item_templates SET reminded = ? WHERE item_id = ? AND template_id = ?');
+    $ql = db()->prepare('UPDATE gw_location_templates SET reminded = ? WHERE location_id = ? AND template_id = ?');
+    foreach ($due as $d) ($d['item_id'] !== null ? $qi : $ql)->execute([$d['next_due'], $d['item_id'] ?? $d['place_id'], $d['template_id']]);
     return $sent;
 }
 

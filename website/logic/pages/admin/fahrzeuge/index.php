@@ -146,7 +146,7 @@ $km = $vehicle ? fz_km($vehicle['id']) : null;
 <?php if ($due): ?>
     <h2>Fällige Prüfungen</h2>
     <ul class="mini">
-<?php foreach ($due as $d): ?>      <li class="<?= gw_due_state($d['next_due']) === 'overdue' ? 'overdue' : '' ?>"><a href="../geraete/liste.php?geraet=<?= $d['item_id'] ?>"><?= $h($d['item']) ?></a><span><?= $h($d['template']) ?>, <?= $h(gw_due_label($d['next_due'])) ?></span></li>
+<?php foreach ($due as $d): ?>      <li class="<?= gw_due_state($d['next_due']) === 'overdue' ? 'overdue' : '' ?>"><a href="../geraete/<?= $d['item_id'] !== null ? 'liste.php?geraet=' . $d['item_id'] : 'liste.php?ort=' . $d['place_id'] ?>"><?= $h($d['item']) ?></a><span><?= $h($d['template']) ?>, <?= $h(gw_due_label($d['next_due'])) ?></span></li>
 <?php endforeach ?>
     </ul>
 <?php endif ?>

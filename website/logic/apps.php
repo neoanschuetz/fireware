@@ -67,11 +67,11 @@ $apps = [
         'pages' => fn() => ['geraete/index.php' => 'Übersicht', 'geraete/scan.php' => 'Scannen'] + (auth_can('geraete') ? [
             'geraete/liste.php' => ['Geräte', ['geraete/liste.php' => 'Geräte und Standorte', 'geraete/maengel.php' => 'Mängel', 'geraete/ils.php' => 'ILS-Meldungen']
                 + (auth_can_write('geraete') ? ['geraete/codes.php' => 'QR-Etiketten', 'geraete/etikett.php' => 'Etiketten tauschen', 'geraete/import.php' => 'Fahrzeug importieren'] : [])],
-            'geraete/faellig.php' => ['Prüfungen', ['geraete/faellig.php' => 'Offene Prüfungen'] + (auth_can_write('geraete') ? ['geraete/sammelpruefung.php' => 'Sammelprüfung'] : []) + ['geraete/pruefungen.php' => 'Prüfprotokolle', 'geraete/vorlagen.php' => 'Prüfvorlagen']],
+            'geraete/faellig.php' => ['Prüfungen', ['geraete/faellig.php' => 'Offene Prüfungen'] + (auth_can_write('geraete') ? ['geraete/durchfuehren.php?neu' => 'Prüfung durchführen', 'geraete/sammelpruefung.php' => 'Sammelprüfung'] : []) + ['geraete/pruefungen.php' => 'Prüfprotokolle', 'geraete/vorlagen.php' => 'Prüfvorlagen']],
             'geraete/inventur.php' => ['Inventuren', ['geraete/inventur.php' => 'Alle Inventuren'] + (auth_can_write('geraete') ? ['geraete/inventur.php?neu' => 'Neue Inventur'] : [])],
         ] : []),
         'navAs' => ['geraete/geraet.php' => 'geraete/liste.php', 'geraete/orte.php' => 'geraete/liste.php',
-'geraete/pruefung.php' => 'geraete/pruefungen.php'],
+'geraete/pruefung.php' => 'geraete/pruefungen.php', 'geraete/durchfuehren.php' => 'geraete/faellig.php'],
     ],
     // Benutzerverwaltung und Einstellungen. Alle Erinnerungen stellt der Admin ein; die der Inventur sieht auch der Gerätewart
     'admin' => [

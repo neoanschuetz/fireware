@@ -1,6 +1,7 @@
 <?php
 // Sammelprüfung: mehrere Geräte scannen (oder Code abtippen; ein Standort-Etikett holt alle Geräte darin), eine Prüfvorlage wählen
-// und alle auf einmal als „in Ordnung“ prüfen. Je Gerät entsteht ein eigenes Protokoll (alle Prüfpunkte i.O., bestanden), der
+// und alle auf einmal als „in Ordnung“ prüfen. Wählbar sind die Vorlagen der Geräte (Geräte ohne die gewählte werden übersprungen) und
+// jede weitere Gerätevorlage: die hat noch keins der Geräte, sie wird dann allen zugeordnet. Je Gerät entsteht ein eigenes Protokoll (alle Prüfpunkte i.O., bestanden), der
 // Angemeldete ist Prüfer und bestätigt gleich; die Freigabe bleibt beim Freigeber (Vier-Augen-Prinzip), der sie hier gesammelt erteilt.
 // Geräte mit Mängeln nimmt man aus der Liste und prüft sie einzeln (pruefung.php).
 // GET ?info=CODE: JSON mit den Geräten zum Code und ihren Prüfvorlagen (für die Liste im Browser)
@@ -24,7 +25,7 @@ if (isset($_GET['info'])) {
     foreach ($ids as $iid) {
         $i = gw_item($iid);
         if (!$i || $i['status'] === 'ausgemustert') continue;
-        $t = $db->prepare('SELECT t.id, t.name, it.next_due, t.is_external FROM gw_item_templates it JOIN gw_templates t ON t.id = it.template_id WHERE it.item_id = ? ORDER BY t.name');
+        $t = $db->prepare("SELECT t.id, t.name, it.next_due, t.is_external FROM gw_item_templates it JOIN gw_templates t ON t.id = it.template_id WHERE it.item_id = ? AND t.target = 'item' ORDER BY t.name");
         $t->execute([$iid]);
         $out[] = ['id' => $iid, 'name' => $i['name'], 'code' => gw_code('item', $iid), 'where' => gw_location_path($i['location_id']), 'status' => $i['status'],
             'templates' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'due' => $r['next_due'], 'state' => gw_due_state($r['next_due']), 'external' => (bool) $r['is_external']], $t->fetchAll())];
@@ -44,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'appro
 // ---------- Alle gescannten als i.O. prüfen ----------
 $error = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'check') {
-    $q = $db->prepare('SELECT * FROM gw_templates WHERE id = ?');
+    $q = $db->prepare("SELECT * FROM gw_templates WHERE id = ? AND target = 'item'");
     $q->execute([(int) ($_POST['template'] ?? 0)]);
     $template = $q->fetch() ?: null;
     $items = array_values(array_unique(array_map('intval', (array) ($_POST['items'] ?? []))));
@@ -58,11 +59,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'check
     elseif (!isset($people[$approver]) || $approver === $user['id']) $error = 'Bitte einen Freigeber wählen (eine andere Person als du).';
     else {
         $has = $db->prepare("SELECT 1 FROM gw_item_templates it JOIN gw_items i ON i.id = it.item_id WHERE it.item_id = ? AND it.template_id = ? AND i.status <> 'ausgemustert'");
-        $points = json_encode(array_map(fn($t) => ['text' => $t, 'state' => 'ok', 'note' => ''], array_values(array_filter(array_map('trim', explode("\n", $template['points'])), 'strlen'))), JSON_UNESCAPED_UNICODE);
+        $points = json_encode(array_map(fn($p) => isset($p['head']) ? $p : $p + ['state' => 'ok', 'note' => ''], gw_points($template['points'])), JSON_UNESCAPED_UNICODE);
         $next = date('Y-m-d', strtotime("$date +{$template['interval_months']} months"));
         $done = [];
         $skipped = 0;
         $db->beginTransaction();
+        // Hat keins der Geräte die Vorlage, ist sie eine weitere: allen (aktiven) zuordnen
+        $assignedNew = 0;
+        $any = $db->prepare('SELECT COUNT(*) FROM gw_item_templates WHERE template_id = ? AND item_id IN (' . implode(',', $items) . ')');
+        $any->execute([$template['id']]);
+        if (!$any->fetchColumn()) {
+            $add = $db->prepare("INSERT IGNORE INTO gw_item_templates (item_id, template_id) SELECT id, ? FROM gw_items WHERE id = ? AND status <> 'ausgemustert'");
+            foreach ($items as $iid) { $add->execute([$template['id'], $iid]); $assignedNew += $add->rowCount(); }
+        }
         $year = date('Y');
         $num = $db->prepare('SELECT COALESCE(MAX(CAST(SUBSTRING(number, 8) AS UNSIGNED)), 0) + 1 FROM gw_inspections WHERE number LIKE ? FOR UPDATE');
         $ins = $db->prepare("INSERT INTO gw_inspections (number, version, item_id, template_id, template_name, performed_on, performed_by, result, points, notes, status, inspector_id, approver_id, inspector_confirmed_at, created_by)
@@ -83,12 +92,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'check
                 . implode("\n", array_map(fn($d) => "{$d['number']}  {$d['name']}", $done)) . "\n\nAlle auf einmal freigeben: " . gw_url('sammelpruefung.php#freigabe'));
         }
         gw_redirect('sammelpruefung.php?fertig', count($done) ? count($done) . ' Gerät' . (count($done) > 1 ? 'e' : '') . " geprüft ({$template['name']}): {$done[0]['number']}" . (count($done) > 1 ? ' bis ' . end($done)['number'] : '')
-            . '. Bestätigt, die Freigabe durch ' . gw_user_name($people[$approver]) . ' fehlt noch.' . ($skipped ? " $skipped ohne diese Prüfung übersprungen." : '') : 'Keins der Geräte hat diese Prüfung.');
+            . '. Bestätigt, die Freigabe durch ' . gw_user_name($people[$approver]) . ' fehlt noch.' . ($assignedNew ? " Die Prüfung gilt jetzt für diese $assignedNew Gerät" . ($assignedNew > 1 ? 'e' : '') . '.' : '')
+            . ($skipped ? " $skipped ohne diese Prüfung übersprungen." : '') : 'Keins der Geräte hat diese Prüfung.');
     }
 }
 
 // Für mich freizugeben (als Freigeber)
-$q = $db->prepare("SELECT x.id, x.number, x.template_name, x.performed_on, i.name, x.inspector_id FROM gw_inspections x JOIN gw_items i ON i.id = x.item_id
+$q = $db->prepare("SELECT x.id, x.number, x.template_name, x.performed_on, COALESCE(i.name, l.name) AS name, x.inspector_id FROM gw_inspections x
+    LEFT JOIN gw_items i ON i.id = x.item_id LEFT JOIN gw_locations l ON l.id = x.location_id
     WHERE x.status = 'geprueft' AND x.approver_id = ? ORDER BY x.number");
 $q->execute([$user['id']]);
 $toApprove = $q->fetchAll();
@@ -129,7 +140,9 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
   <ul class="rows bulk-list" id="list"></ul>
   <p class="muted" id="empty">Noch kein Gerät gescannt.</p>
   <div class="form" id="what" hidden>
-    <label>Prüfung<select name="template" id="template" required></select></label>
+    <label>Prüfung<select name="template" id="template" required data-all="<?= $h(json_encode(array_map(fn($t) => ['id' => (int) $t['id'], 'name' => $t['name'], 'external' => (bool) $t['is_external']],
+        $db->query("SELECT id, name, is_external FROM gw_templates WHERE target = 'item' ORDER BY name")->fetchAll()), JSON_UNESCAPED_UNICODE)) ?>"></select>
+      <small id="template-note" hidden>Diese Prüfung hat noch keins der Geräte: sie gilt danach für alle in der Liste, mit Frist.</small></label>
     <div class="field-row"><label><span>Prüfdatum</span><input type="date" name="performed_on" value="<?= date('Y-m-d') ?>" max="<?= date('Y-m-d') ?>" required></label></div>
     <label>Freigeber<select name="approver" required>
 <?php foreach ($people as $pid => $p): if ($pid === $user['id']) continue ?>      <option value="<?= $pid ?>"<?= $pid === $approverDefault ? ' selected' : '' ?>><?= $h(gw_user_name($p)) ?></option>

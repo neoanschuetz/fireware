@@ -8,6 +8,7 @@
     php_value upload_max_filesize 12M
     php_value post_max_size 14M
     php_value max_execution_time 30
+    php_value max_input_vars 5000
     php_flag display_errors Off
 </IfModule>
 

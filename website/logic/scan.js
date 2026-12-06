@@ -5,7 +5,8 @@
     const m = text.match(/[?&]c=([A-Za-z0-9]+)/) || text.match(/^([A-Za-z0-9]{6,12})$/);
     if (!m) { note.textContent = 'Das ist kein Code der Inventur: ' + text.slice(0, 80); return; }
     note.textContent = 'Erkannt: ' + m[1].toUpperCase();
-    location.href = 'c.php?c=' + encodeURIComponent(m[1].toUpperCase()) + ('mangel' in document.getElementById('scanner').dataset ? '&mangel=1' : '');
+    const mode = document.getElementById('scanner').dataset;
+    location.href = 'c.php?c=' + encodeURIComponent(m[1].toUpperCase()) + ('mangel' in mode ? '&mangel=1' : 'pruefen' in mode ? '&pruefen=1' : '');
   }, '../../logic/vendor/jsqr/jsQR.js')
     .then(() => { note.textContent = 'Code ins Bild halten.'; })
     .catch(e => {

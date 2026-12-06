@@ -433,10 +433,10 @@ function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
             [$item, $problem] = im_find_item($v);
             if (!$item) { $err($problem); return null; }
             $v['_item'] = $item;
-            $q = $db->prepare('SELECT id FROM gw_templates WHERE name = ?');
+            $q = $db->prepare("SELECT id FROM gw_templates WHERE name = ? AND target = 'item'"); // Standortprüfungen (samt Beladung) lassen sich nicht importieren
             $q->execute([$v['vorlage']]);
             $tpl = $q->fetchColumn();
-            if ($tpl === false) { $err("Prüfvorlage „{$v['vorlage']}“ gibt es nicht (Inventur › Prüfungen › Prüfvorlagen)."); return null; }
+            if ($tpl === false) { $err("Prüfvorlage „{$v['vorlage']}“ für Geräte gibt es nicht (Inventur › Prüfungen › Prüfvorlagen)."); return null; }
             $v['_template'] = (int) $tpl;
             if ($v['datum'] > $today) $err('Das Prüfdatum liegt in der Zukunft.');
             $q = $db->prepare('SELECT id FROM gw_inspections WHERE item_id = ? AND template_id <=> ? AND performed_on = ? LIMIT 1');
@@ -985,7 +985,7 @@ function im_lookups(string $area, array $user): array {
         sort($out['standorte']);
     }
     if ($area === 'geraete') $out['kategorien'] = $db->query('SELECT name FROM gw_categories ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
-    if ($area === 'pruefungen') $out['pruefvorlagen'] = $db->query('SELECT t.name, t.interval_months AS intervall_monate, c.name AS kategorie FROM gw_templates t LEFT JOIN gw_categories c ON c.id = t.category_id ORDER BY t.name')->fetchAll();
+    if ($area === 'pruefungen') $out['pruefvorlagen'] = $db->query("SELECT t.name, t.interval_months AS intervall_monate, c.name AS kategorie FROM gw_templates t LEFT JOIN gw_categories c ON c.id = t.category_id WHERE t.target = 'item' ORDER BY t.name")->fetchAll();
     if (in_array($area, ['pruefungen', 'maengel'], true)) $out['geraete'] = array_map(fn($i) => array_filter(['name' => $i['name'], 'seriennummer' => $i['serial'], 'standort' => im_location_label($i['location_id'] ? (int) $i['location_id'] : null)]),
         $db->query("SELECT name, serial, location_id FROM gw_items WHERE status <> 'ausgemustert' ORDER BY name")->fetchAll());
     if (in_array($area, ['einsaetze', 'fahrten'], true)) $out['fahrzeuge'] = $db->query('SELECT short AS kurz, kind AS art, archived AS ausser_dienst FROM fz_vehicles ORDER BY archived, sort')->fetchAll();
@@ -1040,6 +1040,7 @@ function im_export_rows(string $area, array $user): array {
         case 'pruefungen':
             return array_map(fn($p) => ['geraet' => $p['item'], 'seriennummer' => $p['serial'] ?: null, 'standort' => $loc($p['location_id']), 'vorlage' => $p['template_name'],
                 'datum' => $p['performed_on'], 'ergebnis' => $p['result'], 'pruefer' => $p['performed_by'] ?: null, 'bemerkung' => $p['notes'] ?: null],
+                // nur Geräteprüfungen: so lässt sich die Datei wieder importieren (Standortprüfungen stehen in ihren Protokollen)
                 $db->query("SELECT x.*, i.name AS item, i.serial, i.location_id FROM gw_inspections x JOIN gw_items i ON i.id = x.item_id
                     WHERE x.status = 'freigegeben' AND x.version = (SELECT MAX(y.version) FROM gw_inspections y WHERE y.number = x.number) ORDER BY x.performed_on, x.number")->fetchAll());
         case 'maengel':

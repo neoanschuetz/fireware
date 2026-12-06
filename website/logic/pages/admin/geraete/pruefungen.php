@@ -7,11 +7,13 @@ $user = gw_page('geraete');
 $db = db();
 $step = isset(GW_STEPS[$_GET['stand'] ?? '']) ? $_GET['stand'] : '';
 $search = trim((string) ($_GET['q'] ?? ''));
-$sql = "SELECT p.*, i.name AS item, i.location_id, a.name AS inspector, b.name AS approver FROM gw_inspections p JOIN gw_items i ON i.id = p.item_id
+// Gerät oder (Standortprüfung) Standort: item = Name, place = dessen Standort bzw. der Standort selbst
+$sql = "SELECT p.*, COALESCE(i.name, l.name) AS item, COALESCE(i.location_id, p.location_id) AS place, a.name AS inspector, b.name AS approver FROM gw_inspections p
+    LEFT JOIN gw_items i ON i.id = p.item_id LEFT JOIN gw_locations l ON l.id = p.location_id
     LEFT JOIN users a ON a.id = p.inspector_id LEFT JOIN users b ON b.id = p.approver_id WHERE 1";
 $args = [];
 if ($step !== '') { $sql .= ' AND p.status = ?'; $args[] = $step; }
-if ($search !== '') { $sql .= " AND CONCAT_WS(' ', p.number, p.template_name, i.name, p.performed_by) LIKE ?"; $args[] = '%' . addcslashes($search, '%_\\') . '%'; }
+if ($search !== '') { $sql .= " AND CONCAT_WS(' ', p.number, p.template_name, i.name, l.name, p.performed_by) LIKE ?"; $args[] = '%' . addcslashes($search, '%_\\') . '%'; }
 $stmt = $db->prepare($sql . ' ORDER BY p.performed_on DESC, p.number DESC, p.version DESC LIMIT 300');
 $stmt->execute($args);
 $rows = $stmt->fetchAll();
@@ -27,12 +29,12 @@ $tools = [];
 $detail = null;
 if ($sel) {
     $tools[] = ['website', 'Öffnen', "pruefung.php?id={$sel['id']}"];
-    $tools[] = ['package', 'Zum Gerät', "geraet.php?id={$sel['item_id']}"];
+    $tools[] = $sel['item_id'] ? ['package', 'Zum Gerät', "geraet.php?id={$sel['item_id']}"] : ['pin', 'Zum Standort', gw_explore($sel['place'])];
     $resultDot = ['bestanden' => 'ok', 'mangel' => 'mangel', 'nicht_bestanden' => 'defekt'];
     $detail = ['title' => $sel['number'] . ($sel['version'] > 1 ? ' v' . $sel['version'] : ''), 'back' => 'pruefungen.php' . ($keep ? "?$keep" : ''),
         'html' => '<dl><dt>Prüfung</dt><dd>' . $h($sel['template_name']) . '</dd>'
-            . '<dt>Gerät</dt><dd><a href="geraet.php?id=' . $sel['item_id'] . '">' . $h($sel['item']) . '</a></dd>'
-            . '<dt>Standort</dt><dd>' . $h(gw_location_path($sel['location_id']) ?: 'ohne Standort') . '</dd>'
+            . ($sel['item_id'] ? '<dt>Gerät</dt><dd><a href="geraet.php?id=' . $sel['item_id'] . '">' . $h($sel['item']) . '</a></dd>' : '')
+            . '<dt>Standort</dt><dd>' . $h(gw_location_path($sel['place']) ?: 'ohne Standort') . '</dd>'
             . '<dt>Geprüft am</dt><dd>' . gw_date($sel['performed_on']) . ($sel['performed_by'] !== '' ? ', ' . $h($sel['performed_by']) : '') . '</dd>'
             . '<dt>Ergebnis</dt><dd><span class="status ' . $resultDot[$sel['result']] . '">' . GW_RESULTS[$sel['result']] . '</span></dd>'
             . '<dt>Stand</dt><dd>' . GW_STEPS[$sel['status']] . '</dd>'
@@ -55,7 +57,7 @@ foreach (GW_STEPS as $k => $label) $tree[] = [$label, "pruefungen.php?stand=$k",
             'sub' => $r['number'] . ($r['version'] > 1 ? ' v' . $r['version'] : '') . ' · ' . $r['template_name'], 'meta' => gw_date($r['performed_on']),
             'dot' => $r['result'] === 'bestanden' ? '' : ($r['result'] === 'mangel' ? 'mangel' : 'defekt'), 'dotTitle' => GW_RESULTS[$r['result']],
             'selected' => $sel && (int) $sel['id'] === (int) $r['id']], $rows),
-        'empty' => $search !== '' ? 'Nichts gefunden.' : 'Noch keine Protokolle. Geprüft wird vom Gerät oder von den offenen Prüfungen aus.'],
+        'empty' => $search !== '' ? 'Nichts gefunden.' : 'Noch keine Protokolle. Geprüft wird über „Prüfung durchführen“, vom Gerät oder von den offenen Prüfungen aus.'],
     'detail' => $detail,
     'detailEmpty' => 'Protokoll wählen.',
     'pane' => $sel ? 'detail' : (isset($_GET['baum']) ? 'tree' : 'list'),

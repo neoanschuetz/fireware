@@ -386,6 +386,13 @@ details summary{cursor:pointer;font-weight:600}
 .point .choice label:has(input:checked){font-weight:600;border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
 .point .choice label:has(input[value=ok]:checked){border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}
 .point .choice label:has(input[value=nok]:checked){border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+.point p small{display:block;font-weight:400;opacity:.75}
+@media (min-width:45em){.points .point{grid-template-columns:auto 1fr;align-items:center;gap:.35em .6em;padding:.55em 0}.points .point p{grid-column:1/-1}.points .point .choice{flex-wrap:nowrap}.points .point .choice label{min-height:2.4rem;padding:.2em .55em;white-space:nowrap}}
+.points h3{margin:1.4em 0 0;font-size:1.1em}
+.points h4{margin:1.1em 0 0;font-size:.95em;opacity:.8}
+.mini li.head{border-bottom:0;padding-top:.9em}
+tr.head td{font-weight:600;padding-top:1em}
+.template-form:has([name=target][value=item]:checked) .for-location,.template-form:has([name=target][value=location]:checked) .for-item{display:none}
 .steps{display:flex;flex-wrap:wrap;gap:1rem 3rem;list-style:none;padding:0}
 .steps li{padding-left:.9em;border-left:4px solid var(--line)}
 .steps .now{border-color:#e0a100}

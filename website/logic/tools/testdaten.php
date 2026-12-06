@@ -361,6 +361,18 @@ $veh = $db->query("SELECT short, id FROM fz_vehicles")->fetchAll(PDO::FETCH_KEY_
 $link = $db->prepare('UPDATE fz_vehicles SET location_id = (SELECT id FROM gw_locations WHERE name = ? AND parent_id IS NULL LIMIT 1), hu_due = ?, hu_reminded = NULL, plate = ?, built = ? WHERE id = ?');
 if (isset($veh['TSF-W'])) $link->execute(['TSF-W', date('Y-m-d', strtotime('+20 days')), 'PAN-FM 461', 2019, $veh['TSF-W']]);
 if (isset($veh['MTW'])) $link->execute(['MTW', date('Y-m-d', strtotime('+230 days')), 'PAN-FM 141', 2014, $veh['MTW']]);
+// Jahresprüfung je Fahrzeug (Standortprüfung: die Beladung kommt bei der Prüfung aus der Inventur dazu); Sollwerte je Fahrzeug
+$vehicleCheck = fn(string $front, string $rear) => "# Fahrzeug allgemein\nLenksystem | spielfrei\nSondersignalanlage\nScheibenwaschanlage\nRollläden/Türen\nGerätehalterungen\n"
+    . "Fahrzeugbeleuchtung\nLadehalterungen\nFahrzeugbatterie\n# Flüssigkeitskontrolle\nMotoröl\nKühlung\nKraftstoff\nLenkung\nKupplung\nBremsanlage\nScheibenwaschanlage\n"
+    . "# Bereifung\nReifendruck vorne | Soll $front bar\nReifendruck hinten | Soll $rear bar\nReifenalter | DOT (Woche/Jahr) in die Bemerkung\nProfiltiefe/Beschädigung | Profiltiefe in mm in die Bemerkung\n"
+    . "# Beladung allgemein\nVollständig\nGewichtskontrolle\n# Technische Prüffristen\nHauptuntersuchung | nächsten Termin in die Bemerkung\n# Ausstattung\nLardis System";
+foreach (['MTW' => ['3,8', '4,6', 40], 'TSF-W' => ['7,5', '5,7', 20]] as $short => [$front, $rear, $days]) {
+    $loc = $db->prepare('SELECT id FROM gw_locations WHERE name = ? AND parent_id IS NULL LIMIT 1');
+    $loc->execute([$short]);
+    if (!($loc = $loc->fetchColumn())) continue;
+    $db->prepare("INSERT INTO gw_templates (name, target, interval_months, points) VALUES (?, 'location', 12, ?)")->execute(["Jahresprüfung $short", $vehicleCheck($front, $rear)]);
+    $db->prepare('INSERT INTO gw_location_templates (location_id, template_id, next_due) VALUES (?, ?, ?)')->execute([$loc, $db->lastInsertId(), date('Y-m-d', strtotime("+$days days"))]);
+}
 $drivers = $db->query("SELECT id FROM mb_people WHERE division = 'aktiv' AND service_until IS NULL ORDER BY id LIMIT 6")->fetchAll(PDO::FETCH_COLUMN);
 $insI = $db->prepare('INSERT INTO ez_incidents (date, time, keyword, place, text, is_public) VALUES (?, ?, ?, ?, ?, ?)');
 $insV = $db->prepare('INSERT INTO ez_incident_vehicles (incident_id, vehicle_id) VALUES (?, ?)');

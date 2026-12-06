@@ -10,7 +10,14 @@ $q = $db->prepare('SELECT p.*, t.interval_months FROM gw_inspections p LEFT JOIN
 $q->execute([(int) ($_GET['id'] ?? 0)]);
 $insp = $q->fetch();
 if (!$insp) { http_response_code(404); exit('Diese Prüfung gibt es nicht.'); }
-$item = gw_item($insp['item_id']);
+$item = $insp['item_id'] ? gw_item($insp['item_id']) : null;
+$place = $insp['location_id'];
+$vehicle = null;
+if ($place) {
+    $q = $db->prepare('SELECT plate, chassis, hu_due FROM fz_vehicles WHERE location_id = ?');
+    $q->execute([$place]);
+    $vehicle = $q->fetch() ?: null;
+}
 $people = array_column($db->query('SELECT id, name, email FROM users')->fetchAll(), null, 'id');
 $inspector = gw_user_name($people[$insp['inspector_id']] ?? null);
 $approver = gw_user_name($people[$insp['approver_id']] ?? null);
@@ -37,13 +44,19 @@ $pdf->qr(162, 10, 28, gw_url('pruefung.php?id=' . $insp['id']));
 $pdf->text(176, 42, 'In der App ansehen (mit Login)', 6.5, false, 'c', .35);
 
 $y = 54;
-$rows = [
+$rows = $item ? [
     'Gerät' => $item['name'],
     'Code' => gw_code('item', $item['id']) ?? '–',
     'Kategorie' => $item['category'] ?? '–',
     'Hersteller' => $item['manufacturer'] ?: '–',
     'Seriennummer' => $item['serial'] ?: '–',
     'Standort' => gw_location_path($item['location_id']) ?: '–',
+] : ['Standort' => gw_location_path($place) ?: '–'] + ($vehicle ? [
+    'Kennzeichen' => $vehicle['plate'] ?: '–',
+    'Fahrgestell' => $vehicle['chassis'] ?: '–',
+    'Hauptuntersuchung' => $vehicle['hu_due'] ? 'fällig ' . gw_date($vehicle['hu_due']) : '–',
+] : []);
+$rows += [
     'Prüfung' => $insp['template_name'],
     'Prüfdatum' => gw_date($insp['performed_on']),
     'Geprüft von' => $insp['performed_by'] ?: '–',
@@ -52,7 +65,7 @@ $rows = [
 if ($insp['interval_months']) $rows['Nächste Prüfung'] = gw_date(date('Y-m-d', strtotime($insp['performed_on'] . ' +' . $insp['interval_months'] . ' months')));
 foreach ($rows as $k => $v) {
     $pdf->text($L, $y, $k, 9.5, false, 'l', .35);
-    $y = max($y + 5.6, $pdf->paragraph($L + 36, $y, $R - $L - 36, $v, 10.5, $k === 'Ergebnis' || $k === 'Gerät', 1.25) - 4.4 + 5.6);
+    $y = max($y + 5.6, $pdf->paragraph($L + 36, $y, $R - $L - 36, $v, 10.5, in_array($k, ['Ergebnis', 'Gerät', 'Standort'], true), 1.25) - 4.4 + 5.6);
 }
 if ($insp['correction_note']) {
     $y += 2;
@@ -70,6 +83,14 @@ $head = function () use ($pdf, &$y, $cols, $L, $R) {
 };
 $head();
 foreach (json_decode($insp['points'], true) as $p) {
+    if (isset($p['head'])) {
+        if ($y > 222) { $newPage(); $y = 25; $head(); } // Überschrift nicht allein unten auf der Seite
+        $y += $p['head'] === 1 ? 2.5 : 1;
+        $pdf->text($cols[0] + 1.5, $y, $p['text'], $p['head'] === 1 ? 10.5 : 9.5, true);
+        $y += 5.5;
+        continue;
+    }
+    if (isset($p['hint'])) $p['text'] .= ' · ' . $p['hint'];
     $lines = max(1, (int) ceil($pdf->width($p['text'], 9.5) / 84), (int) ceil($pdf->width($p['note'], 9) / ($R - $cols[2] - 3)));
     if ($y + $lines * 4.4 > 240) { $newPage(); $y = 25; $head(); }
     $top = $y;

@@ -81,7 +81,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($loc && $action === 'delete') {
         $q = $db->prepare('SELECT (SELECT COUNT(*) FROM gw_locations WHERE parent_id = ?) + (SELECT COUNT(*) FROM gw_items WHERE location_id = ?)');
         $q->execute([$id, $id]);
+        $kept = $db->prepare('SELECT COUNT(*) FROM gw_inspections WHERE location_id = ?');
+        $kept->execute([$id]);
         if ($q->fetchColumn() > 0) $error = 'Hier liegen noch Standorte oder Geräte. Bitte zuerst verschieben oder löschen.';
+        elseif ($kept->fetchColumn() > 0) $error = 'Zu diesem Standort gibt es Prüfungen (Protokolle oder Entwürfe); die müssen erhalten bleiben. Der Standort lässt sich deshalb nicht löschen.';
         else {
             if ($loc['photo']) @unlink((string) gw_photo_path($loc['photo']));
             if ($f = gw_glb_path($loc['model'])) @unlink($f);

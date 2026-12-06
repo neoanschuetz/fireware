@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ils_sync_item($id); // war es bei der ILS abgemeldet: Ersatz ist da, wieder anmelden
         gw_redirect(gw_explore($item['location_id'], $new), 'Das Ersatzgerät ist angelegt. Bitte das neue Etikett drucken und aufkleben; das alte Gerät ist ausgemustert.');
     } elseif ($item && $action === 'template-add') {
-        $db->prepare('INSERT IGNORE INTO gw_item_templates (item_id, template_id) VALUES (?, ?)')->execute([$id, (int) ($_POST['template'] ?? 0)]);
+        $db->prepare("INSERT IGNORE INTO gw_item_templates (item_id, template_id) SELECT ?, id FROM gw_templates WHERE id = ? AND target = 'item'")->execute([$id, (int) ($_POST['template'] ?? 0)]);
         gw_redirect("geraet.php?id=$id&bearbeiten#pruefungen");
     } elseif ($item && $action === 'template-remove') {
         $db->prepare('DELETE FROM gw_item_templates WHERE item_id = ? AND template_id = ?')->execute([$id, (int) ($_POST['template'] ?? 0)]);
@@ -123,7 +123,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 <?php if ($mode === 'edit'): ?>
 <?php
 $checks = gw_due(null, $id);
-$other = array_diff_key($db->query('SELECT id, name FROM gw_templates ORDER BY name')->fetchAll(PDO::FETCH_KEY_PAIR), array_flip(array_column($checks, 'template_id')));
+$other = array_diff_key($db->query("SELECT id, name FROM gw_templates WHERE target = 'item' ORDER BY name")->fetchAll(PDO::FETCH_KEY_PAIR), array_flip(array_column($checks, 'template_id')));
 ?>
 <h2 id="pruefungen">Prüfungen</h2>
 <?php if ($checks): ?>
