@@ -312,7 +312,12 @@ function gw_points(string $text): array {
         $line = preg_replace('/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/u', '', $line);
         $hint = '';
         if (preg_match('/^(.*?\S)\s*(?:\*([^*]+)\*|_([^_]+)_)$/u', $line, $m)) [$line, $hint] = [$m[1], ($m[2] ?? '') !== '' ? $m[2] : $m[3]];
-        elseif (str_contains($line, '|')) [$line, $hint] = array_map('trim', explode('|', $line, 2));
+        elseif (str_contains($line, '|')) {
+            // Spalten wie aus einem Papierprotokoll: „Reifenalter | 26/2023 | i.O.“ – die Spalte „i.O.“ / „n.i.O.“ ist das Abhaken selbst
+            $cells = array_map('trim', explode('|', $line));
+            $line = array_shift($cells);
+            $hint = implode(' · ', array_filter($cells, fn($c) => $c !== '' && !preg_match('/^(?:n\.?\s*)?i\.?\s*o\.?(?:\s*\/\s*(?:n\.?\s*)?i\.?\s*o\.?)?$/iu', $c)));
+        }
         $line = trim(str_replace('**', '', $line));
         if ($line !== '') $out[] = ['text' => $line] + (trim($hint) !== '' ? ['hint' => trim($hint)] : []);
     }

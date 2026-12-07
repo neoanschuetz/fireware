@@ -63,8 +63,8 @@ $write = gw_full(true);
 if ($mode !== 'view') gw_need_write();
 
 // ---------- Die Zeilen des Berichts ----------
-// Kopf und Prüfpunkte der Vorlage, dann die Geräte. Bei Geräten sind die Prüfpunkte nur der Hinweis „was wird geprüft“ (info),
-// bewertet wird je Gerät; beim Standort werden die Punkte bewertet, dazu jedes Gerät der Beladung.
+// Prüfpunkte der Vorlage (bewertet wie ein Gerät: in Ordnung, nicht in Ordnung, entfällt), dann die Geräte: beim Standort seine
+// Beladung, sonst die Geräte des Berichts nach Fach. Ältere Berichte führen die Punkte bei Geräten nur als Hinweis (info).
 if ($insp) $basePoints = $insp['points'];
 elseif ($kind === 'place') $basePoints = [...gw_points($template['points']), ...gw_load_points($place['id'])];
 else {
@@ -73,7 +73,8 @@ else {
     $q = $db->prepare("SELECT id, name, serial, location_id FROM gw_items WHERE id = ? AND status <> 'ausgemustert'");
     $rows = [];
     foreach ($ids as $iid) { $q->execute([$iid]); if ($i = $q->fetch()) $rows[] = $i; }
-    $basePoints = [...array_map(fn($p) => $p + ['info' => 1], gw_points($template['points'])), ...gw_group_items($rows)];
+    $tplPoints = gw_points($template['points']);
+    $basePoints = [...$tplPoints, ...($tplPoints ? [['text' => 'Geräte', 'head' => 1]] : []), ...gw_group_items($rows)];
 }
 // Hinzugefügte Geräte (add[]): vorhandene, aktive, noch nicht im Bericht
 $have = array_column(array_filter($basePoints, fn($p) => isset($p['item_id'])), 'item_id');
@@ -138,6 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         elseif (!isset($people[$approver]) || $approver === $user['id']) $error = 'Bitte einen Freigeber wählen (eine andere Person als du).';
         elseif (!isset($people[$user['id']])) $error = 'Prüfer kann nur sein, wer volles Recht auf die Inventur hat.';
         elseif ($action === 'finish' && $openPoints) $error = 'Bitte jeden Prüfpunkt bewerten (in Ordnung, nicht in Ordnung oder entfällt).';
+        elseif ($action === 'finish' && $kind === 'items' && !array_filter($rated, fn($p) => isset($p['item_id']))) $error = 'Es ist noch kein Gerät geprüft: bitte mindestens ein Gerät bewerten. Ein ganzes Fahrzeug prüfst du über „Prüfen“ › Fahrzeug.';
         elseif ($action === 'finish' && !$rated && $kind !== 'single') $error = 'Es ist noch nichts geprüft: bitte mindestens ein Gerät bewerten.';
         elseif ($kind === 'single' && !isset(GW_RESULTS[$_POST['result'] ?? ''])) $error = 'Bitte das Ergebnis wählen.';
         elseif ($kind === 'single' && $_POST['result'] === 'bestanden' && in_array('nok', array_column($points, 'state'), true)) $error = 'Ein Prüfpunkt ist nicht in Ordnung: das Ergebnis kann nicht „bestanden“ sein.';
@@ -307,11 +309,11 @@ $badCount = count(array_filter($rateable, fn($p) => ($p['state'] ?? '') === 'nok
   </ul></details>
 <?php endif ?>
   <div class="ck-list">
-<?php if ($kind === 'items' && !$devCount): ?>    <p class="muted" data-no-devices>Noch kein Gerät: oben eines hinzufügen.</p><?php endif ?>
 <?php foreach ($points as $i => $p): if (!empty($p['info'])) continue ?>
     <?= isset($p['head']) ? '<p class="ck-group' . ($p['head'] === 1 ? ' main' : '') . '">' . $h($p['text']) . '</p>' : $row($p, $i) ?>
 
 <?php endforeach ?>
+<?php if ($kind === 'items' && !$devCount): ?>    <p class="muted" data-no-devices>Noch kein Gerät: oben eines hinzufügen.</p><?php endif ?>
     <div data-added></div>
     <template data-row><?= $row(null) ?></template>
   </div>

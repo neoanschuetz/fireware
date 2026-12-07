@@ -14,7 +14,7 @@
       let hint = '';
       const m = line.match(/^(.*?\S)\s*(?:\*([^*]+)\*|_([^_]+)_)$/);
       if (m) { line = m[1]; hint = m[2] ?? m[3]; }
-      else if (line.includes('|')) { const i = line.indexOf('|'); hint = line.slice(i + 1).trim(); line = line.slice(0, i).trim(); }
+      else if (line.includes('|')) { const cells = line.split('|').map(c => c.trim()); line = cells.shift(); hint = cells.filter(c => c && !/^(?:n\.?\s*)?i\.?\s*o\.?(?:\s*\/\s*(?:n\.?\s*)?i\.?\s*o\.?)?$/i.test(c)).join(' · '); }
       line = line.replaceAll('**', '').trim();
       if (line) out.push(`<li><span>${esc(line)}</span>${hint.trim() ? `<small>${esc(hint.trim())}</small>` : ''}</li>`);
     }
