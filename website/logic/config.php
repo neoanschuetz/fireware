@@ -17,7 +17,8 @@ return (function (): array {
         'db' => ['host' => $get('DB_HOST', 'localhost'), 'port' => (int) $get('DB_PORT', '3306'), 'name' => $get('DB_NAME', 'ff_m'), 'user' => $get('DB_USER', 'ff_m'), 'pass' => $get('DB_PASS')],
         // Adresse der Website ohne / am Ende: für QR-Codes, Links in E-Mails und den Cronjob. Ohne Wert die echte Adresse, nie die
         // aus dem Aufruf (sonst bestimmt ein gefälschter Host-Header die Links in Mails); nur lokal (mit .env.local) aus dem Aufruf.
-        'url' => $get('SITE_URL', is_file(__DIR__ . '/.env.local') ? '' : 'https://www.ff-mariakirchen.de'),
+        // Ohne Schema (SITE_URL=ff-mariakirchen.de) gilt https://, sonst wären alle Links relativ und die Adresse stünde doppelt da.
+        'url' => preg_replace('~^(?!https?://)(?=.)~i', 'https://', rtrim($get('SITE_URL', is_file(__DIR__ . '/.env.local') ? '' : 'https://www.ff-mariakirchen.de'), '/')),
         // E-Mail (Anmeldecodes, Erinnerungen, Mängel): über SMTP, ohne MAIL_HOST über PHP mail(), mit MAIL_FILE=1 nur ins Log (0 oder leer = senden)
         'mail' => in_array(strtolower($get('MAIL_FILE')), ['1', 'true', 'ja', 'yes'], true) && is_file(__DIR__ . '/.env.local') ? ['file' => true] : array_filter(['host' => $get('MAIL_HOST'), 'port' => (int) $get('MAIL_PORT', '465'),
             'secure' => $get('MAIL_SECURE', 'ssl'), 'user' => $get('MAIL_USER'), 'pass' => $get('MAIL_PASS'), 'from' => $get('MAIL_FROM', 'verwaltung@ff-mariakirchen.de')], fn($v) => $v !== ''),

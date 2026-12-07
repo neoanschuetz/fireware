@@ -6,6 +6,8 @@
   let chosen = null; // von Hand gewählte Vorlage; sonst gilt der Vorschlag
   try { items = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch {}
   if (new URLSearchParams(location.search).has('fertig')) items = []; // nach dem Speichern beginnt eine neue Liste
+  // Aus „Prüfung durchführen“: mit diesen Geräten und dieser Vorlage beginnen
+  if (list.dataset.start) { items = JSON.parse(list.dataset.start); if (+list.dataset.chosen) chosen = +list.dataset.chosen; }
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
   const DUE = {overdue: 'überfällig', soon: 'bald fällig', never: 'noch nie geprüft', ok: ''};
   function render() {

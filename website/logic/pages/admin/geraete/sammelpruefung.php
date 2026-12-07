@@ -4,12 +4,23 @@
 // jede weitere Gerätevorlage: die hat noch keins der Geräte, sie wird dann allen zugeordnet. Je Gerät entsteht ein eigenes Protokoll (alle Prüfpunkte i.O., bestanden), der
 // Angemeldete ist Prüfer und bestätigt gleich; die Freigabe bleibt beim Freigeber (Vier-Augen-Prinzip), der sie hier gesammelt erteilt.
 // Geräte mit Mängeln nimmt man aus der Liste und prüft sie einzeln (pruefung.php).
-// GET ?info=CODE: JSON mit den Geräten zum Code und ihren Prüfvorlagen (für die Liste im Browser)
+// GET ?info=CODE: JSON mit den Geräten zum Code und ihren Prüfvorlagen (für die Liste im Browser).
+// GET ?geraete=1,2,3&vorlage=…: mit diesen Geräten und dieser Vorlage beginnen (aus „Prüfung durchführen“)
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page('geraete');
 gw_need_write();
 $db = db();
 $people = gw_users_with('geraete');
+
+// Ein Gerät für die Liste im Browser: mit Code, Standort und seinen Gerätevorlagen samt Fälligkeit; ausgemustert = null
+function sp_item(int $iid): ?array {
+    $i = gw_item($iid);
+    if (!$i || $i['status'] === 'ausgemustert') return null;
+    $t = db()->prepare("SELECT t.id, t.name, it.next_due, t.is_external FROM gw_item_templates it JOIN gw_templates t ON t.id = it.template_id WHERE it.item_id = ? AND t.target = 'item' ORDER BY t.name");
+    $t->execute([$iid]);
+    return ['id' => $iid, 'name' => $i['name'], 'code' => gw_code('item', $iid), 'where' => gw_location_path($i['location_id']), 'status' => $i['status'],
+        'templates' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'due' => $r['next_due'], 'state' => gw_due_state($r['next_due']), 'external' => (bool) $r['is_external']], $t->fetchAll())];
+}
 
 // ---------- Code nachschlagen (für das Skript unten) ----------
 if (isset($_GET['info'])) {
@@ -21,15 +32,7 @@ if (isset($_GET['info'])) {
     if (!$c || !$c['target']) exit(json_encode(['error' => "Code $code gehört zu keinem Gerät."], JSON_UNESCAPED_UNICODE));
     $ids = $c['target'] === 'item' ? [(int) $c['target_id']]
         : array_map('intval', $db->query("SELECT id FROM gw_items WHERE status <> 'ausgemustert' AND location_id IN (" . implode(',', gw_subtree((int) $c['target_id'])) . ') ORDER BY name')->fetchAll(PDO::FETCH_COLUMN));
-    $out = [];
-    foreach ($ids as $iid) {
-        $i = gw_item($iid);
-        if (!$i || $i['status'] === 'ausgemustert') continue;
-        $t = $db->prepare("SELECT t.id, t.name, it.next_due, t.is_external FROM gw_item_templates it JOIN gw_templates t ON t.id = it.template_id WHERE it.item_id = ? AND t.target = 'item' ORDER BY t.name");
-        $t->execute([$iid]);
-        $out[] = ['id' => $iid, 'name' => $i['name'], 'code' => gw_code('item', $iid), 'where' => gw_location_path($i['location_id']), 'status' => $i['status'],
-            'templates' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'due' => $r['next_due'], 'state' => gw_due_state($r['next_due']), 'external' => (bool) $r['is_external']], $t->fetchAll())];
-    }
+    $out = array_values(array_filter(array_map('sp_item', $ids)));
     exit(json_encode(['place' => $c['target'] === 'location' ? gw_location_path((int) $c['target_id']) : null, 'items' => $out], JSON_UNESCAPED_UNICODE));
 }
 
@@ -106,6 +109,10 @@ $toApprove = $q->fetchAll();
 $approverDefault = array_values(array_filter(array_keys($people), fn($id) => $id !== $user['id'] && in_array($people[$id]['role_id'], gw_settings()['approver_roles'], true)))[0]
     ?? array_values(array_filter(array_keys($people), fn($id) => $id !== $user['id']))[0] ?? 0;
 
+// Vorbelegt aus „Prüfung durchführen“: diese Geräte (höchstens 200) und diese Vorlage
+$startItems = isset($_GET['geraete']) ? array_values(array_filter(array_map('sp_item', array_slice(array_unique(array_map('intval', explode(',', (string) $_GET['geraete']))), 0, 200)))) : null;
+$startTemplate = isset($_GET['vorlage']) ? (int) $_GET['vorlage'] : 0;
+
 $flash = gw_flash();
 $title = 'Sammelprüfung';
 require __DIR__ . '/../../../admin.php';
@@ -137,7 +144,7 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 </div>
 
 <form method="post" id="bulk"><?= $token ?><input type="hidden" name="action" value="check">
-  <ul class="rows bulk-list" id="list"></ul>
+  <ul class="rows bulk-list" id="list"<?= $startItems !== null ? ' data-start="' . $h(json_encode($startItems, JSON_UNESCAPED_UNICODE)) . '" data-chosen="' . $startTemplate . '"' : '' ?>></ul>
   <p class="muted" id="empty">Noch kein Gerät gescannt.</p>
   <div class="form" id="what" hidden>
     <label>Prüfung<select name="template" id="template" required data-all="<?= $h(json_encode(array_map(fn($t) => ['id' => (int) $t['id'], 'name' => $t['name'], 'external' => (bool) $t['is_external']],
