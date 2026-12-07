@@ -72,8 +72,8 @@ else {
         : array_map('intval', array_column(array_filter(gw_due(), fn($d) => (int) $d['template_id'] === (int) $template['id'] && $d['item_id'] !== null), 'item_id'));
     $q = $db->prepare("SELECT id, name, serial, location_id FROM gw_items WHERE id = ? AND status <> 'ausgemustert'");
     $rows = [];
-    foreach ($ids as $iid) { $q->execute([$iid]); if ($i = $q->fetch()) $rows[] = gw_item_row($i); }
-    $basePoints = [...array_map(fn($p) => $p + ['info' => 1], gw_points($template['points'])), ...$rows];
+    foreach ($ids as $iid) { $q->execute([$iid]); if ($i = $q->fetch()) $rows[] = $i; }
+    $basePoints = [...array_map(fn($p) => $p + ['info' => 1], gw_points($template['points'])), ...gw_group_items($rows)];
 }
 // Hinzugefügte Geräte (add[]): vorhandene, aktive, noch nicht im Bericht
 $have = array_column(array_filter($basePoints, fn($p) => isset($p['item_id'])), 'item_id');

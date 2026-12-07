@@ -342,6 +342,23 @@ function gw_load_points(int $place): array {
     return $out ? [['text' => 'Beladung', 'head' => 1], ...$out] : [];
 }
 
+// Geräte eines Berichts (Zeilen aus gw_items) nach Fach geordnet: je Standort eine Überschrift mit vollem Weg (z. B. „TSF-W › Links › G1“),
+// in der Reihenfolge des Standortbaums wie bei der Beladung, darin nach Name; Geräte ohne Standort zuletzt
+function gw_group_items(array $items): array {
+    $rank = [];
+    $walk = function (?int $id) use (&$walk, &$rank) { foreach (gw_children($id) as $c) { $rank[$c['id']] = count($rank); $walk($c['id']); } };
+    $walk(null);
+    usort($items, fn($a, $b) => [$rank[$a['location_id']] ?? PHP_INT_MAX, $a['name'], $a['id']] <=> [$rank[$b['location_id']] ?? PHP_INT_MAX, $b['name'], $b['id']]);
+    $out = [];
+    $last = false;
+    foreach ($items as $i) {
+        if ($i['location_id'] !== $last) $out[] = ['text' => $i['location_id'] !== null ? gw_location_path($i['location_id']) : 'Ohne Standort', 'head' => 2];
+        $last = $i['location_id'];
+        $out[] = ['text' => $i['name'], 'item_id' => (int) $i['id']] + ($i['serial'] !== '' ? ['hint' => 'Seriennr. ' . $i['serial']] : []);
+    }
+    return $out;
+}
+
 function gw_due_state(?string $due): string {
     if ($due === null) return 'never';
     $today = date('Y-m-d');
