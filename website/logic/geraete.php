@@ -395,8 +395,8 @@ function gw_refresh_status(int $item): void {
 }
 
 function gw_users_with(string $permission): array {
-    $q = db()->prepare('SELECT u.id, u.name, u.email, u.role_id FROM users u JOIN roles r ON r.id = u.role_id WHERE FIND_IN_SET(?, r.permissions) ORDER BY u.name, u.email');
-    $q->execute([$permission]);
+    $q = db()->prepare('SELECT u.id, u.name, u.email, u.role_id FROM users u JOIN roles r ON r.id = u.role_id WHERE ' . fw_right_sql($permission) . ' ORDER BY u.name, u.email');
+    $q->execute();
     return array_column($q->fetchAll(), null, 'id');
 }
 

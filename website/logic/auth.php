@@ -47,9 +47,10 @@ function auth_user(): ?array {
     // Passwort neu, zurückgesetzt oder „überall abmelden“ nach dieser Anmeldung: Sitzung gilt nicht mehr
     if ((int) ($user['session_epoch'] ?? 0) !== (int) ($_SESSION['epoch'] ?? 0)) { auth_logout(); return $user = null; }
     unset($user['session_epoch']);
-    // permissions = darf schreiben (und lesen), readable = darf mindestens lesen
-    $user['permissions'] = $user['permissions'] === '' ? [] : explode(',', $user['permissions']);
-    $user['readable'] = array_values(array_unique(array_merge($user['permissions'], $user['read_permissions'] === '' ? [] : explode(',', $user['read_permissions']))));
+    // permissions = darf schreiben (und lesen), readable = darf mindestens lesen; dazu die Rechte für alle Angemeldeten (fw_all_rights)
+    $all = fw_all_rights();
+    $user['permissions'] = array_values(array_unique(array_merge($user['permissions'] === '' ? [] : explode(',', $user['permissions']), $all['write'])));
+    $user['readable'] = array_values(array_unique(array_merge($user['permissions'], $user['read_permissions'] === '' ? [] : explode(',', $user['read_permissions']), $all['read'])));
     // Abgeschaltete Bereiche (Admin › Bereiche): ihre Rechte gelten für niemanden
     if ($off = fw_rights_off()) {
         $user['permissions'] = array_values(array_diff($user['permissions'], $off));
@@ -437,6 +438,7 @@ const AUTH_RIGHTS = [
     'inhalte'    => ['Inhalte', 'Textseiten der Website als Markdown ändern (Startseite, Verein, Bürgerinfo, Impressum …)'],
     'kasse'      => ['Kasse', 'Kassenbuch mit Belegen, Mitgliedsbeiträge mit Bankdaten, SEPA-Lastschrift, Kontoauszug einlesen, Jahresabschluss'],
     'stammtisch' => ['Stammtisch', 'Lesen: Termine und Wirte sehen, sich selbst als Wirt eintragen. Schreiben: Termine anlegen, Wirte für alle eintragen'],
+    'spiel'      => ['Sortierspiel', 'Lesen: Spiele und Ranglisten sehen, mit eigenen Standorten spielen. Schreiben: Spiele mit Code anlegen, deaktivieren, löschen, Ranglisten pflegen'],
     'mcp'        => ['MCP-Zugang', 'Schlüssel für Claude anlegen: Altdaten als Import-Stapel einreichen (übernehmen braucht das Recht des Bereichs); nur Schreiben wirkt'],
 ];
 

@@ -1,7 +1,8 @@
 <?php
 // Sortierspiel spielen (logic/sortierspiel.php, logic/sortierspiel.js), öffentlich. Die 3D-Fahrzeugkunde MTW liegt nur für
 // Angemeldete unter admin/spiel/mtw.php. ?code=… öffnet ein Spiel mit Code, auch ohne Anmeldung;
-// ?eigenes spielt die eigenen Einstellungen eines Angemeldeten (gesetzt unter FIREWARE › Sortierspiel). Ohne beides: Code eingeben.
+// ?eigenes spielt die eigenen Einstellungen eines Angemeldeten mit Recht „Sortierspiel“ (gesetzt unter FIREWARE › Sortierspiel). Ohne beides: Code eingeben.
+// Ein deaktiviertes Spiel (sp_games.active = 0) lässt sich nicht spielen, auch nicht eintragen.
 // Die Inventur abgeschaltet (Admin › Bereiche): kein Spiel.
 require_once __DIR__ . '/../../sortierspiel.php';
 $title = 'Sortierspiel';
@@ -11,12 +12,14 @@ $me = auth_user();
 if (!fw_area_on('inventur')) $error = 'Das Sortierspiel ist zurzeit abgeschaltet.';
 elseif (isset($_GET['code']) && trim((string) $_GET['code']) !== '') {
     $found = sp_game((string) $_GET['code']);
-    if ($found) $game = ['name' => $found['name'], 'places' => sp_places($found['places']), 'key' => $found['code']];
+    if ($found && $found['active']) $game = ['name' => $found['name'], 'places' => sp_places($found['places']), 'key' => $found['code']];
+    elseif ($found) { $error = 'Dieses Spiel ist zurzeit deaktiviert.'; http_response_code(404); }
     else { $error = 'Diesen Spielcode gibt es nicht. Bitte noch einmal abtippen.'; http_response_code(404); }
 } elseif (isset($_GET['eigenes'])) {
     if (!$me) { header('Location: ../login.php', true, 303); $_SESSION['back'] = $_SERVER['REQUEST_URI']; exit; }
     $own = $_SESSION['sp_custom'] ?? null;
-    if ($own) $game = ['name' => 'Eigenes Spiel', 'places' => sp_places(implode(',', $own['places'])), 'key' => 'eigenes-' . implode('-', $own['places'])];
+    if (!auth_can('spiel')) $error = 'Für eigene Spiele fehlt das Recht „Sortierspiel“. Mit einem Spielcode geht es trotzdem.';
+    elseif ($own) $game = ['name' => 'Eigenes Spiel', 'places' => sp_places(implode(',', $own['places'])), 'key' => 'eigenes-' . implode('-', $own['places'])];
     else $error = 'Noch keine eigenen Einstellungen: unter FIREWARE › Sortierspiel Standorte wählen.';
 }
 // Fotos der Standorte über foto.php, nur mit demselben Code bzw. eigenen Einstellungen
@@ -78,6 +81,6 @@ require __DIR__ . '/../../header.php';
   <label>Spielcode<input name="code" required maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="z. B. K7M2QX" value="<?= $h((string) ($_GET['code'] ?? '')) ?>"></label>
   <p class="actions"><button type="submit" class="cta">Spielen</button></p>
 </form>
-<p class="muted"><?= $me ? 'Spiele anlegen oder mit eigenen Standorten spielen: <a href="../admin/spiel/">FIREWARE › Sortierspiel</a>.' : 'Den Code bekommst du von deiner Feuerwehr. Mitglieder legen Spiele nach <a href="../login.php">Anmeldung</a> selbst an.' ?></p>
+<p class="muted"><?= $me && auth_can('spiel') ? (auth_can_write('spiel') ? 'Spiele anlegen oder mit eigenen Standorten spielen' : 'Mit eigenen Standorten spielen') . ': <a href="../admin/spiel/">FIREWARE › Sortierspiel</a>.' : ($me ? 'Den Code bekommst du von deiner Feuerwehr.' : 'Den Code bekommst du von deiner Feuerwehr. Mitglieder legen Spiele nach <a href="../login.php">Anmeldung</a> selbst an.') ?></p>
 <?php endif ?>
 <?php require __DIR__ . '/../../footer.php'; ?>

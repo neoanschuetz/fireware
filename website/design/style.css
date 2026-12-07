@@ -1104,20 +1104,21 @@ form.inline{display:inline}
 .sp-review small{opacity:.75}
 .sp-rank{margin:1.5rem 0}
 .content .sp-rank h3{margin:0 0 .4rem;font-size:1rem;text-transform:uppercase;letter-spacing:.05em}
-.content .sp-rank ol{margin:0;padding:0;max-width:none;list-style:none;counter-reset:rank}
+.content .sp-rank ol,.sheet .sp-rank ol{margin:0;padding:0;max-width:none;list-style:none;counter-reset:rank}
 .sp-rank li{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem;padding:.45rem .5rem;border-bottom:1px solid var(--line);counter-increment:rank}
 .sp-rank li::before{content:counter(rank) ".";min-width:1.8rem;font-weight:700;opacity:.7}
 .sp-rank li b{flex:1;min-width:0;overflow-wrap:anywhere}
 .sp-rank li span{font-size:.875rem;opacity:.8;white-space:nowrap}
 .sp-rank li.me{background:var(--soft,rgba(127,127,127,.15));border-left:4px solid var(--red)}
 .sp-join{margin:1rem 0}
-.sp-share .sp-rank{flex:1 1 100%;margin:0}
 .sp-enter input[name=code]{max-width:12rem;font-size:1.3rem;letter-spacing:.15em;text-transform:uppercase}
-.sp-share{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:flex-start;margin:0 0 1.5rem;padding:1rem;border:1px solid var(--line)}
+.sp-share{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:flex-start;margin:0 0 1rem;padding:1rem;border:1px solid var(--line)}
+.sheet .sp-share p{margin:.2rem 0}
+.sheet .sp-actions .cta,.sheet .sp-actions .ghost{display:inline-flex;align-items:center;gap:.4em}
+.sheet .sp-rank{margin:1rem 0}
+.sp-rank li form.inline{margin-left:auto}
 .sp-share>div:first-child{flex:1 1 16rem;min-width:0}
-.content .sp-share h2{margin-top:0}
-.content .sp-code{margin:.2rem 0;font-size:2.2rem;font-weight:700;letter-spacing:.2em}
+.content .sp-code,.sheet .sp-code{margin:.2rem 0;font-size:2.2rem;font-weight:700;letter-spacing:.2em}
 .sp-share .qrbox{width:11rem;padding:.5rem;background:#fff;box-sizing:border-box}
 .sp-share .qrbox svg{display:block;width:100%;height:auto}
 .sp-share a{overflow-wrap:anywhere}
-.sp-games form{display:inline}

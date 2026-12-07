@@ -120,7 +120,7 @@ function st_feed_dates(int $pastDays): array {
 // Darf diese Rolle den Stammtisch sehen (Lesen oder Schreiben)? Für das Kalender-Abo, dort gibt es keine Sitzung.
 function st_role_can(int $roleId): bool {
     if (!fw_area_on('stammtisch')) return false;
-    $q = db()->prepare("SELECT FIND_IN_SET('stammtisch', permissions) OR FIND_IN_SET('stammtisch', read_permissions) FROM roles WHERE id = ?");
+    $q = db()->prepare('SELECT ' . fw_right_sql('stammtisch', true) . ' FROM roles r WHERE id = ?');
     $q->execute([$roleId]);
     return (bool) $q->fetchColumn();
 }

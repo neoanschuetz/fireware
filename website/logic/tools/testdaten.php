@@ -44,7 +44,7 @@ if (in_array('--neu', $argv, true)) {
 }
 
 // Testrolle, die alles nur lesen darf (zum Prüfen der Lese-/Schreibrechte), Nummer 50, damit sie keiner echten Rolle in die Quere kommt
-$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,jugend,stammtisch')
+$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,jugend,stammtisch,spiel')
     ON DUPLICATE KEY UPDATE permissions = VALUES(permissions), read_permissions = VALUES(read_permissions)");
 
 // Testkonten

@@ -2,13 +2,13 @@
 
 -- Rollen
 INSERT IGNORE INTO roles (id, name, permissions) VALUES
-    (2, 'Kommandant',             'einsaetze,termine,inhalte,uebungen,fahrzeuge,geraete,maengel,personal,dokumente,jugend'),
-    (3, 'Stellv. Kommandant',     'einsaetze,termine,inhalte,uebungen,fahrzeuge,geraete,maengel,personal,jugend'),
+    (2, 'Kommandant',             'einsaetze,termine,inhalte,uebungen,fahrzeuge,geraete,maengel,personal,dokumente,jugend,spiel'),
+    (3, 'Stellv. Kommandant',     'einsaetze,termine,inhalte,uebungen,fahrzeuge,geraete,maengel,personal,jugend,spiel'),
     (4, 'Vorstand',               'termine,inhalte,maengel,mitglieder,dokumente'),
     (5, 'Kassier',                'kasse,maengel,mitglieder'),
     (6, 'Schriftführer',          'termine,inhalte,maengel,mitglieder'),
     (7, 'Jugendwart',             'termine,uebungen,maengel,jugend'),
-    (8, 'Gerätewart',             'fahrzeuge,geraete,maengel'),
+    (8, 'Gerätewart',             'fahrzeuge,geraete,maengel,spiel'),
     (9, 'Kamerad',                'maengel');
 INSERT IGNORE INTO roles (id, name, permissions, read_permissions) VALUES (10, 'Kassenprüfer', 'maengel', 'kasse');
 

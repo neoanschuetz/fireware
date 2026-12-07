@@ -18,7 +18,7 @@ const FW_AREAS = [
     'galerie'         => ['Galerie', 'Bilder hochladen und verwalten', ['galerie/'], ['galerie']],
     'dokumente'       => ['Dokumente', 'Zentrale Ablage mit Vorlagen und Kategorien (Dokumente an Personen, Fahrzeugen, Geräten und Belege bleiben)',
         ['dokumente/index.php', 'dokumente/vorlagen.php', 'dokumente/kategorien.php', 'dokumente/ungueltig.php'], ['dokumente']],
-    'inventur'        => ['Inventur', 'Geräte, Standorte, Prüfungen, Mängel, Inventuren, QR-Etiketten, 3D-Modell, Sortierspiel', ['geraete/', 'spiel/index.php'], ['geraete']],
+    'inventur'        => ['Inventur', 'Geräte, Standorte, Prüfungen, Mängel, Inventuren, QR-Etiketten, 3D-Modell, Sortierspiel', ['geraete/', 'spiel/index.php', 'spiel/spiel.php'], ['geraete', 'spiel']],
     'stammtisch'      => ['Stammtisch', 'Stammtisch-Termine mit Wirten und Erinnerung, wenn ein Wirt fehlt', ['stammtisch/'], ['stammtisch']],
 ];
 // Seiten, die in einem Bereichsordner liegen, aber auch anderswo gebraucht werden: bleiben immer erreichbar
@@ -51,4 +51,35 @@ function fw_page_on(string $path): bool {
 // Rechte abgeschalteter Bereiche
 function fw_rights_off(): array {
     return array_merge([], ...array_map(fn($a) => FW_AREAS[$a][3], fw_areas_off()));
+}
+
+// ---------- Rechte für alle Angemeldeten (Admin › Rollen › „Alle Angemeldeten“) ----------
+// Jedes Konto hat sie zusätzlich zu den Rechten seiner Rolle (auth_user, MCP). Gespeichert in gw_settings: all_permissions (schreiben),
+// all_read_permissions (lesen). Benutzer und Rollen sowie MCP-Zugang lassen sich nicht an alle vergeben.
+const FW_ALL_NOT = ['benutzer', 'mcp'];
+
+// ['write' => [...], 'read' => [...]]; ein Recht steht höchstens in einer der beiden
+function fw_all_rights(): array {
+    static $all = null;
+    if ($all !== null) return $all;
+    try {
+        $v = db()->query("SELECT name, value FROM gw_settings WHERE name IN ('all_permissions', 'all_read_permissions')")->fetchAll(PDO::FETCH_KEY_PAIR);
+    } catch (PDOException) { $v = []; }
+    $list = fn(string $k) => array_values(array_diff(array_filter(explode(',', (string) ($v[$k] ?? '')), 'strlen'), FW_ALL_NOT));
+    $write = $list('all_permissions');
+    return $all = ['write' => $write, 'read' => array_values(array_diff($list('all_read_permissions'), $write))];
+}
+
+function fw_all_rights_save(array $write, array $read): void {
+    $q = db()->prepare('INSERT INTO gw_settings (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)');
+    $q->execute(['all_permissions', implode(',', array_diff($write, FW_ALL_NOT))]);
+    $q->execute(['all_read_permissions', implode(',', array_diff($read, $write, FW_ALL_NOT))]);
+}
+
+// SQL-Bedingung „die Rolle (Tabelle roles als $alias) hat das Recht“, mit den Rechten für alle; $read: Lesen genügt. $right ist ein fester Name aus AUTH_RIGHTS
+function fw_right_sql(string $right, bool $read = false, string $alias = 'r'): string {
+    $all = fw_all_rights();
+    if (in_array($right, $all['write'], true) || ($read && in_array($right, $all['read'], true))) return '1';
+    $q = db()->quote($right);
+    return "(FIND_IN_SET($q, $alias.permissions)" . ($read ? " OR FIND_IN_SET($q, $alias.read_permissions)" : '') . ')';
 }

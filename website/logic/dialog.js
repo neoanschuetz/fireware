@@ -27,6 +27,7 @@
     body.replaceChildren(...(parts.length ? parts : content.childNodes));
     url = response.url;
     if (!dialog.open) dialog.showModal();
+    document.dispatchEvent(new Event('fw-dialog')); // für Skripte, die Inhalte im Fenster einrichten (pick.js)
     (body.querySelector('.error, [autofocus]') ?? body.querySelector('input:not([type=hidden]), select, textarea'))?.focus();
   }
 

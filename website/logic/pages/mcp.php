@@ -40,8 +40,8 @@ if (!$user) {
     header('WWW-Authenticate: Bearer realm="FIREWARE"');
     mcp_out(401, ['error' => 'Schlüssel fehlt oder ist ungültig. Anlegen in FIREWARE unter Konto › MCP-Zugang.']);
 }
-// Wie im Browser (auth_user): Rechte abgeschalteter Bereiche (Admin › Bereiche) gelten nicht
-$user['permissions'] = array_values(array_diff($user['permissions'] === '' ? [] : explode(',', $user['permissions']), fw_rights_off()));
+// Wie im Browser (auth_user): dazu die Rechte für alle Angemeldeten, Rechte abgeschalteter Bereiche (Admin › Bereiche) gelten nicht
+$user['permissions'] = array_values(array_diff(array_merge($user['permissions'] === '' ? [] : explode(',', $user['permissions']), fw_all_rights()['write']), fw_rights_off()));
 // Der Schlüssel gilt nur, solange die Rolle das Recht „MCP-Zugang“ (Schreiben) hat
 if (!in_array('mcp', $user['permissions'], true)) mcp_out(403, ['error' => 'Deiner Rolle fehlt das Recht „MCP-Zugang“. Der Admin vergibt es unter Admin › Rollen.']);
 db()->prepare('UPDATE api_tokens SET last_used = NOW() WHERE id = ?')->execute([$user['token_id']]);

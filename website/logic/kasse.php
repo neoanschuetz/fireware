@@ -639,7 +639,7 @@ function ks_receipts_open(): int {
 
 // E-Mail an alle, die die Kasse führen (Schreibrecht „Kasse“)
 function ks_mail_treasurers(string $subject, string $body): void {
-    $to = db()->query("SELECT u.email FROM users u JOIN roles r ON r.id = u.role_id WHERE FIND_IN_SET('kasse', r.permissions)")->fetchAll(PDO::FETCH_COLUMN);
+    $to = db()->query("SELECT u.email FROM users u JOIN roles r ON r.id = u.role_id WHERE " . fw_right_sql('kasse'))->fetchAll(PDO::FETCH_COLUMN);
     if ($to) send_mail($to, $subject, $body);
 }
 

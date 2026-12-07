@@ -22,16 +22,3 @@
   };
   area?.addEventListener('input', render);
 }
-// Auswahllisten (Standorte, einzelne Geräte): Filter beim Tippen, Zahl der gewählten in der Überschrift
-for (const pick of document.querySelectorAll('[data-pick]')) {
-  const filter = pick.querySelector('[data-pick-filter]'), count = pick.querySelector('[data-pick-count]');
-  const labels = [...pick.querySelectorAll('.pick-list label')];
-  const update = () => { const n = labels.filter(l => l.querySelector('input').checked).length; count.textContent = n ? `· ${n} gewählt` : ''; };
-  filter.addEventListener('input', () => {
-    const term = filter.value.trim().toLowerCase();
-    for (const l of labels) l.hidden = term !== '' && !l.textContent.toLowerCase().includes(term);
-  });
-  filter.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
-  pick.addEventListener('change', update);
-  update();
-}

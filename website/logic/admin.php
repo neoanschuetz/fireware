@@ -110,7 +110,7 @@ $app = str_repeat('../', substr_count($inAdmin, '/'));
 $head = '<link rel="manifest" href="' . $app . 'manifest.php"><meta name="theme-color" content="#191e28">'
     . '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
     . '<meta name="apple-mobile-web-app-title" content="FIREWARE"><link rel="apple-touch-icon" href="' . $app . '../assets/app/icon-180.png">'
-    . '<script src="' . $app . '../logic/dialog.js" defer></script><script src="' . $app . '../logic/dokumente.js" defer></script><script src="' . $app . '../logic/toolbar.js" defer></script>'
+    . implode('', array_map(fn($js) => '<script src="' . $app . "../logic/$js.js?v=" . (@filemtime(__DIR__ . "/$js.js") ?: 1) . '" defer></script>', ['dialog', 'dokumente', 'toolbar', 'pick'])) // ?v=: neue Fassung trotz Browser-Cache
     . '<meta name="fw-sw" content="' . $app . 'sw.php">'; // Service Worker meldet logic/seite.js an (keine Inline-Skripte, CSP)
 // Läuft die Anmeldung ohne zweiten Faktor (TWO_FACTOR=aus, nur zum Testen), erinnert ein Hinweis Admins daran – nur hier, nicht öffentlich
 $navExtra = auth_can_write('benutzer') && !auth_two_factor() ? '<p class="testmode" role="status">Testbetrieb: Anmeldung ohne zweiten Faktor</p>' : '';

@@ -1,113 +1,102 @@
 <?php
-// Sortierspiel einrichten (logic/sortierspiel.php): jeder Angemeldete legt Spiele mit Code an (Name, Standorte) oder spielt
-// gleich mit eigenen Einstellungen (in der Sitzung, pages/spiel/?eigenes). Mit dem Code spielt jeder ohne Anmeldung.
-// Löschen darf, wer das Spiel angelegt hat, und wer die Inventur pflegt. ?id=… zeigt Code, Link und QR-Code eines Spiels.
+// Sortierspiel als Explorer (fw_explorer, logic/sortierspiel.php): links Aktiv und Deaktiviert, in der Mitte die Spiele mit Code, rechts das
+// gewählte mit Code, Link, QR-Code und Rangliste. Mit dem Code spielt jeder ohne Anmeldung, solange das Spiel aktiv ist.
+// Recht „Sortierspiel“: Lesen = ansehen und mit eigenen Standorten spielen (spiel.php als Fenster); Schreiben = Spiele anlegen (spiel.php?neu),
+// deaktivieren und wieder aktivieren, löschen, Ranglisten pflegen. ?gruppe=aktiv|aus, ?id=…
 require __DIR__ . '/../../../sortierspiel.php';
-$user = auth_require('../../login.php');
+$user = auth_require('../../login.php', 'spiel');
+$write = auth_can_write('spiel');
 $db = db();
 $error = null;
-$tree = sp_place_tree();
-$canDelete = fn(array $g) => (int) $g['created_by'] === $user['id'] || auth_can_write('geraete');
+$groups = ['aktiv' => ['Aktiv', 'check'], 'aus' => ['Deaktiviert', 'lock']];
+$group = isset($groups[$_GET['gruppe'] ?? '']) ? $_GET['gruppe'] : 'aktiv';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
-    $places = array_values(array_intersect(array_map('intval', (array) ($_POST['places'] ?? [])), array_column($tree, 0)));
-    $name = trim((string) ($_POST['name'] ?? ''));
+    $q = $db->prepare('SELECT * FROM sp_games WHERE id = ?');
+    $q->execute([(int) ($_POST['id'] ?? 0)]);
+    $g = $q->fetch();
+    $at = fn(array $p = []) => 'index.php?' . http_build_query($p + ['gruppe' => $g['active'] ? 'aktiv' : 'aus', 'id' => $g['id']]);
     if (!auth_token_ok()) $error = 'Die Seite war zu lange offen. Bitte noch einmal versuchen.';
+    elseif (!$g) $error = 'Dieses Spiel gibt es nicht mehr.';
     elseif ($action === 'delete') {
-        $q = $db->prepare('SELECT * FROM sp_games WHERE id = ?');
-        $q->execute([(int) ($_POST['id'] ?? 0)]);
-        $g = $q->fetch();
-        if (!$g || !$canDelete($g)) $error = 'Dieses Spiel darfst du nicht löschen.';
-        else {
-            $db->prepare('DELETE FROM sp_games WHERE id = ?')->execute([$g['id']]);
-            gw_redirect('index.php', "Spiel „{$g['name']}“ gelöscht. Sein Code {$g['code']} gilt nicht mehr.");
-        }
-    } elseif (in_array($action, ['score_delete', 'scores_clear'], true)) {
-        // Rangliste pflegen (unpassende Namen entfernen, neu anfangen): wie Löschen des Spiels
-        $q = $db->prepare('SELECT * FROM sp_games WHERE id = ?');
-        $q->execute([(int) ($_POST['id'] ?? 0)]);
-        $g = $q->fetch();
-        if (!$g || !$canDelete($g)) $error = 'Die Rangliste dieses Spiels darfst du nicht ändern.';
-        else {
-            if ($action === 'scores_clear') $db->prepare('DELETE FROM sp_scores WHERE game_id = ?')->execute([$g['id']]);
-            else $db->prepare('DELETE FROM sp_scores WHERE id = ? AND game_id = ?')->execute([(int) ($_POST['score'] ?? 0), $g['id']]);
-            gw_redirect("index.php?id={$g['id']}#rangliste", $action === 'scores_clear' ? 'Rangliste geleert.' : 'Eintrag entfernt.');
-        }
-    } elseif (!in_array($action, ['create', 'play'], true)) $error = 'Unbekannte Aktion.';
-    elseif (!$places) $error = 'Bitte mindestens einen Standort wählen.';
-    elseif (count(sp_content($places)['items']) < 2) $error = 'In diesen Standorten gibt es zu wenig zu raten: bitte Standorte mit Fächern und mehreren Geräten wählen.';
-    elseif ($action === 'play') {
-        $_SESSION['sp_custom'] = ['places' => $places];
-        gw_redirect('../../spiel/?eigenes');
-    } elseif ($name === '') $error = 'Bitte dem Spiel einen Namen geben, z. B. „TSF-W Beladung“.';
-    else {
-        $code = sp_new_code();
-        $db->prepare('INSERT INTO sp_games (code, name, places, created_by) VALUES (?, ?, ?, ?)')
-            ->execute([$code, mb_substr($name, 0, 80), implode(',', $places), $user['id']]);
-        gw_redirect('index.php?id=' . $db->lastInsertId(), "Spiel angelegt. Der Code ist $code.");
-    }
+        $db->prepare('DELETE FROM sp_games WHERE id = ?')->execute([$g['id']]);
+        gw_redirect('index.php?gruppe=' . ($g['active'] ? 'aktiv' : 'aus'), "Spiel „{$g['name']}“ gelöscht. Sein Code {$g['code']} gilt nicht mehr.");
+    } elseif ($action === 'active') {
+        $on = ($_POST['on'] ?? '') === '1';
+        $db->prepare('UPDATE sp_games SET active = ? WHERE id = ?')->execute([(int) $on, $g['id']]);
+        gw_redirect('index.php?' . http_build_query(['gruppe' => $on ? 'aktiv' : 'aus', 'id' => $g['id']]),
+            $on ? "„{$g['name']}“ ist wieder aktiv, der Code {$g['code']} gilt." : "„{$g['name']}“ ist deaktiviert: der Code {$g['code']} gilt nicht mehr, bis es wieder aktiv ist. Die Rangliste bleibt.");
+    } elseif ($action === 'scores_clear') {
+        $db->prepare('DELETE FROM sp_scores WHERE game_id = ?')->execute([$g['id']]);
+        gw_redirect($at() . '#rangliste', 'Rangliste geleert.');
+    } elseif ($action === 'score_delete') {
+        $db->prepare('DELETE FROM sp_scores WHERE id = ? AND game_id = ?')->execute([(int) ($_POST['score'] ?? 0), $g['id']]);
+        gw_redirect($at() . '#rangliste', 'Eintrag entfernt.');
+    } else $error = 'Unbekannte Aktion.';
     http_response_code(422);
 }
 
-$games = $db->query('SELECT g.*, u.name AS creator, u.email AS creator_email FROM sp_games g LEFT JOIN users u ON u.id = g.created_by ORDER BY g.created_at DESC, g.id DESC')->fetchAll();
+$games = $db->query('SELECT g.*, u.name AS creator, u.email AS creator_email, (SELECT COUNT(*) FROM sp_scores s WHERE s.game_id = g.id) AS players
+    FROM sp_games g LEFT JOIN users u ON u.id = g.created_by ORDER BY g.created_at DESC, g.id DESC')->fetchAll();
+$byGroup = ['aktiv' => array_values(array_filter($games, fn($g) => $g['active'])), 'aus' => array_values(array_filter($games, fn($g) => !$g['active']))];
 $sel = null;
 foreach ($games as $g) if ((int) $g['id'] === (int) ($_GET['id'] ?? 0)) $sel = $g;
+if ($sel && !isset($groups[$_GET['gruppe'] ?? ''])) $group = $sel['active'] ? 'aktiv' : 'aus';
 $placeNames = fn(string $list) => implode(', ', array_map('gw_location_path', sp_places($list)));
 $flash = gw_flash();
-$title = 'Sortierspiel';
+$title = $sel ? $sel['name'] : 'Sortierspiel';
+$bare = true;
 require __DIR__ . '/../../../admin.php';
 $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
-$picked = array_map('intval', (array) ($_POST['places'] ?? []));
-?>
-<?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
-<?php if ($flash): ?><p class="done" role="status"><?= $h($flash) ?></p><?php endif ?>
-<p class="lead">Ein Gerät wird genannt, man tippt sich vom Fahrzeug bis zu seinem Fach. Mit dem Spielcode spielt jeder mit, auch ohne Anmeldung.</p>
-<p class="muted">Im Spiel erscheinen die Fotos der Standorte mit ihren Bereichen, wie im Explorer der Inventur.</p>
-<p class="muted">Außerdem, nur hier in FIREWARE: <a href="mtw.php">Fahrzeugkunde MTW in 3D</a> (Geräte im Modell finden), auch <a href="mtw-foto.php">mit Originalfoto</a>.</p>
-<?php if ($sel): $url = sp_url($sel['code']) ?>
-<section class="sp-share">
-  <div><h2><?= $h($sel['name']) ?></h2>
-    <p class="sp-code" aria-label="Spielcode"><?= $h($sel['code']) ?></p>
-    <p><?= $h($placeNames($sel['places'])) ?> · <?= count(sp_content(sp_places($sel['places']))['items']) ?> Geräte</p>
-    <p><a href="<?= $h($url) ?>"><?= $h($url) ?></a></p>
-    <p class="actions"><a class="cta" href="../../spiel/?code=<?= $h($sel['code']) ?>"><?= icon('check') ?>Spielen</a><a href="index.php">Schließen</a></p></div>
-  <div class="qrbox"><?= qr_svg($url, 'QR-Code zum Spiel ' . $sel['name']) ?></div>
-<?php $rank = sp_ranking((int) $sel['id'], 100) ?>
-  <div class="sp-rank" id="rangliste"><h3>Rangliste</h3>
-<?php if ($rank): ?>    <ol>
-<?php foreach ($rank as $r): ?>      <li><b><?= $h($r['name']) ?></b><span><?= $r['points'] ?> Punkte · <?= sp_duration($r['seconds']) ?><?= $r['plays'] > 1 ? " · {$r['plays']} Spiele" : '' ?></span>
-<?php if ($canDelete($sel)): ?>        <form method="post" class="inline-form" data-confirm="„<?= $h($r['name']) ?>“ aus der Rangliste entfernen?"><?= $token ?><input type="hidden" name="id" value="<?= $sel['id'] ?>"><input type="hidden" name="score" value="<?= $r['id'] ?>"><button type="submit" name="action" value="score_delete" class="link">entfernen</button></form>
-<?php endif ?>      </li>
-<?php endforeach ?>    </ol>
-<?php if ($canDelete($sel)): ?>    <form method="post" data-confirm="Die ganze Rangliste von „<?= $h($sel['name']) ?>“ leeren?"><?= $token ?><input type="hidden" name="id" value="<?= $sel['id'] ?>"><p><button type="submit" name="action" value="scores_clear" class="link">Rangliste leeren</button></p></form>
-<?php endif ?>
-<?php else: ?>    <p class="muted">Noch niemand eingetragen.</p>
-<?php endif ?>  </div>
-</section>
-<?php endif ?>
-<h2>Spiele mit Code</h2>
-<?php if ($games): ?>
-<ul class="rows sp-games">
-<?php foreach ($games as $g): ?>  <li><a href="index.php?id=<?= $g['id'] ?>"><b><?= $h($g['code']) ?></b> <?= $h($g['name']) ?></a><small><?= $h($placeNames($g['places'])) ?> · <?= $h($g['creator'] ?: $g['creator_email'] ?: 'gelöschter Benutzer') ?></small>
-<?php if ($canDelete($g)): ?>    <form method="post" class="inline-form" data-confirm="Spiel „<?= $h($g['name']) ?>“ löschen? Der Code <?= $h($g['code']) ?> gilt dann nicht mehr."><?= $token ?><input type="hidden" name="id" value="<?= $g['id'] ?>"><button type="submit" name="action" value="delete" class="link">löschen</button></form>
-<?php endif ?>  </li>
-<?php endforeach ?>
-</ul>
-<?php else: ?><p class="muted">Noch keine. Unten eins anlegen.</p><?php endif ?>
+$url = fn(array $p = []) => 'index.php?' . http_build_query($p + ['gruppe' => $group]);
+$players = fn(int $n) => $n ? "$n Spieler" : '';
 
-<h2>Neues Spiel</h2>
-<form class="form" method="post"><?= $token ?>
-  <fieldset class="pick" data-pick><legend>Standorte <small>(jeweils samt allem darunter)</small> <span data-pick-count></span></legend>
-    <input type="search" placeholder="Standort filtern" aria-label="Standorte filtern" data-pick-filter>
-    <div class="pick-list">
-<?php foreach ($tree as [$lid, $lname, $depth, $n]): ?>      <label style="--d:<?= $depth ?>"><input type="checkbox" name="places[]" value="<?= $lid ?>"<?= in_array($lid, $picked, true) ? ' checked' : '' ?>><span><?= $h($lname) ?></span><small><?= $n ?> Gerät<?= $n === 1 ? '' : 'e' ?></small></label>
-<?php endforeach ?>
-    </div>
-  </fieldset>
-  <label>Name <small>(nur für ein Spiel mit Code)</small><input name="name" maxlength="80" value="<?= $h((string) ($_POST['name'] ?? '')) ?>" placeholder="z. B. TSF-W Beladung"></label>
-  <p class="actions"><button type="submit" name="action" value="create" class="cta"><?= icon('plus') ?>Spiel mit Code anlegen</button>
-    <button type="submit" name="action" value="play" class="ghost"><?= icon('check') ?>Gleich selbst spielen</button></p>
-</form>
-<script src="<?= $base ?>logic/vorlage.js?v=<?= @filemtime(__DIR__ . '/../../../vorlage.js') ?: 1 ?>"></script>
+$tools = [$write ? ['plus', 'Neues Spiel', 'spiel.php?neu'] : ['check', 'Selbst spielen', 'spiel.php?neu']];
+$detail = null;
+if ($sel) {
+    $id = (int) $sel['id'];
+    $hidden = $token . '<input type="hidden" name="id" value="' . $id . '">';
+    if ($sel['active']) $tools[] = ['check', 'Spielen', '../../spiel/?code=' . $sel['code'], true];
+    $link = sp_url($sel['code']);
+    $rank = sp_ranking($id, 100);
+    $html = (!$sel['active'] ? '<p class="hint">Deaktiviert: der Code gilt zurzeit nicht. Die Rangliste bleibt erhalten.</p>' : '')
+        . '<div class="sp-share"><div><p class="sp-code" aria-label="Spielcode">' . $h($sel['code']) . '</p><p><a href="' . $h($link) . '" target="_blank">' . $h($link) . '</a></p></div>'
+        . '<div class="qrbox">' . qr_svg($link, 'QR-Code zum Spiel ' . $sel['name']) . '</div></div>'
+        . '<dl><dt>Standorte</dt><dd>' . $h($placeNames($sel['places'])) . '</dd>'
+        . '<dt>Geräte</dt><dd>' . count(sp_content(sp_places($sel['places']))['items']) . '</dd>'
+        . '<dt>Angelegt</dt><dd>' . date('d.m.Y', strtotime($sel['created_at'])) . ' von ' . $h($sel['creator'] ?: $sel['creator_email'] ?: 'gelöschtem Benutzer') . '</dd></dl>'
+        . ($write ? '<form method="post"><p class="actions sp-actions">' . $hidden
+            . ($sel['active'] ? '<input type="hidden" name="on" value="0"><button type="submit" name="action" value="active" class="cta">' . icon('lock') . 'Deaktivieren</button>'
+                : '<input type="hidden" name="on" value="1"><button type="submit" name="action" value="active" class="cta">' . icon('check') . 'Wieder aktivieren</button>')
+            . '<button type="submit" name="action" value="delete" class="ghost" data-confirm="Spiel „' . $h($sel['name']) . '“ löschen? Der Code ' . $h($sel['code']) . ' gilt dann nicht mehr, die Rangliste ist weg.">'
+            . icon('trash') . 'Löschen</button></p></form>' : '')
+        . '<div class="sp-rank" id="rangliste"><h2>Rangliste</h2>'
+        . ($rank ? '<ol>' . implode('', array_map(fn($r) => '<li><b>' . $h($r['name']) . '</b><span>' . $r['points'] . ' Punkte · ' . sp_duration($r['seconds']) . ($r['plays'] > 1 ? " · {$r['plays']} Spiele" : '') . '</span>'
+                . ($write ? '<form method="post" class="inline" data-confirm="„' . $h($r['name']) . '“ aus der Rangliste entfernen?">' . $hidden . '<input type="hidden" name="score" value="' . $r['id'] . '">'
+                    . '<button type="submit" name="action" value="score_delete" class="link">entfernen</button></form>' : '') . '</li>', $rank)) . '</ol>'
+            . ($write ? '<form method="post" data-confirm="Die ganze Rangliste von „' . $h($sel['name']) . '“ leeren?">' . $hidden . '<p><button type="submit" name="action" value="scores_clear" class="link">Rangliste leeren</button></p></form>' : '')
+            : '<p class="muted">Noch niemand eingetragen.</p>')
+        . '</div>';
+    $detail = ['title' => $sel['name'], 'back' => $url(), 'html' => $html];
+}
+$tools[] = ['truck', 'MTW in 3D', 'mtw.php'];
+$tools[] = ['image', 'MTW mit Foto', 'mtw-foto.php'];
+?>
+<main class="page explorer-page">
+<?= $topNav ?>
+<?php if ($error): ?><p class="error" role="alert"><?= $h($error) ?></p><?php endif ?>
+<?= fw_explorer([
+    'tools' => $tools,
+    'flash' => $flash,
+    'tree' => ['label' => 'Spiele', 'items' => array_map(fn($k) => [$groups[$k][0], "index.php?gruppe=$k", $groups[$k][1], 'count' => count($byGroup[$k]), 'current' => $k === $group], array_keys($groups))],
+    'list' => ['label' => 'Spiele mit Code', 'title' => $group === 'aktiv' ? 'Aktive Spiele' : 'Deaktivierte Spiele',
+        'items' => array_map(fn($g) => [$g['name'], $url(['id' => $g['id']]), 'inventory', 'sub' => $g['code'] . ' · ' . $placeNames($g['places']),
+            'meta' => $players((int) $g['players']), 'class' => $g['active'] ? '' : 'past', 'selected' => $sel && (int) $sel['id'] === (int) $g['id']], $byGroup[$group]),
+        'empty' => $group === 'aktiv' ? 'Kein aktives Spiel.' . ($write ? ' Mit „Neues Spiel“ eins anlegen.' : '') : 'Kein Spiel deaktiviert.'],
+    'detail' => $detail,
+    'detailEmpty' => 'Spiel wählen. Im Spiel wird ein Gerät genannt, man tippt sich vom Fahrzeug bis zu seinem Fach. Mit dem Spielcode spielt jeder mit, auch ohne Anmeldung.',
+    'pane' => $sel ? 'detail' : (isset($_GET['baum']) ? 'tree' : 'list'),
+]) ?>
+</main>
 <?php require __DIR__ . '/../../../footer.php'; ?>
