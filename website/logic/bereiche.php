@@ -18,7 +18,7 @@ const FW_AREAS = [
     'galerie'         => ['Galerie', 'Bilder hochladen und verwalten', ['galerie/'], ['galerie']],
     'dokumente'       => ['Dokumente', 'Zentrale Ablage mit Vorlagen und Kategorien (Dokumente an Personen, Fahrzeugen, Geräten und Belege bleiben)',
         ['dokumente/index.php', 'dokumente/vorlagen.php', 'dokumente/kategorien.php', 'dokumente/ungueltig.php'], ['dokumente']],
-    'inventur'        => ['Inventur', 'Geräte, Standorte, Prüfungen, Mängel, Inventuren, QR-Etiketten, 3D-Modell', ['geraete/'], ['geraete']],
+    'inventur'        => ['Inventur', 'Geräte, Standorte, Prüfungen, Mängel, Inventuren, QR-Etiketten, 3D-Modell, Sortierspiel', ['geraete/', 'spiel/index.php'], ['geraete']],
     'stammtisch'      => ['Stammtisch', 'Stammtisch-Termine mit Wirten und Erinnerung, wenn ein Wirt fehlt', ['stammtisch/'], ['stammtisch']],
 ];
 // Seiten, die in einem Bereichsordner liegen, aber auch anderswo gebraucht werden: bleiben immer erreichbar

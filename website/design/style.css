@@ -1064,3 +1064,35 @@ form.inline{display:inline}
 }
 @media (max-width:820px) and (orientation:landscape){.sign .turn{display:none}}
 @media (min-width:821px){.sign .turn{display:none}}
+
+/* Sortierspiel (pages/spiel/index.php, logic/sortierspiel.js; Einrichten unter admin/spiel/) */
+.sp{--ok:#6fcf7f;--bad:#ff6b5e;max-width:46rem}
+.day .sp{--ok:#1f7a32;--bad:var(--red)}
+.sp-head{scroll-margin-top:6rem;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.3rem 1.5rem;padding-bottom:.6rem;border-bottom:1px solid var(--line)}
+.content .sp-task{margin:0;max-width:none;font-size:1.35rem;line-height:1.25}
+.sp-task strong{color:var(--focus)}
+.day .sp-task strong{color:var(--red)}
+.content .sp-stats{margin:0;font-size:.875rem;opacity:.75;white-space:nowrap}
+.content .sp-say{min-height:1.5em;margin:.6rem 0;font-weight:600}
+.sp-slots section{margin:0 0 1rem}
+.content .sp-slots h3{margin:.8rem 0 .3rem;font-size:1rem;text-transform:uppercase;letter-spacing:.05em}
+.content .sp-group>p{margin:.5rem 0 .25rem;font-size:.8125rem;opacity:.75}
+.sp-group>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.4rem}
+.sp-slots button{min-height:3rem;padding:.4em .6em;border:2px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;overflow-wrap:break-word;hyphens:auto}
+.sp-slots button:hover:not(:disabled),.sp-slots button:focus-visible{border-color:var(--red)}
+.sp-slots button:disabled{cursor:default}
+.sp-slots button.right{border-color:var(--ok);background:var(--ok);color:#fff}
+.sp-slots button.wrong{border-color:var(--bad);background:var(--bad);color:#fff}
+.content .sp-result{font-size:1.35rem;font-weight:600}
+.content .sp-review{padding:0;list-style:none}
+.sp-review li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.2rem 1rem;padding:.5rem 0;border-bottom:1px solid var(--line)}
+.sp-review small{opacity:.75}
+.sp-enter input[name=code]{max-width:12rem;font-size:1.3rem;letter-spacing:.15em;text-transform:uppercase}
+.sp-share{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:flex-start;margin:0 0 1.5rem;padding:1rem;border:1px solid var(--line)}
+.sp-share>div:first-child{flex:1 1 16rem;min-width:0}
+.content .sp-share h2{margin-top:0}
+.content .sp-code{margin:.2rem 0;font-size:2.2rem;font-weight:700;letter-spacing:.2em}
+.sp-share .qrbox{width:11rem;padding:.5rem;background:#fff;box-sizing:border-box}
+.sp-share .qrbox svg{display:block;width:100%;height:auto}
+.sp-share a{overflow-wrap:anywhere}
+.sp-games form{display:inline}

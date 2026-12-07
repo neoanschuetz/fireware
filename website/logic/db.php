@@ -51,7 +51,7 @@ function fw_audit_page(): string {
     return $base && str_starts_with($file, "$base/") ? substr($file, strlen($base) + 1) : basename($file);
 }
 
-// Importmap für three.js (pages/spiel/, Explorer der Inventur): immer genau dieser Text, denn die Content-Security-Policy
+// Importmap für three.js (pages/admin/spiel/mtw.php, Explorer der Inventur): immer genau dieser Text, denn die Content-Security-Policy
 // (.htaccess) erlaubt dieses eine Inline-Skript über seinen SHA-256-Hash. Wer ihn ändert, muss den Hash dort neu eintragen:
 // printf '%s' '<Text>' | openssl dgst -sha256 -binary | base64
 const FW_IMPORTMAP = '{"imports":{"three":"/logic/vendor/three.module.min.js","three/addons/":"/logic/vendor/"}}';

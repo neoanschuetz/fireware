@@ -94,7 +94,7 @@ function fw_paths(array $pages): array {
 $inAdmin = ltrim(str_replace('\\', '/', substr(realpath($_SERVER['SCRIPT_FILENAME']), strlen(realpath(__DIR__ . '/pages/admin')))), '/');
 $nav = [];
 // Eine Anwendung erscheint nur, wenn ihr Recht passt und ihr mindestens ein Unterpunkt bleibt (Lese-Rollen sehen manche gar nicht)
-$fwApps = array_filter(require __DIR__ . '/apps.php', fn($a) => auth_can($a['can']) && $a['pages']());
+$fwApps = array_filter(require __DIR__ . '/apps.php', fn($a) => ($a['can'] === null || auth_can($a['can'])) && $a['pages']());
 foreach ($fwApps as $fwApp) $nav[$fwApp['name']] = fw_prefix($fwApp['pages']());
 // Seite ohne eigenen Unterpunkt: dem zugeordneten, falls man den sehen darf, sonst dem ersten der Anwendung, in deren Ordner sie liegt
 $navPaths = fw_paths(array_merge(...array_values($nav)));

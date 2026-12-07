@@ -45,7 +45,7 @@ function gw_root_rel(): string {
 function gw_url(string $page): string {
     $root = rtrim((string) (gw_config()['url'] ?? ''), '/');
     if ($root === '') {
-        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+        $path = preg_replace('~index\.php$~', '', (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH)); // …/index.php wie …/
         $rel = ltrim(str_replace('\\', '/', substr(realpath($_SERVER['SCRIPT_FILENAME']), strlen(realpath(__DIR__ . '/pages')))), '/');
         $dir = substr($path, 0, strlen($path) - strlen(preg_replace('~index\.php$~', '', $rel)));
         $https = ($_SERVER['HTTPS'] ?? 'off') !== 'off';

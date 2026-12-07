@@ -3,7 +3,7 @@
 // (logic/apps.php, die der Angemeldete nutzen darf) mit einer Zahl, wo etwas ansteht, und der Stand der Fahrzeuge
 require __DIR__ . '/../../auth.php';
 $user = auth_require('../login.php');
-$apps = array_filter(require __DIR__ . '/../../apps.php', fn($a) => auth_can($a['can']) && $a['pages']()); // ohne sichtbare Unterpunkte keine Kachel
+$apps = array_filter(require __DIR__ . '/../../apps.php', fn($a) => ($a['can'] === null || auth_can($a['can'])) && $a['pages']()); // ohne sichtbare Unterpunkte keine Kachel
 // Oben die Shortcuts: Rechnung einreichen (an den Kassier), Mangel melden (an den Gerätewart), Fahrt eintragen, Einsatz anlegen (mit Recht Einsätze),
 // jeweils sofern der Bereich an ist
 $quick = [];

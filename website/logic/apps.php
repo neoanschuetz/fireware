@@ -1,6 +1,6 @@
 <?php
 // Die Anwendungen von FIREWARE. Jede erscheint unter „Start“ (mit 'icon' aus icons.php) und als ein Punkt in der Kopfzeile,
-// wenn der Angemeldete die Berechtigung 'can' hat (Spalte roles.permissions, siehe logic/migrations/).
+// wenn der Angemeldete die Berechtigung 'can' hat (Spalte roles.permissions, siehe logic/migrations/); 'can' => null: jeder Angemeldete.
 // 'href' ist ihr Ordner ab pages/admin/ (fehlt er, führt „Start“ zum ersten Unterpunkt). 'can' darf eine Liste sein (eine davon reicht). 'pages' liefert ihre Unterpunkte (Pfad ab pages/admin/ => Name),
 // die in der Kopfzeile als Menü aufklappen; eine Gruppe ist Pfad => [Name, [Pfad => Name]] wie in header.php,
 // mit true als drittem Wert öffnet der Punkt in einem neuen Tab (auch ohne Unterpunkte: [Name, [], true]).
@@ -11,18 +11,20 @@
 return (function (): array {
 $apps = [
     // Feuerwehr: Einsätze ('einsaetze'), Fahrzeuge als Mittelpunkt (Übersicht, Fahrtenbuch, Inventur, Einsätze, Dokumente, Website;
-    // sehen und Fahrten eintragen alle Kameraden mit 'maengel', pflegen 'fahrzeuge') und Jugendfeuerwehr ('uebungen': Übungen, Videos)
+    // sehen und Fahrten eintragen alle Kameraden mit 'maengel', pflegen 'fahrzeuge'), Jugendfeuerwehr ('uebungen': Übungen, Videos)
+    // und die Spiele (jeder Angemeldete: Sortierspiel, aus mit der Inventur; 3D-Fahrzeugkunde MTW)
     'feuerwehr' => [
         'name' => 'Feuerwehr',
         'icon' => 'siren',
-        'text' => 'Einsätze, Fahrzeuge mit Fahrtenbuch, Jugendfeuerwehr',
-        'can' => ['einsaetze', 'fahrzeuge', 'maengel', 'uebungen'],
+        'text' => 'Einsätze, Fahrzeuge mit Fahrtenbuch, Jugendfeuerwehr und Sortierspiel',
+        'can' => null,
         'pages' => fn() => (auth_can('einsaetze') ? ['einsaetze/index.php' => 'Einsätze'] : [])
             + (auth_can(['fahrzeuge', 'maengel', 'einsaetze']) ? ['fahrzeuge/index.php' => 'Fahrzeuge'] : [])
-            + (auth_can('uebungen') ? ['jugendfeuerwehr/index.php' => ['Jugendfeuerwehr', ['jugendfeuerwehr/index.php' => 'Übungen', 'jugendfeuerwehr/videos.php' => 'Videos']]] : []),
+            + (auth_can('uebungen') ? ['jugendfeuerwehr/index.php' => ['Jugendfeuerwehr', ['jugendfeuerwehr/index.php' => 'Übungen', 'jugendfeuerwehr/videos.php' => 'Videos']]] : [])
+            + ['spiel/index.php' => ['Spiele', ['spiel/index.php' => 'Sortierspiel', 'spiel/mtw.php' => 'Fahrzeugkunde MTW (3D)']]],
         'navAs' => ['einsaetze/einsatz.php' => 'einsaetze/index.php', 'einsaetze/pdf.php' => 'einsaetze/index.php',
             'fahrzeuge/fahrzeug.php' => 'fahrzeuge/index.php', 'fahrzeuge/fahrt.php' => 'fahrzeuge/index.php', 'fahrzeuge/ausfall.php' => 'fahrzeuge/index.php', 'fahrzeuge/bild.php' => 'fahrzeuge/index.php',
-            'jugendfeuerwehr/datei.php' => 'jugendfeuerwehr/index.php'],
+            'jugendfeuerwehr/datei.php' => 'jugendfeuerwehr/index.php', 'spiel/mtw-foto.php' => 'spiel/mtw.php'],
     ],
     // Verwaltung: Inhalte (Textseiten 'inhalte', Galerie 'galerie', Dokumente 'dokumente'), Termine ('termine'), Stammtisch ('stammtisch':
     // Lesen = sehen und sich selbst als Wirt eintragen, Schreiben = verwalten), Kasse ('kasse') und Mitglieder
