@@ -193,7 +193,7 @@ if ($rowSel) {
     $area = $batch['area'];
     $fields = im_areas()[$area]['fields'];
     $open = $batch['status'] === 'offen';
-    $check = $open ? im_check_row($area, $rowSel['data'], $user) : null;
+    $check = $open ? im_check_row($area, $rowSel['data'], $user, im_has_id($area, array_column($rows, 'data'))) : null;
     $msgs = $check['m'] ?? $rowSel['messages'];
     $html = $msgs ? '<ul class="mini">' . implode('', array_map(fn($m) => '<li class="' . ($m[0] === 'fehler' ? 'error' : ($m[0] === 'warnung' ? 'hint' : 'muted')) . '"><span>'
         . $h(ucfirst($m[0]) . ': ' . $m[1]) . '</span></li>', $msgs)) . '</ul>' : '';
@@ -222,7 +222,7 @@ if ($rowSel) {
         foreach ($choices as $k => $t) $html .= '<label class="check"><input type="radio" name="choice" value="' . $k . '"' . ($rowSel['action'] === $k ? ' checked' : '') . '> ' . $h($t) . '</label>';
         $html .= '<p><button type="submit" class="cta">Speichern</button></p></form>';
     } elseif ($rowSel['log']) {
-        $made = array_count_values(array_map(fn($op) => (IM_LABELS[$op['t']] ?? null) . (!empty($op['neu']) ? ' angelegt' : ' ergänzt'), array_filter($rowSel['log'], fn($op) => isset(IM_LABELS[$op['t']]))));
+        $made = array_count_values(array_map(fn($op) => (IM_LABELS[$op['t']] ?? null) . (!empty($op['neu']) ? ' angelegt' : (isset($op['weg']) ? ' entfernt' : ' ergänzt')), array_filter($rowSel['log'], fn($op) => isset(IM_LABELS[$op['t']]))));
         $html .= '<h2>Übernommen</h2><p>' . $h(implode(', ', array_map(fn($k, $n) => $n > 1 ? "$n× $k" : $k, array_keys($made), $made)) ?: 'nichts geändert') . '</p>';
     } else {
         $html .= '<p class="muted">' . $h($batch['status'] === 'uebernommen' ? 'Nicht übernommen (' . IM_ACTIONS[$rowSel['action']] . ').' : IM_STATUS[$batch['status']] . '.') . '</p>';

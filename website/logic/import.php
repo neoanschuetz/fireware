@@ -215,6 +215,7 @@ function im_value(array $f, mixed $raw, ?string &$problem): mixed {
     if ($raw === null || (is_string($raw) && trim($raw) === '')) return null;
     if (is_array($raw)) { $problem = 'ist eine Liste statt eines Werts'; return null; }
     $s = $f[1] === 'long' ? trim(str_replace("\r\n", "\n", (string) $raw)) : trim(preg_replace('/\s+/u', ' ', (string) $raw));
+    if (preg_match("/^'[=+\-@]/", $s)) $s = substr($s, 1); // das ' setzt der Export vor Werte, die wie eine Formel anfangen (fw_csv_cell)
     switch ($f[1]) {
         case 'text':
             if (mb_strlen($s) > $f[2]) $problem = "ist länger als $f[2] Zeichen";
@@ -295,7 +296,11 @@ function im_find_person_name(string $name, array $user): array {
 }
 
 function im_path(string $path): array {
-    return array_values(array_filter(array_map('trim', preg_split('/\s*(?:›|»|>|\/|\\\\)\s*/u', $path)), fn($p) => $p !== ''));
+    $split = fn(string $re) => array_values(array_filter(array_map('trim', preg_split($re, $path)), fn($p) => $p !== ''));
+    if (preg_match('/[›»]/u', $path)) return $split('/\s*[›»]\s*/u'); // so schreibt es der Export; „/“ kann dann im Namen stehen
+    $q = db()->prepare('SELECT 1 FROM gw_locations WHERE parent_id IS NULL AND name = ?');
+    $q->execute([trim($path)]);
+    return $q->fetchColumn() ? [trim($path)] : $split('/\s*(?:>|\/|\\\\)\s*/u');
 }
 
 // Standort zum Pfad: [id des tiefsten vorhandenen, fehlende Namen]; Vergleich ohne Groß-/Kleinschreibung
@@ -382,37 +387,52 @@ function im_find_id(string $area, string $id, array $user): ?int {
 }
 
 // Was „ergänzen“ an einem vorhandenen Datensatz ändern würde: die Bezeichnungen der Felder. Verglichen wird mit dem Export dieses
-// Datensatzes, in der Form der Datei; leere Zellen ändern nichts. Verweise (Person, Gerät, Fahrer, Fahrzeuge) über das, was sie meinen.
-function im_changes(string $area, array $v, int $id, array $user): array {
+// Datensatzes, in der Form der Datei; leere Zellen ändern nichts. Verweise (Person, Gerät, Fahrer, Fahrzeuge) über das, was sie meinen;
+// steht ein Verweis in der Zelle wie im Export, bleibt er, wie er ist (gleich lautende Fahrzeuge oder Fahrer, „/“ im Standortnamen).
+// $suspect: die Zeile passt in keinem Merkmal zum Datensatz (ID aus einer fremden Liste?).
+function im_changes(string $area, array &$v, int $id, array $user, ?bool &$suspect = null): array {
+    $suspect = false;
     $cur = im_export_rows($area, $user, $id)[0] ?? null;
     if (!$cur) return [];
     $fields = im_areas()[$area]['fields'];
-    $out = [];
-    $ref = ['akte' => ['_person', ['person_id', 'vorname', 'nachname', 'geburtsdatum'], 'Person'], 'maengel' => ['_item', ['geraet_id', 'geraet', 'seriennummer', 'standort'], 'Gerät'],
-        'fahrten' => ['_driver', ['fahrer'], 'Fahrer'], 'einsaetze' => ['_vehicles', ['fahrzeuge'], 'Fahrzeuge']][$area] ?? null;
-    $skip = ['id'];
-    if ($area === 'fahrten') {
-        $skip[] = 'fahrzeug';
-        if ($v['_vehicle'] !== $cur['_vehicle']) $out[] = 'Fahrzeug';
-    }
-    if ($ref) {
-        $skip = array_merge($skip, $ref[1]);
-        $given = $area === 'fahrten' ? $v['fahrer'] !== null && $v['_driver'] : ($area === 'einsaetze' ? $v['fahrzeuge'] !== null : true);
-        $a = $v[$ref[0]] ?? null; $b = $cur[$ref[0]] ?? null;
-        if (is_array($a)) { $a = array_unique($a); sort($a); }
-        if ($given && $a != $b) $out[] = $ref[2];
-    }
     // der gespeicherte Wert so, wie er aus der Datei zurückkäme (Leerraum, Datum, Auswahlwerte)
     $same = fn(array $f, mixed $x) => im_format($f, im_value($f, im_format($f, $x), $problem));
+    $keep = fn(string $k) => $v[$k] !== null && ($cur[$k] ?? null) !== null && im_norm(im_format($fields[$k], $v[$k])) === im_norm($same($fields[$k], $cur[$k]));
+    if ($area === 'fahrten') {
+        if ($keep('fahrzeug')) $v['_vehicle'] = $cur['_vehicle'];
+        if ($keep('fahrer')) $v['_driver'] = $cur['_driver'];
+    }
+    if ($area === 'einsaetze' && $keep('fahrzeuge')) $v['_vehicles'] = $cur['_vehicles'];
+    if ($area === 'geraete' && $keep('standort')) $v['_same_location'] = true;
+    $changed = [];
+    $refs = ['akte' => ['_person' => 'Person'], 'maengel' => ['_item' => 'Gerät'], 'fahrten' => ['_vehicle' => 'Fahrzeug', '_driver' => 'Fahrer'], 'einsaetze' => ['_vehicles' => 'Fahrzeuge']][$area] ?? [];
+    foreach ($refs as $k => $label) {
+        $a = $v[$k] ?? null;
+        if (is_array($a)) { $a = array_values(array_unique($a)); sort($a); }
+        $given = match ($k) { '_driver' => $v['fahrer'] !== null && $a, '_vehicles' => $v['fahrzeuge'] !== null, default => true };
+        if ($given && $a != ($cur[$k] ?? null)) $changed[$k] = $label;
+    }
+    $skip = ['id', 'person_id', 'vorname', 'nachname', 'geburtsdatum', 'geraet_id', 'geraet', 'seriennummer', 'fahrzeug', 'fahrer', 'fahrzeuge'];
+    if (!isset($refs['_person'])) $skip = array_diff($skip, ['vorname', 'nachname', 'geburtsdatum']);
+    if (!isset($refs['_item'])) $skip = array_diff($skip, ['seriennummer']);
+    if ($area === 'maengel') $skip[] = 'standort';
+    if (!empty($v['_same_path'])) $skip[] = 'pfad';
+    if (!empty($v['_same_location'])) $skip[] = 'standort';
     foreach ($fields as $k => $f) {
         if (in_array($k, $skip, true) || $v[$k] === null || !array_key_exists($k, $cur)) continue;
         $a = im_format($f, $v[$k]);
         $b = $same($f, $cur[$k]);
         if ($k === 'pfad') { $a = implode(' › ', im_path($a)); $b = implode(' › ', im_path($b)); } // eigener Name: auch Groß-/Kleinschreibung zählt
         if (in_array($k, ['standort', 'kategorie'], true)) { $a = im_norm(implode('/', im_path($a))); $b = im_norm(implode('/', im_path($b))); } // Verweise
-        if ($a !== $b) $out[] = $f[0];
+        // Excel macht aus „01067“ oder „0871123“ eine Zahl ohne führende Null: gilt als unverändert und wird nicht überschrieben
+        if ($f[1] === 'text' && ctype_digit($a) && $b !== $a && ltrim($b, '0') === ltrim($a, '0')) { $v[$k] = null; continue; }
+        if ($a !== $b) $changed[$k] = $f[0];
     }
-    return $out;
+    // Merkmale, an denen man den Datensatz erkennt: ändern sich alle, gehört die ID wohl zu etwas anderem
+    $ident = ['personen' => ['vorname', 'nachname'], 'akte' => ['_person', 'art'], 'maengel' => ['_item', 'beschreibung'], 'einsaetze' => ['datum', 'stichwort'],
+        'fahrten' => ['_vehicle', 'datum'], 'termine' => ['datum', 'titel']][$area] ?? [];
+    $suspect = $ident && !array_diff($ident, array_keys($changed));
+    return array_values($changed);
 }
 
 function im_vehicle(string $s): ?array {
@@ -505,6 +525,7 @@ function im_check_area(string $area, array &$v, array $user, array &$m, bool $st
             $parts = im_path($v['pfad']);
             if (!$parts) { $err('Pfad ist leer.'); return null; }
             if (array_filter($parts, fn($p) => mb_strlen($p) > 120)) $err('Ein Name ist länger als 120 Zeichen.');
+            if ($byId && $v['pfad'] === im_location_label($byId)) { $v['_same_path'] = true; return $byId; } // wie im Export: bleibt, wo er ist
             if ($byId) {
                 // Umbenennen oder verschieben: nicht in sich selbst, und keinen gleichnamigen daneben
                 [$parent, $missing] = im_find_location(array_slice($parts, 0, -1));
@@ -634,17 +655,24 @@ function im_columns(string $area): array {
     return $map;
 }
 
-// Prüft eine Zeile: ['v' => Werte, 'm' => Meldungen, 'match' => id oder null, 'state' => ok|warnung|dublette|fehler]
-function im_check_row(string $area, array $row, array $user): array {
+// Hat die Liste eine Spalte „ID“ (in irgendeiner Zeile)? Dann ordnet sie für alle Zeilen zu.
+function im_has_id(string $area, array $rows): bool {
+    $cols = im_columns($area);
+    foreach ($rows as $row) foreach (array_keys(is_array($row) ? $row : []) as $k) if (($cols[im_norm((string) $k)] ?? null) === 'id') return true;
+    return false;
+}
+
+// Prüft eine Zeile: ['v' => Werte, 'm' => Meldungen, 'match' => id oder null, 'state' => ok|warnung|dublette|fehler, 'strict', 'suspect'].
+// $strict: Liste mit Spalte „ID“ (im_has_id); null = an dieser Zeile ablesen
+function im_check_row(string $area, array $row, array $user, ?bool $strict = null): array {
     $fields = im_areas()[$area]['fields'];
     $cols = im_columns($area);
     $v = array_fill_keys(array_keys($fields), null);
     $m = $bad = [];
-    $strict = false; // Spalte „ID“ da: nur sie ordnet zu
+    $strict ??= im_has_id($area, [$row]); // Spalte „ID“ da: nur sie ordnet zu
     foreach ($row as $k => $raw) {
         $key = $cols[im_norm((string) $k)] ?? null;
         if ($key === null) continue;
-        if ($key === 'id') $strict = true;
         $v[$key] = im_value($fields[$key], $raw, $problem);
         if ($problem) $bad[$key] = true;
         if ($key === 'standort' && is_string($v[$key]) && im_norm($v[$key]) === 'ohnestandort') $v[$key] = null; // so steht es im Inventur-Export
@@ -656,6 +684,7 @@ function im_check_row(string $area, array $row, array $user): array {
     }
     $match = null;
     $changes = [];
+    $suspect = false;
     $failed = function () use (&$m): bool { return (bool) array_filter($m, fn($x) => $x[0] === 'fehler'); };
     if (!$failed()) {
         $byId = $strict && $v['id'] !== null ? im_find_id($area, $v['id'], $user) : null;
@@ -666,14 +695,15 @@ function im_check_row(string $area, array $row, array $user): array {
             $match = !$strict || ($area === 'standorte' && $v['id'] === null) ? $found : $byId;
             // Mit ID: geändert wird, was abweicht; ist nichts anders, ist die Zeile „schon vorhanden“
             if ($strict && $match && !$failed() && !empty(im_areas()[$area]['merge'])) {
-                $changes = im_changes($area, $v, $match, $checkUser);
+                $changes = im_changes($area, $v, $match, $checkUser, $suspect);
+                if ($suspect) $m[] = ['warnung', "Die Zeile passt in keinem Merkmal zum Datensatz mit der ID {$v['id']}: stimmt die ID? Übernommen wird sie nur, wenn du „ergänzen“ wählst."];
                 if ($changes) $m[] = ['hinweis', 'Ändert: ' . implode(', ', $changes) . '.'];
             }
         }
     }
     $levels = array_column($m, 0);
     $state = in_array('fehler', $levels, true) ? 'fehler' : ($match && !$changes ? 'dublette' : (in_array('warnung', $levels, true) ? 'warnung' : 'ok'));
-    return ['v' => $v, 'm' => $m, 'match' => $match, 'state' => $state, 'strict' => $strict];
+    return ['v' => $v, 'm' => $m, 'match' => $match, 'state' => $state, 'strict' => $strict, 'suspect' => $suspect];
 }
 
 // Schlüssel, an dem doppelte Zeilen innerhalb einer Liste erkannt werden
@@ -682,11 +712,11 @@ function im_row_key(string $area, array $v, bool $strict = false): ?string {
     if ($strict && ($v['id'] !== null || $area !== 'standorte')) return $v['id'] === null ? null : 'id|' . im_norm($v['id']) . ($area === 'pruefungen' ? '|' . ($v['_item'] ?? '') : '');
     $k = match ($area) {
         'personen' => [$v['vorname'], $v['nachname'], $v['geburtsdatum']],
-        'akte' => [$v['vorname'], $v['nachname'], $v['art'], $v['bezeichnung'], $v['von']],
+        'akte' => [$v['_person'] ?? $v['vorname'] . ' ' . $v['nachname'], $v['art'], $v['bezeichnung'], $v['von']],
         'standorte' => [implode('/', im_path((string) $v['pfad']))],
         'geraete' => $v['seriennummer'] ? [$v['seriennummer']] : [$v['name'], $v['standort']],
-        'pruefungen' => [$v['geraet'], $v['seriennummer'], $v['vorlage'], $v['datum']],
-        'maengel' => [$v['geraet'], $v['seriennummer'], $v['beschreibung']],
+        'pruefungen' => [$v['_item'] ?? $v['geraet'] . '|' . $v['seriennummer'], $v['vorlage'], $v['datum']],
+        'maengel' => [$v['_item'] ?? $v['geraet'] . '|' . $v['seriennummer'], $v['beschreibung']],
         'einsaetze' => [$v['datum'], $v['stichwort']],
         'fahrten' => [$v['fahrzeug'], $v['datum'], $v['km_start']],
         'termine' => [$v['datum'], $v['titel']],
@@ -701,12 +731,13 @@ function im_check_rows(string $area, array $rows, array $user): array {
     $seen = [];
     $unknown = [];
     $out = [];
+    $strict = im_has_id($area, $rows);
     foreach (array_values($rows) as $i => $row) {
         if (!is_array($row)) $row = [];
         $nr = (int) ($row['_zeile'] ?? $i + 1);
         unset($row['_zeile']);
         foreach (array_keys($row) as $k) if (!isset($cols[im_norm((string) $k)])) $unknown[(string) $k] = true;
-        $c = im_check_row($area, $row, $user) + ['nr' => $nr, 'raw' => $row];
+        $c = im_check_row($area, $row, $user, $strict) + ['nr' => $nr, 'raw' => $row];
         $key = im_row_key($area, $c['v'], $c['strict']);
         if ($key !== null && isset($seen[$key])) {
             $c['m'][] = ['warnung', "Steht schon in Zeile {$seen[$key]} dieser Liste."];
@@ -718,7 +749,9 @@ function im_check_rows(string $area, array $rows, array $user): array {
 }
 
 // Mit Treffer und Änderungen (Zuordnung über die ID) ergänzen, sonst neu; Fehler und schon Vorhandenes überspringen
-function im_default_action(string $state, ?int $match = null): string { return in_array($state, ['fehler', 'dublette'], true) ? 'ueberspringen' : ($match ? 'ergaenzen' : 'neu'); }
+function im_default_action(string $state, ?int $match = null, bool $suspect = false): string {
+    return in_array($state, ['fehler', 'dublette'], true) || $suspect ? 'ueberspringen' : ($match ? 'ergaenzen' : 'neu');
+}
 
 // ---------- Stapel ----------
 
@@ -744,10 +777,17 @@ function im_mcp_blocked(string $area, array $rows, array $user): array {
             $youth->execute([$v['vorname'], $v['nachname'], $adult]);
             $minor = (bool) $youth->fetchColumn();
         }
-        // Person über ihre Nummer (Personen-ID in der Akte, ID in der Kartei; bei der Akte auch die Person hinter der Eintrags-ID)
-        $pid = $area === 'akte' ? ($v['person_id'] ?? ($v['id'] !== null && ctype_digit($v['id']) ? db()->query('SELECT person_id FROM mb_entries WHERE id = ' . (int) $v['id'])->fetchColumn() : null))
-            : ($v['id'] !== null && ctype_digit($v['id']) ? (int) $v['id'] : null);
-        if (!$minor && $pid) {
+        // Personen über ihre Nummer: in der Kartei die ID; in der Akte die Personen-ID und die Person hinter der Eintrags-ID (und deren Art)
+        $pids = [];
+        if ($area === 'personen' && $v['id'] !== null && ctype_digit($v['id'])) $pids[] = (int) $v['id'];
+        if ($area === 'akte') {
+            if ($v['person_id']) $pids[] = $v['person_id'];
+            if ($v['id'] !== null && ctype_digit($v['id']) && ($e = db()->query('SELECT person_id, kind, fit FROM mb_entries WHERE id = ' . (int) $v['id'])->fetch())) {
+                $pids[] = (int) $e['person_id'];
+                if ($e['kind'] === 'g26' || $e['fit'] !== null) $minor = true; // Gesundheitsdaten: wie G 26 in der Zeile
+            }
+        }
+        foreach ($pids as $pid) if (!$minor) {
             $youthId->execute([$pid, $adult]);
             $minor = (bool) $youthId->fetchColumn();
         }
@@ -770,7 +810,7 @@ function im_create(string $area, string $title, string $source, array $rows, arr
         $id = (int) $db->lastInsertId();
         $q = $db->prepare('INSERT INTO im_rows (batch_id, nr, data, state, messages, match_id, action) VALUES (?, ?, ?, ?, ?, ?, ?)');
         foreach ($check['rows'] as $r) {
-            $q->execute([$id, $r['nr'], json_encode($r['raw'], JSON_UNESCAPED_UNICODE), $r['state'], json_encode($r['m'], JSON_UNESCAPED_UNICODE), $r['match'], im_default_action($r['state'], $r['match'])]);
+            $q->execute([$id, $r['nr'], json_encode($r['raw'], JSON_UNESCAPED_UNICODE), $r['state'], json_encode($r['m'], JSON_UNESCAPED_UNICODE), $r['match'], im_default_action($r['state'], $r['match'], $r['suspect'])]);
         }
         $db->commit();
     } catch (Throwable $e) {
@@ -815,7 +855,7 @@ function im_recheck(int $batch, array $user): void {
         $action = $r['action'];
         // Eigene Wahl bleibt, solange sie noch geht; Fehler werden immer übersprungen
         if ($c['state'] === 'fehler' || ($action === 'ergaenzen' && !$c['match'])) $action = 'ueberspringen';
-        elseif ($r['state'] !== $c['state'] || (int) $r['match_id'] !== (int) $c['match']) $action = im_default_action($c['state'], $c['match']);
+        elseif ($r['state'] !== $c['state'] || (int) $r['match_id'] !== (int) $c['match']) $action = im_default_action($c['state'], $c['match'], $c['suspect']);
         $q->execute([$c['state'], json_encode($c['m'], JSON_UNESCAPED_UNICODE), $c['match'], $action, $r['id']]);
     }
 }
@@ -932,6 +972,8 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
                 $f = ['person_id' => $v['_person'], 'kind' => $v['art']] + array_filter(['date_from' => $v['von'], 'date_to' => $v['bis'], 'place' => $v['ort'],
                     'fit' => $v['art'] === 'g26' ? $v['tauglich'] : null], fn($x) => $x !== null);
                 if ($v['bezeichnung'] !== null) $f += ['catalog_id' => $catalog, 'text' => $catalog ? '' : $v['bezeichnung']];
+                elseif (!isset(IM_CATALOG[$v['art']])) $f['catalog_id'] = null;
+                if ($v['art'] !== 'g26') $f['fit'] = null;
                 im_update('mb_entries', ['id' => $match], $f, $log);
                 return;
             }
@@ -943,7 +985,7 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
             $parts = im_path($v['pfad']);
             if ($action !== 'ergaenzen') { im_make_location($parts, $log, (string) $v['beschreibung']); return; }
             // umbenennen bzw. verschieben; fehlende Ebenen darüber kommen dazu
-            $f = ['parent_id' => count($parts) > 1 ? im_make_location(array_slice($parts, 0, -1), $log) : null, 'name' => mb_substr(end($parts), 0, 120)];
+            $f = !empty($v['_same_path']) ? [] : ['parent_id' => count($parts) > 1 ? im_make_location(array_slice($parts, 0, -1), $log) : null, 'name' => mb_substr(end($parts), 0, 120)];
             if ($v['beschreibung'] !== null) $f['description'] = $v['beschreibung'];
             im_update('gw_locations', ['id' => $match], $f, $log);
             return;
@@ -955,7 +997,7 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
                 $q->execute([$v['kategorie']]);
                 $f['category_id'] = (int) ($q->fetchColumn() ?: im_insert('gw_categories', ['name' => $v['kategorie']], $log));
             }
-            if ($v['standort'] !== null) $f['location_id'] = im_make_location(im_path($v['standort']), $log);
+            if ($v['standort'] !== null && empty($v['_same_location'])) $f['location_id'] = im_make_location(im_path($v['standort']), $log);
             $was = null;
             if ($action === 'ergaenzen') {
                 $q = $db->prepare('SELECT status FROM gw_items WHERE id = ?');
@@ -1076,12 +1118,19 @@ function im_apply(int $batch, array $user): array {
     $db->beginTransaction();
     try {
         $rows = im_rows($batch);
+        $strict = im_has_id($b['area'], array_column($rows, 'data'));
+        // Standorte von oben nach unten: wer eine Ebene umbenennt, nennt sie in den Pfaden darunter schon neu
+        if ($b['area'] === 'standorte') {
+            $cols = im_columns('standorte');
+            $depth = function (array $r) use ($cols) { foreach ($r['data'] as $k => $x) if (($cols[im_norm((string) $k)] ?? null) === 'pfad') return count(im_path((string) $x)); return 0; };
+            usort($rows, fn($a, $b) => [$depth($a), $a['nr']] <=> [$depth($b), $b['nr']]);
+        }
         $created = [];
         $done = $skipped = 0;
         $save = $db->prepare('UPDATE im_rows SET log = ?, state = ?, messages = ?, match_id = ? WHERE id = ?');
         foreach ($rows as $r) {
             if ($r['action'] === 'ueberspringen') { $skipped++; continue; }
-            $c = im_check_row($b['area'], $r['data'], $user);
+            $c = im_check_row($b['area'], $r['data'], $user, $strict);
             $new = $c['match'] && isset($created[IM_TABLES[$b['area']] . ':' . $c['match']]); // in diesem Stapel eben angelegt: doppelte Zeile
             if ($c['state'] === 'fehler' || $new || ($r['action'] === 'ergaenzen' && !$c['match'])) {
                 $c['m'][] = ['hinweis', $new ? 'Übersprungen: stand schon weiter oben in der Liste.' : 'Übersprungen: beim Übernehmen nicht mehr gültig.'];
@@ -1117,7 +1166,7 @@ function im_references(string $table): array {
     return $refs[$table] ?? [];
 }
 
-const IM_LABELS = ['mb_people' => 'Person', 'mb_entries' => 'Eintrag', 'mb_catalog' => 'Katalogeintrag', 'gw_locations' => 'Standort', 'gw_items' => 'Gerät',
+const IM_LABELS = ['ez_incident_vehicles' => 'Fahrzeug am Einsatz', 'mb_people' => 'Person', 'mb_entries' => 'Eintrag', 'mb_catalog' => 'Katalogeintrag', 'gw_locations' => 'Standort', 'gw_items' => 'Gerät',
     'gw_categories' => 'Kategorie', 'gw_inspections' => 'Prüfung', 'gw_defects' => 'Mangel', 'ez_incidents' => 'Einsatz', 'fz_trips' => 'Fahrt', 'tm_dates' => 'Termin'];
 
 // Nimmt einen übernommenen Stapel zurück. Gibt null zurück oder die Gründe, warum es nicht geht (dann bleibt alles, wie es ist).
@@ -1137,7 +1186,7 @@ function im_undo(int $batch, array $user): ?array {
             $label = (IM_LABELS[$t] ?? $t) . " aus Zeile {$op['nr']}";
             if (isset($op['weg'])) {
                 $f = $op['weg'];
-                $q = $db->prepare('INSERT IGNORE INTO ' . $t . ' (' . implode(', ', array_keys($f)) . ') VALUES (' . implode(', ', array_fill(0, count($f), '?')) . ')');
+                $q = $db->prepare('INSERT INTO ' . $t . ' (' . implode(', ', array_keys($f)) . ') VALUES (' . implode(', ', array_fill(0, count($f), '?')) . ')');
                 try { $q->execute(array_values($f)); } catch (PDOException) { $problems[] = "$label lässt sich nicht wiederherstellen."; }
             } elseif (!empty($op['neu'])) {
                 if (isset($op['k']['id'])) {
