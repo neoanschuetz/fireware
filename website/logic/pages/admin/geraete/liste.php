@@ -90,7 +90,7 @@ if ($item && $item['status'] !== 'ausgemustert') {
     if ($write) {
         $due = gw_due(null, $item['id']);
         if ($due) $tools[] = ['check', $due[0]['is_external'] ? 'Ergebnis eintragen' : 'Prüfen', "pruefung.php?geraet={$item['id']}&vorlage={$due[0]['template_id']}"];
-        $tools[] = ['file-pen', $due ? 'Andere Prüfung …' : 'Prüfung durchführen', "durchfuehren.php?geraet={$item['id']}", false, true];
+        $tools[] = ['file-pen', $due ? 'Andere Prüfung …' : 'Prüfen', "durchfuehren.php?geraet={$item['id']}", false, true];
         $tools[] = $item['holder_id'] ? ['back', 'Rücknahme', "../dokumente/rueckgabe.php?geraet={$item['id']}", false, true] : ['account', 'Ausgeben', "../dokumente/ausgabe.php?geraet={$item['id']}", false, true];
         $tools[] = ['edit', 'Bearbeiten', "geraet.php?id={$item['id']}&bearbeiten"];
     }
@@ -242,7 +242,9 @@ $code = gw_code('item', $item['id']);
 $q2 = $db->prepare('SELECT id, text, created_at, unready FROM gw_defects WHERE item_id = ? AND resolved_at IS NULL ORDER BY created_at DESC');
 $q2->execute([$item['id']]);
 $defects = $q2->fetchAll();
-$q2 = $db->prepare('SELECT id, number, version, template_name, performed_on, result FROM gw_inspections WHERE item_id = ? ORDER BY performed_on DESC, id DESC LIMIT 5');
+// Berichte, in denen das Gerät steht (mit seinem Befund dort), auch frühere Einzelprotokolle
+$q2 = $db->prepare("SELECT p.id, p.number, p.version, p.template_name, p.performed_on, IF(p.item_id IS NOT NULL, p.result, IF(x.state = 'nok', 'mangel', 'bestanden')) AS result FROM gw_inspection_items x
+    JOIN gw_inspections p ON p.id = x.inspection_id WHERE x.item_id = ? ORDER BY p.performed_on DESC, p.id DESC LIMIT 5");
 $q2->execute([$item['id']]);
 $protocols = $q2->fetchAll();
 $q2 = $db->prepare('SELECT id, name FROM gw_items WHERE predecessor_id = ?');
@@ -258,7 +260,7 @@ $predecessor = $item['predecessor_id'] ? gw_item($item['predecessor_id']) : null
     <p><?= gw_status_badge($item['status']) ?></p>
     <dl>
       <dt>Standort</dt><dd><?= $item['location_id'] ? '<a href="' . gw_explore($item['location_id'], $item['id']) . '">' . $h(gw_location_path($item['location_id'])) . '</a>' : '–' ?></dd>
-      <dt>Kategorie</dt><dd><?= $h($item['category'] ?? '–') ?></dd>
+      <dt>Gerätetyp</dt><dd><?= $h($item['category'] ?? '–') ?></dd>
 <?php if ($item['holder_id']): $holder = $db->query('SELECT first_name, last_name FROM mb_people WHERE id = ' . (int) $item['holder_id'])->fetch() ?>      <dt>Ausgegeben an</dt><dd><?= auth_can('personal') ? '<a href="../mitglieder/liste.php?id=' . $item['holder_id'] . '&amp;tab=dienst">' . $h("{$holder['first_name']} {$holder['last_name']}") . '</a>' : $h("{$holder['first_name']} {$holder['last_name']}") ?></dd>
 <?php endif ?>
 <?php if ($item['manufacturer'] !== ''): ?>      <dt>Hersteller</dt><dd><?= $h($item['manufacturer']) ?></dd>

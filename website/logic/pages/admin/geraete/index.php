@@ -1,13 +1,13 @@
 <?php
-// Übersicht der Anwendung Inventur. Gerätewart & Co.: Kennzahlen, jede führt zur Liste dahinter (Offene Prüfungen, Mängel, Geräte, Inventuren).
+// Übersicht der Anwendung Inventur. Gerätewart & Co.: Kennzahlen, jede führt zur Liste dahinter (Fällige Prüfungen, Mängel, Geräte, Inventuren).
 // Alle anderen: scannen, suchen, eigene Mängelmeldungen.
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
 $db = db();
 if (gw_full()) {
     gw_reminders();
-    $q = $db->prepare("SELECT COUNT(*) FROM gw_inspections WHERE (status = 'entwurf' AND inspector_id = ?) OR (status = 'geprueft' AND approver_id = ?)");
-    $q->execute([$user['id'], $user['id']]);
+    $q = $db->prepare("SELECT COUNT(*) FROM gw_inspections WHERE status = 'geprueft' AND approver_id = ?");
+    $q->execute([$user['id']]);
     $tasks = (int) $q->fetchColumn();
     $due = array_fill_keys(['overdue', 'never', 'soon'], 0);
     foreach (gw_due(gw_settings()['soon_days']) as $d) $due[gw_due_state($d['next_due'])]++;
@@ -19,7 +19,7 @@ if (gw_full()) {
     $models = gw_model_list();
     // Zahl, Bezeichnung, Ziel, Hervorheben (rot) wenn etwas zu tun ist
     $figures = [
-        [$tasks, $tasks === 1 ? 'Prüfung für dich zu bestätigen' : 'Prüfungen für dich zu bestätigen', 'faellig.php?gruppe=bestaetigen', $tasks > 0],
+        [$tasks, $tasks === 1 ? 'Prüfung für dich freizugeben' : 'Prüfungen für dich freizugeben', 'faellig.php?gruppe=freigeben', $tasks > 0],
         [$due['overdue'], 'Prüfungen überfällig', 'faellig.php?gruppe=overdue', $due['overdue'] > 0],
         [$due['soon'], 'Prüfungen in den nächsten ' . gw_settings()['soon_days'] . ' Tagen', 'faellig.php?gruppe=soon', false],
         [$due['never'], 'Prüfungen noch nie gemacht', 'faellig.php?gruppe=never', false],

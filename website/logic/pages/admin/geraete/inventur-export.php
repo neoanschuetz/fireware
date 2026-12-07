@@ -24,7 +24,7 @@ if (($_GET['format'] ?? 'pdf') === 'csv') {
     header("Content-Disposition: attachment; filename=\"$file.csv\"");
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF"); // damit Excel die Umlaute richtig liest
-    fputcsv($out, ['Ergebnis', 'Gerät', 'Code', 'Seriennummer', 'Kategorie', 'Standort laut App', 'Inventur', 'Begonnen', 'Abgeschlossen'], ';', '"', '');
+    fputcsv($out, ['Ergebnis', 'Gerät', 'Code', 'Seriennummer', 'Gerätetyp', 'Standort laut App', 'Inventur', 'Begonnen', 'Abgeschlossen'], ';', '"', '');
     foreach ($rows as $r) fputcsv($out, [$state($r), $r['name'], $r['code'] ?? '', $r['serial'], $r['category'] ?? '', gw_location_path($r['location_id']) ?: 'ohne Standort',
         $where, gw_date($inv['started_at'], true), $inv['finished_at'] ? gw_date($inv['finished_at'], true) : 'läuft noch'], ';', '"', '');
     exit;

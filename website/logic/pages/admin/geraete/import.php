@@ -78,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'impor
                         ->execute([trim($g['name']), $cat, $fach, trim((string) ($g['hersteller'] ?? '')), trim((string) ($g['seriennummer'] ?? '')), trim((string) ($g['notizen'] ?? ''))]);
                     $item = (int) $db->lastInsertId();
                     gw_assign_code('item', $item);
-                    gw_attach_templates($item);
+                    gw_sync_item($item);
                 }
             }
         }

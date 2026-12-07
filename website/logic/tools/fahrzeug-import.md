@@ -49,7 +49,7 @@ Felder:
 | `faecher[].name` | ja | Name des Fachs |
 | `faecher[].lage` | nein | Bereich auf dem Foto der Seite in Prozent (0–100): Rechteck `[x, y, Breite, Höhe]`, Punkt `[[x, y]]` oder Ecken `[[x, y], …]` (mindestens drei). Weglassen = noch nicht eingezeichnet. Lässt sich später im Explorer einzeichnen und anpassen. |
 | `geraete[].name` | ja | Gerätename |
-| `geraete[].kategorie` | nein | Kategorie; wird angelegt, falls neu. Prüfvorlagen der Kategorie gelten automatisch. |
+| `geraete[].kategorie` | nein | Gerätetyp; wird angelegt, falls neu. Prüfvorlagen für diesen Gerätetyp gelten automatisch. |
 | `geraete[].hersteller`, `seriennummer`, `notizen` | nein | Texte |
 | `geraete[].anzahl` | nein | so viele gleiche Geräte anlegen (Standard 1, höchstens 50) |
 
@@ -59,5 +59,5 @@ Felder:
 2. Nichts erfinden: Unbekannte Fächer oder Geräte weglassen; lieber eine leere Seite als falsche Beladung.
 3. Kategorien einheitlich benennen (Mehrzahl, deutsch): `Schläuche`, `Armaturen`, `Atemschutz`, `Leitern`,
    `Elektrische Geräte`, `Beleuchtung`, `Erste Hilfe`, `Werkzeug`, `Wasserführende Armaturen` …
-4. Elektrische und druckführende Geräte bekommen eine passende Kategorie, damit die richtigen (externen) Prüfungen greifen.
+4. Elektrische und druckführende Geräte bekommen einen passenden Gerätetyp (Feld `kategorie`), damit die richtigen (externen) Prüfungen greifen.
 5. Am Ende kurz auflisten, was unsicher war, damit der Gerätewart es am Fahrzeug nachprüft.

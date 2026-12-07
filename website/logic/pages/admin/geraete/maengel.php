@@ -108,7 +108,7 @@ if (!$item && !$general) {
             . '<button type="submit" name="action" value="' . ($sel['unready'] ? 'ready' : 'unready') . '" class="ghost">' . ($sel['unready'] ? 'Doch einsatzbereit' : 'Nicht einsatzbereit') . '</button></p></form>';
         $detail = ['title' => $sel['item'], 'back' => 'maengel.php' . ($keep ? "?$keep" : ''), 'html' => $html];
     }
-    $tools[] = ['alert', 'Offene Prüfungen', 'faellig.php'];
+    $tools[] = ['alert', 'Fällige Prüfungen', 'faellig.php'];
     $areaItems = [];
     foreach ($areas as $t => $n) $areaItems[] = [$t ? $locs[$t]['name'] : 'ohne Standort', "maengel.php?ort=$t", $t ? 'folder' : 'package', 'count' => $n, 'current' => $f === 'offen' && $area === $t];
     usort($areaItems, fn($a, $b) => strcasecmp($a[0], $b[0]));

@@ -22,7 +22,7 @@ $db = db();
 foreach (array_filter(array_map('trim', explode(";\n", file_get_contents(__DIR__ . '/testdaten-grunddaten.sql')))) as $sql) $db->exec($sql);
 
 if (in_array('--neu', $argv, true)) {
-    foreach (['ils_cases', 'gw_inventory_items', 'gw_inventories', 'gw_defects', 'gw_inspections', 'gw_item_templates', 'gw_templates', 'gw_codes'] as $t) $db->exec("DELETE FROM $t");
+    foreach (['ils_cases', 'gw_inventory_items', 'gw_inventories', 'gw_defects', 'gw_inspection_items', 'gw_inspections', 'gw_item_templates', 'gw_location_templates', 'gw_template_targets', 'gw_templates', 'gw_codes'] as $t) $db->exec("DELETE FROM $t");
     $db->exec('UPDATE gw_items SET predecessor_id = NULL');
     $db->exec('DELETE FROM gw_items');
     $db->exec('DELETE FROM gw_categories');
@@ -72,8 +72,9 @@ foreach ([
     ['Feuerlöscher Instandhaltung', 'Feuerlöscher', 24, 1, 'Sachkundiger nach DIN 14406', "Löschmittel und Treibmittel\nDruckbehälter äußerlich\nPlombe und Prüfplakette"],
     ['Verbandkasten Inhalt', 'Erste Hilfe', 6, 0, '', "Inhalt vollständig nach DIN 13164\nVerfallsdaten geprüft\nKasten unbeschädigt"],
 ] as [$name, $c, $months, $ext, $body, $points]) {
-    $db->prepare('INSERT INTO gw_templates (name, category_id, interval_months, is_external, external_body, points) VALUES (?, ?, ?, ?, ?, ?)')->execute([$name, $cat[$c], $months, $ext, $body, $points]);
+    $db->prepare('INSERT INTO gw_templates (name, interval_months, is_external, external_body, points) VALUES (?, ?, ?, ?, ?)')->execute([$name, $months, $ext, $body, $points]);
     $tpl[$c] = (int) $db->lastInsertId();
+    $db->prepare('INSERT INTO gw_template_targets (template_id, category_id) VALUES (?, ?)')->execute([$tpl[$c], $cat[$c]]); // gilt für diesen Gerätetyp
 }
 
 // Standorte und Geräte: [Art, Name, Lage [x,y,w,h] in % oder null, Unterorte, Geräte [Name, Kategorie, Anzahl, Hersteller]]
@@ -125,7 +126,7 @@ $add = function (?int $parent, array $node, int $sort) use (&$add, &$items, $db,
                 ->execute([$n > 1 ? "$iname Nr. $i" : $iname, $cat[$c], $id, $maker, $maker !== '' ? mb_strtoupper(mb_substr($maker, 0, 2)) . '-' . random_int(10000, 99999) : '']);
             $iid = (int) $db->lastInsertId();
             gw_assign_code('item', $iid);
-            gw_attach_templates($iid);
+            gw_sync_item($iid);
             $items[$iname][] = $iid;
         }
     }
@@ -153,6 +154,7 @@ $insp = function (int $item, string $cat, string $date, string $result, string $
         ->execute([$number, $version, $item, $t['id'], $t['name'], $date, $t['is_external'] ? $t['external_body'] : 'Georg Wagner', $result, json_encode($points, JSON_UNESCAPED_UNICODE),
             $result === 'bestanden' ? '' : 'Schlauch ausgesondert, Ersatz bestellt.', $correction, $status, $users['geraetewart'], $users['kommandant'],
             $status !== 'entwurf' ? "$date 18:30:00" : null, $status === 'freigegeben' ? date('Y-m-d H:i:s', strtotime("$date +2 days 19:00")) : null, $users['geraetewart']]);
+    if ($status !== 'entwurf') $db->prepare('INSERT INTO gw_inspection_items (inspection_id, item_id, state) VALUES (?, ?, ?)')->execute([$db->lastInsertId(), $item, $result === 'bestanden' ? 'ok' : 'nok']);
     return $number;
 };
 $d = fn($days) => date('Y-m-d', strtotime("$days days"));
@@ -191,7 +193,7 @@ $db->prepare("INSERT INTO gw_items (name, category_id, location_id, manufacturer
     ->execute([(int) $db->query("SELECT id FROM gw_locations WHERE name = 'G1'")->fetchColumn(), $old]);
 $new = (int) $db->lastInsertId();
 gw_assign_code('item', $new);
-gw_attach_templates($new);
+gw_sync_item($new);
 
 // Freie Vorrats-Codes
 for ($i = 0; $i < 6; $i++) gw_new_code();
@@ -371,8 +373,11 @@ foreach (['MTW' => ['3,8', '4,6', 40], 'TSF-W' => ['7,5', '5,7', 20]] as $short 
     $loc = $db->prepare('SELECT id FROM gw_locations WHERE name = ? AND parent_id IS NULL LIMIT 1');
     $loc->execute([$short]);
     if (!($loc = $loc->fetchColumn())) continue;
-    $db->prepare("INSERT INTO gw_templates (name, target, interval_months, points) VALUES (?, 'location', 12, ?)")->execute(["Jahresprüfung $short", $vehicleCheck($front, $rear)]);
-    $db->prepare('INSERT INTO gw_location_templates (location_id, template_id, next_due) VALUES (?, ?, ?)')->execute([$loc, $db->lastInsertId(), date('Y-m-d', strtotime("+$days days"))]);
+    $db->prepare('INSERT INTO gw_templates (name, interval_months, points) VALUES (?, 12, ?)')->execute(["Jahresprüfung $short", $vehicleCheck($front, $rear)]);
+    $tid = (int) $db->lastInsertId();
+    $db->prepare('INSERT INTO gw_template_targets (template_id, location_id) VALUES (?, ?)')->execute([$tid, $loc]);
+    gw_sync_template($tid);
+    $db->prepare('UPDATE gw_location_templates SET next_due = ? WHERE template_id = ?')->execute([date('Y-m-d', strtotime("+$days days")), $tid]);
 }
 $drivers = $db->query("SELECT id FROM mb_people WHERE division = 'aktiv' AND service_until IS NULL ORDER BY id LIMIT 6")->fetchAll(PDO::FETCH_COLUMN);
 $insI = $db->prepare('INSERT INTO ez_incidents (date, time, keyword, place, text, is_public) VALUES (?, ?, ?, ?, ?, ?)');

@@ -433,13 +433,13 @@ function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
             [$item, $problem] = im_find_item($v);
             if (!$item) { $err($problem); return null; }
             $v['_item'] = $item;
-            $q = $db->prepare("SELECT id FROM gw_templates WHERE name = ? AND target = 'item'"); // Standortprüfungen (samt Beladung) lassen sich nicht importieren
+            $q = $db->prepare('SELECT id FROM gw_templates WHERE name = ?');
             $q->execute([$v['vorlage']]);
             $tpl = $q->fetchColumn();
-            if ($tpl === false) { $err("Prüfvorlage „{$v['vorlage']}“ für Geräte gibt es nicht (Inventur › Prüfungen › Prüfvorlagen)."); return null; }
+            if ($tpl === false) { $err("Prüfvorlage „{$v['vorlage']}“ gibt es nicht (Inventur › Prüfungen › Prüfvorlagen)."); return null; }
             $v['_template'] = (int) $tpl;
             if ($v['datum'] > $today) $err('Das Prüfdatum liegt in der Zukunft.');
-            $q = $db->prepare('SELECT id FROM gw_inspections WHERE item_id = ? AND template_id <=> ? AND performed_on = ? LIMIT 1');
+            $q = $db->prepare('SELECT x.id FROM gw_inspections x JOIN gw_inspection_items ii ON ii.inspection_id = x.id WHERE ii.item_id = ? AND x.template_id <=> ? AND x.performed_on = ? LIMIT 1');
             $q->execute([$item, $v['_template'], $v['datum']]);
             return ($id = $q->fetchColumn()) === false ? null : (int) $id;
 
@@ -789,9 +789,9 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
             if ($v['ausgemustert']) $f += ['status' => 'ausgemustert', 'retired_at' => date('Y-m-d H:i:s')];
             if ($action === 'ergaenzen') im_update('gw_items', ['id' => $id = $match], $f, $log);
             else { $id = im_insert('gw_items', $f + ['notes' => ''], $log); im_code('item', $id, $log); }
-            // Prüfvorlagen der Kategorie (wie gw_attach_templates)
-            $q = $db->prepare('SELECT t.id FROM gw_items i JOIN gw_templates t ON t.category_id = i.category_id
-                WHERE i.id = ? AND NOT EXISTS (SELECT 1 FROM gw_item_templates x WHERE x.item_id = i.id AND x.template_id = t.id)');
+            // Prüfvorlagen, die für den Gerätetyp gelten (wie gw_sync_item)
+            $q = $db->prepare('SELECT DISTINCT t.template_id FROM gw_template_targets t JOIN gw_items i ON i.id = ? WHERE t.category_id = i.category_id
+                AND NOT EXISTS (SELECT 1 FROM gw_item_templates x WHERE x.item_id = i.id AND x.template_id = t.template_id)');
             $q->execute([$id]);
             foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $t) im_insert('gw_item_templates', ['item_id' => $id, 'template_id' => (int) $t], $log, 'item_id,template_id');
             return;
@@ -804,16 +804,22 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
             $q = $db->prepare('SELECT COALESCE(MAX(CAST(SUBSTRING(number, 8) AS UNSIGNED)), 0) + 1 FROM gw_inspections WHERE number LIKE ? FOR UPDATE');
             $q->execute(["P-$year-%"]);
             $number = sprintf('P-%s-%04d', $year, $q->fetchColumn());
-            im_insert('gw_inspections', ['number' => $number, 'item_id' => $v['_item'], 'template_id' => $v['_template'], 'template_name' => $tpl['name'],
+            $insp = im_insert('gw_inspections', ['number' => $number, 'item_id' => $v['_item'], 'template_id' => $v['_template'], 'template_name' => $tpl['name'],
                 'performed_on' => $v['datum'], 'performed_by' => (string) $v['pruefer'], 'result' => $v['ergebnis'], 'points' => '[]',
                 'notes' => trim(($v['bemerkung'] ?? '') . "\n(Aus Altdaten übernommen, ohne Prüfpunkte)"), 'status' => 'freigegeben',
                 'inspector_id' => $user['id'], 'approver_id' => $user['id'], 'inspector_confirmed_at' => date('Y-m-d H:i:s'), 'approved_at' => date('Y-m-d H:i:s'),
                 'created_by' => $user['id']], $log);
+            im_insert('gw_inspection_items', ['inspection_id' => $insp, 'item_id' => $v['_item'], 'state' => $v['ergebnis'] === 'bestanden' ? 'ok' : 'nok'], $log, 'inspection_id,item_id');
             $k = ['item_id' => $v['_item'], 'template_id' => $v['_template']];
             $q = $db->prepare('SELECT next_due FROM gw_item_templates WHERE item_id = ? AND template_id = ?');
             $q->execute(array_values($k));
             $due = $q->fetch();
-            if (!$due) { im_insert('gw_item_templates', $k, $log, 'item_id,template_id'); $due = ['next_due' => null]; }
+            if (!$due) {
+                // Gilt die Vorlage noch nicht für das Gerät, gilt sie ab jetzt für es einzeln („Gilt für“ der Vorlage)
+                im_insert('gw_template_targets', ['template_id' => $v['_template'], 'item_id' => $v['_item']], $log);
+                im_insert('gw_item_templates', $k, $log, 'item_id,template_id');
+                $due = ['next_due' => null];
+            }
             $next = date('Y-m-d', strtotime($v['datum'] . ' +' . $tpl['interval_months'] . ' months'));
             if ($due['next_due'] === null || $due['next_due'] < $next) im_update('gw_item_templates', $k, ['next_due' => $next, 'reminded' => null], $log);
             return;
@@ -985,7 +991,8 @@ function im_lookups(string $area, array $user): array {
         sort($out['standorte']);
     }
     if ($area === 'geraete') $out['kategorien'] = $db->query('SELECT name FROM gw_categories ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
-    if ($area === 'pruefungen') $out['pruefvorlagen'] = $db->query("SELECT t.name, t.interval_months AS intervall_monate, c.name AS kategorie FROM gw_templates t LEFT JOIN gw_categories c ON c.id = t.category_id WHERE t.target = 'item' ORDER BY t.name")->fetchAll();
+    if ($area === 'pruefungen') $out['pruefvorlagen'] = $db->query("SELECT t.name, t.interval_months AS intervall_monate, GROUP_CONCAT(c.name ORDER BY c.name SEPARATOR ', ') AS kategorie
+        FROM gw_templates t LEFT JOIN gw_template_targets x ON x.template_id = t.id LEFT JOIN gw_categories c ON c.id = x.category_id GROUP BY t.id ORDER BY t.name")->fetchAll();
     if (in_array($area, ['pruefungen', 'maengel'], true)) $out['geraete'] = array_map(fn($i) => array_filter(['name' => $i['name'], 'seriennummer' => $i['serial'], 'standort' => im_location_label($i['location_id'] ? (int) $i['location_id'] : null)]),
         $db->query("SELECT name, serial, location_id FROM gw_items WHERE status <> 'ausgemustert' ORDER BY name")->fetchAll());
     if (in_array($area, ['einsaetze', 'fahrten'], true)) $out['fahrzeuge'] = $db->query('SELECT short AS kurz, kind AS art, archived AS ausser_dienst FROM fz_vehicles ORDER BY archived, sort')->fetchAll();
@@ -1038,11 +1045,12 @@ function im_export_rows(string $area, array $user): array {
                 'seriennummer' => $i['serial'] ?: null, 'notizen' => $i['notes'] ?: null, 'ausgemustert' => $i['status'] === 'ausgemustert' ? 1 : 0],
                 $db->query('SELECT i.*, c.name AS kategorie FROM gw_items i LEFT JOIN gw_categories c ON c.id = i.category_id ORDER BY i.name')->fetchAll());
         case 'pruefungen':
+            // je Gerät eines fertigen Berichts eine Zeile, so lässt sich die Datei wieder importieren (Standortberichte nicht: die Beladung
+            // ist dort Teil der Fahrzeugprüfung, keine eigene Prüfung des Geräts)
             return array_map(fn($p) => ['geraet' => $p['item'], 'seriennummer' => $p['serial'] ?: null, 'standort' => $loc($p['location_id']), 'vorlage' => $p['template_name'],
-                'datum' => $p['performed_on'], 'ergebnis' => $p['result'], 'pruefer' => $p['performed_by'] ?: null, 'bemerkung' => $p['notes'] ?: null],
-                // nur Geräteprüfungen: so lässt sich die Datei wieder importieren (Standortprüfungen stehen in ihren Protokollen)
-                $db->query("SELECT x.*, i.name AS item, i.serial, i.location_id FROM gw_inspections x JOIN gw_items i ON i.id = x.item_id
-                    WHERE x.status = 'freigegeben' AND x.version = (SELECT MAX(y.version) FROM gw_inspections y WHERE y.number = x.number) ORDER BY x.performed_on, x.number")->fetchAll());
+                'datum' => $p['performed_on'], 'ergebnis' => $p['item_id'] ? $p['result'] : ($p['state'] === 'ok' ? 'bestanden' : 'mangel'), 'pruefer' => $p['performed_by'] ?: null, 'bemerkung' => $p['notes'] ?: null],
+                $db->query("SELECT x.*, i.name AS item, i.serial, i.location_id, ii.state FROM gw_inspections x JOIN gw_inspection_items ii ON ii.inspection_id = x.id JOIN gw_items i ON i.id = ii.item_id
+                    WHERE x.location_id IS NULL AND x.status = 'freigegeben' AND x.version = (SELECT MAX(y.version) FROM gw_inspections y WHERE y.number = x.number) ORDER BY x.performed_on, x.number")->fetchAll());
         case 'maengel':
             return array_map(fn($d) => ['geraet' => $d['item'], 'seriennummer' => $d['serial'] ?: null, 'standort' => $loc($d['location_id']), 'beschreibung' => $d['text'],
                 'nicht_einsatzbereit' => (int) $d['unready'], 'gemeldet_am' => substr($d['created_at'], 0, 10), 'behoben_am' => $d['resolved_at'] ? substr($d['resolved_at'], 0, 10) : null,

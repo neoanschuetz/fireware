@@ -9,7 +9,7 @@ date_default_timezone_set('Europe/Berlin');
 
 const GW_STATUS = ['ok' => 'Einsatzbereit', 'mangel' => 'Mangel gemeldet', 'defekt' => 'Nicht einsatzbereit', 'ausgemustert' => 'Ausgemustert'];
 const GW_RESULTS = ['bestanden' => 'Bestanden', 'mangel' => 'Mit Mängeln bestanden', 'nicht_bestanden' => 'Nicht bestanden'];
-const GW_STEPS = ['entwurf' => 'Entwurf', 'geprueft' => 'Vom Prüfer bestätigt', 'freigegeben' => 'Freigegeben'];
+const GW_STEPS = ['entwurf' => 'In Arbeit', 'geprueft' => 'Wartet auf Freigabe', 'freigegeben' => 'Fertig'];
 const GW_CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // ohne 0/O, 1/I/L: lesbar, wenn man den Code abtippen muss
 
 // Für jede Seite der App: Anmeldung und Berechtigung prüfen; 'maengel' dürfen alle Kameraden, 'geraete' nur Gerätewart & Co.
@@ -212,10 +212,56 @@ function gw_categories(): array {
     return db()->query('SELECT id, name FROM gw_categories ORDER BY name')->fetchAll(PDO::FETCH_KEY_PAIR);
 }
 
-// Vorlagen der Kategorie automatisch zuordnen (neues Gerät oder Kategorie geändert)
-function gw_attach_templates(int $item): void {
-    db()->prepare('INSERT IGNORE INTO gw_item_templates (item_id, template_id) SELECT i.id, t.id FROM gw_items i JOIN gw_templates t ON t.category_id = i.category_id WHERE i.id = ?')
-        ->execute([$item]);
+// ---------- Prüfvorlagen: „Gilt für“ ----------
+// Wofür eine Vorlage gilt, steht in gw_template_targets: Gerätetypen (Kategorien), einzelne Geräte und Standorte (samt Beladung),
+// beliebig gemischt. Die Fälligkeiten je Gerät bzw. Standort (gw_item_templates, gw_location_templates) gleichen gw_sync_template
+// und gw_sync_item daraus ab: Neues kommt dazu (noch nie geprüft), was nicht mehr gilt, fällt weg; vorhandene Fälligkeiten bleiben.
+const GW_TARGET_COLS = ['category' => 'category_id', 'item' => 'item_id', 'location' => 'location_id'];
+
+function gw_sync_template(int $tpl): void {
+    $db = db();
+    $applies = "(i.category_id IN (SELECT category_id FROM gw_template_targets WHERE template_id = ? AND category_id IS NOT NULL)
+        OR i.id IN (SELECT item_id FROM gw_template_targets WHERE template_id = ? AND item_id IS NOT NULL))";
+    $db->prepare("INSERT IGNORE INTO gw_item_templates (item_id, template_id) SELECT i.id, ? FROM gw_items i WHERE i.status <> 'ausgemustert' AND $applies")->execute([$tpl, $tpl, $tpl]);
+    $db->prepare("DELETE FROM gw_item_templates WHERE template_id = ? AND item_id NOT IN (SELECT i.id FROM gw_items i WHERE $applies)")->execute([$tpl, $tpl, $tpl]);
+    $db->prepare('INSERT IGNORE INTO gw_location_templates (location_id, template_id) SELECT location_id, template_id FROM gw_template_targets WHERE template_id = ? AND location_id IS NOT NULL')->execute([$tpl]);
+    $db->prepare('DELETE FROM gw_location_templates WHERE template_id = ? AND location_id NOT IN (SELECT location_id FROM gw_template_targets WHERE template_id = ? AND location_id IS NOT NULL)')->execute([$tpl, $tpl]);
+}
+
+// Ein Gerät neu angelegt, Gerätetyp geändert oder ersetzt: seine Prüfungen abgleichen
+function gw_sync_item(int $item): void {
+    $db = db();
+    $applies = 'SELECT t.template_id FROM gw_template_targets t JOIN gw_items i ON i.id = ? WHERE t.category_id = i.category_id OR t.item_id = i.id';
+    $db->prepare("INSERT IGNORE INTO gw_item_templates (item_id, template_id) SELECT ?, template_id FROM ($applies) x")->execute([$item, $item]);
+    $db->prepare("DELETE FROM gw_item_templates WHERE item_id = ? AND template_id NOT IN ($applies)")->execute([$item, $item]);
+}
+
+// Einen Eintrag zu „Gilt für“ hinzufügen ($kind: category, item, location) und abgleichen
+function gw_target_add(int $tpl, string $kind, int $id): void {
+    $col = GW_TARGET_COLS[$kind];
+    db()->prepare("INSERT IGNORE INTO gw_template_targets (template_id, $col) VALUES (?, ?)")->execute([$tpl, $id]);
+    gw_sync_template($tpl);
+}
+
+// „Gilt für“ aller (oder einer) Vorlage: [template_id => ['category' => [id => Name], 'item' => [id => Name], 'location' => [id => Weg]]]
+function gw_targets(?int $tpl = null): array {
+    $q = db()->prepare('SELECT t.template_id, t.category_id, t.item_id, t.location_id, c.name AS category, i.name AS item FROM gw_template_targets t
+        LEFT JOIN gw_categories c ON c.id = t.category_id LEFT JOIN gw_items i ON i.id = t.item_id' . ($tpl ? ' WHERE t.template_id = ?' : '') . ' ORDER BY c.name, i.name, t.id');
+    $q->execute($tpl ? [$tpl] : []);
+    $out = [];
+    foreach ($q->fetchAll() as $r) {
+        $out[$r['template_id']] ??= ['category' => [], 'item' => [], 'location' => []];
+        if ($r['category_id']) $out[$r['template_id']]['category'][(int) $r['category_id']] = $r['category'];
+        if ($r['item_id']) $out[$r['template_id']]['item'][(int) $r['item_id']] = $r['item'];
+        if ($r['location_id']) $out[$r['template_id']]['location'][(int) $r['location_id']] = gw_location_path((int) $r['location_id']);
+    }
+    return $tpl ? ($out[$tpl] ?? ['category' => [], 'item' => [], 'location' => []]) : $out;
+}
+
+// „Gilt für“ als kurzer Text, z. B. „Druckschlauch, Saugschlauch · 2 einzelne Geräte · TSF-W“
+function gw_targets_label(array $t): string {
+    return implode(' · ', array_filter([implode(', ', $t['category']), count($t['item']) === 1 ? reset($t['item']) : (count($t['item']) ? count($t['item']) . ' einzelne Geräte' : ''),
+        implode(', ', array_map(fn($p) => preg_replace('/^.* › /', '', $p), $t['location']))])) ?: 'gilt noch für nichts';
 }
 
 // Alle anstehenden Prüfungen aktiver Geräte und der Standorte; $within: nur fällig bis heute + so viele Tage (null = alle).
@@ -226,14 +272,14 @@ function gw_due(?int $within = null, ?int $item = null, ?int $place = null): arr
     $parts = $args = [];
     if ($place === null) {
         $sql = "SELECT it.item_id, NULL AS place_id, it.template_id, it.next_due, it.reminded, i.name AS item, i.location_id, i.status, $cols
-            FROM gw_item_templates it JOIN gw_items i ON i.id = it.item_id JOIN gw_templates t ON t.id = it.template_id WHERE i.status <> 'ausgemustert' AND t.target = 'item'";
+            FROM gw_item_templates it JOIN gw_items i ON i.id = it.item_id JOIN gw_templates t ON t.id = it.template_id WHERE i.status <> 'ausgemustert'";
         if ($within !== null) { $sql .= ' AND (it.next_due IS NULL OR it.next_due <= CURDATE() + INTERVAL ? DAY)'; $args[] = $within; }
         if ($item !== null) { $sql .= ' AND it.item_id = ?'; $args[] = $item; }
         $parts[] = $sql;
     }
     if ($item === null) {
         $sql = "SELECT NULL AS item_id, lt.location_id AS place_id, lt.template_id, lt.next_due, lt.reminded, l.name AS item, l.id AS location_id, 'ok' AS status, $cols
-            FROM gw_location_templates lt JOIN gw_locations l ON l.id = lt.location_id JOIN gw_templates t ON t.id = lt.template_id WHERE t.target = 'location'";
+            FROM gw_location_templates lt JOIN gw_locations l ON l.id = lt.location_id JOIN gw_templates t ON t.id = lt.template_id WHERE 1";
         if ($within !== null) { $sql .= ' AND (lt.next_due IS NULL OR lt.next_due <= CURDATE() + INTERVAL ? DAY)'; $args[] = $within; }
         if ($place !== null) { $sql .= ' AND lt.location_id = ?'; $args[] = $place; }
         $parts[] = $sql;
@@ -252,18 +298,31 @@ function gw_set_due(string $target, int $id, int $template, string $next, bool $
     else db()->prepare("UPDATE $table SET next_due = ?, reminded = NULL WHERE $col = ? AND template_id = ?")->execute([$next, $id, $template]);
 }
 
-// Prüfpunkte einer Vorlage, eine Zeile je Punkt: „# Bereifung“ ist eine Zwischenüberschrift, „Reifendruck vorne | Soll 3,8 bar“
-// ein Punkt mit Hinweis. Ergebnis: [['text' => …, 'hint' => …?], ['text' => …, 'head' => 1], …]
+// Prüfpunkte einer Vorlage aus Markdown, eine Zeile je Punkt: „## Bereifung“ (beliebig viele #) ist eine Zwischenüberschrift, jede andere
+// Zeile ein Punkt, mit oder ohne Listenzeichen („- “, „* “, „1. “, „- [ ] “), damit sich auch Zeilen aus Excel einfügen lassen.
+// *Kursives* oder _Kursives_ am Zeilenende ist ein Hinweis (z. B. Sollwert); „Text | Hinweis“ gilt weiter (frühere Schreibweise).
+// Ergebnis: [['text' => …, 'hint' => …?], ['text' => …, 'head' => 1], …]
 function gw_points(string $text): array {
     $out = [];
     foreach (preg_split('/\R/', $text) as $line) {
         $line = trim($line);
         if ($line === '') continue;
-        if (preg_match('/^#+\s+(.+)$/u', $line, $m)) { $out[] = ['text' => trim($m[1]), 'head' => 1]; continue; }
-        [$t, $hint] = array_map('trim', explode('|', $line, 2)) + [1 => ''];
-        if ($t !== '') $out[] = ['text' => $t] + ($hint !== '' ? ['hint' => $hint] : []);
+        if (preg_match('/^#+\s+(.+)$/u', $line, $m)) { $out[] = ['text' => trim(str_replace('**', '', $m[1])), 'head' => 1]; continue; }
+        if (preg_match('/^(?:[-*+]|\d+[.)])(?:\s*\[[ xX]\])?$/u', $line)) continue; // nur ein Listenzeichen
+        $line = preg_replace('/^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/u', '', $line);
+        $hint = '';
+        if (preg_match('/^(.*?\S)\s*(?:\*([^*]+)\*|_([^_]+)_)$/u', $line, $m)) [$line, $hint] = [$m[1], ($m[2] ?? '') !== '' ? $m[2] : $m[3]];
+        elseif (str_contains($line, '|')) [$line, $hint] = array_map('trim', explode('|', $line, 2));
+        $line = trim(str_replace('**', '', $line));
+        if ($line !== '') $out[] = ['text' => $line] + (trim($hint) !== '' ? ['hint' => trim($hint)] : []);
     }
     return $out;
+}
+
+// Eine Zeile eines Berichts für ein Gerät: Name, dazu Seriennummer und Standort als Hinweis
+function gw_item_row(array $i): array {
+    $hint = implode(' · ', array_filter([$i['serial'] !== '' ? 'Seriennr. ' . $i['serial'] : '', gw_location_path($i['location_id'])]));
+    return ['text' => $i['name'], 'item_id' => (int) $i['id']] + ($hint !== '' ? ['hint' => $hint] : []);
 }
 
 // Beladung eines Standorts als Prüfpunkte: Überschrift „Beladung“, dann je Fach (Weg ab dem Standort, z. B. „Links › G1“) die
