@@ -22,8 +22,11 @@ function im_areas(): array {
     if ($areas) return $areas;
     $club = ['aktiv' => 'Aktives Mitglied', 'foerdernd' => 'Förderndes Mitglied', 'ehren' => 'Ehrenmitglied'];
     $division = ['kinder' => 'Kinderfeuerwehr', 'jugend' => 'Jugendfeuerwehr', 'aktiv' => 'Aktiver Dienst', 'ehemalig' => 'Ehemalig'];
+    // ID aus dem Export: ist die Spalte da, ordnet sie zu (mit ID = dieser Datensatz, leer = neu), sonst die Namen wie bisher
+    $id = fn(string $what) => ['id' => ['ID', 'text', 40, 'hint' => "$what aus dem Export; leer = neu anlegen. Ohne diese Spalte wird über die Namen zugeordnet."]];
     $item = [
-        'geraet' => ['Gerät (Name)', 'text', 160, 'req' => true],
+        'geraet_id' => ['Geräte-ID', 'text', 12, 'hint' => 'QR-Code des Geräts (aus dem Export); gilt vor Name, Seriennummer und Standort'],
+        'geraet' => ['Gerät (Name)', 'text', 160, 'hint' => 'nötig ohne Geräte-ID'],
         'seriennummer' => ['Seriennummer', 'text', 120, 'hint' => 'eindeutigste Zuordnung zum Gerät'],
         'standort' => ['Standort des Geräts', 'text', 400, 'hint' => 'Pfad wie „TSF-W › G1“, nur nötig, wenn der Name mehrdeutig ist'],
     ];
@@ -31,7 +34,7 @@ function im_areas(): array {
         'personen' => [
             'name' => 'Personen', 'group' => 'Mitglieder', 'can' => ['mitglieder', 'personal'], 'merge' => true,
             'text' => 'Kartei: Stammdaten, Verein, Dienst. Vorhanden = gleicher Vor- und Nachname, Geburtsdatum passt; dann ergänzen oder überspringen.',
-            'fields' => [
+            'fields' => $id('Nummer der Person') + [
                 'vorname' => ['Vorname', 'text', 80, 'req' => true, 'col' => 'first_name'],
                 'nachname' => ['Nachname', 'text', 80, 'req' => true, 'col' => 'last_name'],
                 'geburtsdatum' => ['Geburtsdatum', 'date', 'col' => 'birth_date'],
@@ -60,11 +63,12 @@ function im_areas(): array {
             ],
         ],
         'akte' => [
-            'name' => 'Einträge der Akte', 'group' => 'Mitglieder', 'can' => ['mitglieder', 'personal'],
+            'name' => 'Einträge der Akte', 'group' => 'Mitglieder', 'can' => ['mitglieder', 'personal'], 'merge' => true,
             'text' => 'Lehrgänge, Dienstgrade, Funktionen, Ehrungen, Leistungsprüfungen, G 26, Belastungsübungen, Unterweisungen, Vereinsämter. Die Person muss schon in der Kartei stehen.',
-            'fields' => [
-                'vorname' => ['Vorname', 'text', 80, 'req' => true],
-                'nachname' => ['Nachname', 'text', 80, 'req' => true],
+            'fields' => $id('Nummer des Eintrags') + [
+                'person_id' => ['Personen-ID', 'int', 'hint' => 'Nummer der Person (aus dem Export); gilt vor den Namen'],
+                'vorname' => ['Vorname', 'text', 80, 'hint' => 'nötig ohne Personen-ID'],
+                'nachname' => ['Nachname', 'text', 80, 'hint' => 'nötig ohne Personen-ID'],
                 'geburtsdatum' => ['Geburtsdatum', 'date', 'hint' => 'nur zur Zuordnung bei gleichen Namen'],
                 'art' => ['Art', 'enum', [
                     'course' => 'Lehrgang', 'rank' => 'Dienstgrad', 'function' => 'Funktion', 'honor' => 'Ehrung', 'test' => 'Leistungsprüfung',
@@ -81,17 +85,17 @@ function im_areas(): array {
             ],
         ],
         'standorte' => [
-            'name' => 'Standorte', 'group' => 'Inventur', 'can' => ['geraete'],
-            'text' => 'Standorte als Pfad („Gerätehaus › Lager › Regal 1“). Fehlende Ebenen werden mit angelegt.',
-            'fields' => [
+            'name' => 'Standorte', 'group' => 'Inventur', 'can' => ['geraete'], 'merge' => true,
+            'text' => 'Standorte als Pfad („Gerätehaus › Lager › Regal 1“). Fehlende Ebenen werden mit angelegt. Mit ID (QR-Code) lässt sich ein Standort umbenennen oder verschieben.',
+            'fields' => $id('QR-Code des Standorts') + [
                 'pfad' => ['Pfad', 'text', 400, 'req' => true, 'hint' => 'Ebenen mit › oder > oder / trennen'],
                 'beschreibung' => ['Beschreibung', 'text', 80],
             ],
         ],
         'geraete' => [
             'name' => 'Geräte', 'group' => 'Inventur', 'can' => ['geraete'], 'merge' => true,
-            'text' => 'Geräte mit Kategorie und Standort; fehlende Kategorien und Standorte werden angelegt. Vorhanden = gleiche Seriennummer, ohne Seriennummer gleicher Name am selben Standort.',
-            'fields' => [
+            'text' => 'Geräte mit Gerätetyp und Standort; fehlende Gerätetypen und Standorte werden angelegt. Mit ID (QR-Code) wird genau dieses Gerät geändert, ohne ID neu angelegt; ohne ID-Spalte gilt: vorhanden = gleiche Seriennummer, ohne Seriennummer gleicher Name am selben Standort.',
+            'fields' => $id('QR-Code des Geräts') + [
                 'name' => ['Name', 'text', 160, 'req' => true, 'col' => 'name', 'cols' => ['Gerät']],
                 'kategorie' => ['Kategorie', 'text', 80, 'hint' => 'z. B. Atemschutz, Leitern; bestimmt die Prüfvorlagen'],
                 'standort' => ['Standort', 'text', 400, 'hint' => 'Pfad wie „TSF-W › G1“', 'cols' => ['Standort laut App']],
@@ -104,7 +108,7 @@ function im_areas(): array {
         'pruefungen' => [
             'name' => 'Prüfungen', 'group' => 'Inventur', 'can' => ['geraete'],
             'text' => 'Frühere Prüfungen als freigegebene Protokolle (ohne Prüfpunkte). Die Prüfvorlage muss es geben; die nächste Fälligkeit rechnet FIREWARE.',
-            'fields' => $item + [
+            'fields' => $id('Prüfnummer') + $item + [
                 'vorlage' => ['Prüfvorlage', 'text', 120, 'req' => true],
                 'datum' => ['Prüfdatum', 'date', 'req' => true],
                 'ergebnis' => ['Ergebnis', 'enum', ['bestanden' => 'Bestanden', 'mangel' => 'Mit Mängeln bestanden', 'nicht_bestanden' => 'Nicht bestanden'], 'req' => true,
@@ -114,9 +118,9 @@ function im_areas(): array {
             ],
         ],
         'maengel' => [
-            'name' => 'Mängel', 'group' => 'Inventur', 'can' => ['geraete'],
+            'name' => 'Mängel', 'group' => 'Inventur', 'can' => ['geraete'], 'merge' => true,
             'text' => 'Mängel an Geräten, offen oder behoben. Offene ändern den Zustand des Geräts.',
-            'fields' => $item + [
+            'fields' => $id('Nummer des Mangels') + $item + [
                 'beschreibung' => ['Beschreibung', 'long', 'req' => true],
                 'nicht_einsatzbereit' => ['Nicht einsatzbereit', 'bool'],
                 'gemeldet_am' => ['Gemeldet am', 'date'],
@@ -125,9 +129,9 @@ function im_areas(): array {
             ],
         ],
         'einsaetze' => [
-            'name' => 'Einsätze', 'group' => 'Feuerwehr', 'can' => ['einsaetze'],
+            'name' => 'Einsätze', 'group' => 'Feuerwehr', 'can' => ['einsaetze'], 'merge' => true,
             'text' => 'Einsätze mit Fahrzeugen. Vorhanden = gleiches Datum und Stichwort.',
-            'fields' => [
+            'fields' => $id('Nummer des Einsatzes') + [
                 'datum' => ['Datum', 'date', 'req' => true],
                 'uhrzeit' => ['Uhrzeit', 'time'],
                 'stichwort' => ['Stichwort', 'text', 120, 'req' => true],
@@ -138,9 +142,9 @@ function im_areas(): array {
             ],
         ],
         'fahrten' => [
-            'name' => 'Fahrtenbuch', 'group' => 'Feuerwehr', 'can' => ['fahrzeuge'],
+            'name' => 'Fahrtenbuch', 'group' => 'Feuerwehr', 'can' => ['fahrzeuge'], 'merge' => true,
             'text' => 'Fahrten je Fahrzeug. Fahrer wird in der Kartei gesucht; Einsatzfahrten werden dem Einsatz am selben Tag zugeordnet, wenn er eindeutig ist.',
-            'fields' => [
+            'fields' => $id('Nummer der Fahrt') + [
                 'fahrzeug' => ['Fahrzeug', 'text', 40, 'req' => true, 'hint' => 'Kurzbezeichnung, z. B. TSF-W'],
                 'datum' => ['Datum', 'date', 'req' => true],
                 'fahrer' => ['Fahrer', 'text', 160, 'hint' => '„Vorname Nachname“ oder „Nachname, Vorname“'],
@@ -152,9 +156,9 @@ function im_areas(): array {
             ],
         ],
         'termine' => [
-            'name' => 'Termine', 'group' => 'Verwaltung', 'can' => ['termine'],
+            'name' => 'Termine', 'group' => 'Verwaltung', 'can' => ['termine'], 'merge' => true,
             'text' => 'Übungen, Termine, Veranstaltungen. Vorhanden = gleiches Datum und gleicher Titel.',
-            'fields' => [
+            'fields' => $id('Nummer des Termins') + [
                 'datum' => ['Datum', 'date', 'req' => true],
                 'uhrzeit' => ['Uhrzeit', 'time'],
                 'titel' => ['Was', 'text', 160, 'req' => true],
@@ -342,6 +346,75 @@ function im_find_item(array $v): array {
     return [(int) $all[0]['id'], null];
 }
 
+// ---------- Zuordnung über die ID aus dem Export ----------
+// Hat die Datei eine Spalte „ID“, ordnet nur sie zu: mit ID genau dieser Datensatz (ergänzen), leer = neu anlegen, ohne Abgleich über Namen.
+// Geräte und Standorte haben ihren QR-Code als ID, Prüfungen ihre Prüfnummer, alles andere die Nummer in der Datenbank.
+
+function im_code_id(string $target, ?string $code): ?int {
+    if ($code === null) return null;
+    $q = db()->prepare('SELECT target_id FROM gw_codes WHERE code = ? AND target = ?');
+    $q->execute([strtoupper(trim($code)), $target]);
+    return ($id = $q->fetchColumn()) === false ? null : (int) $id;
+}
+
+// Arten der Akte, die der Benutzer sieht und einträgt (wie im Export)
+function im_akte_kinds(array $user): array {
+    return array_merge(im_has($user, 'mitglieder') ? IM_CLUB_KINDS : [], im_has($user, 'personal') ? ['course', 'rank', 'function', 'honor', 'test', 'g26', 'load_test', 'drill', 'driver'] : []);
+}
+
+// Datensatz zur ID, nur was der Benutzer auch exportieren könnte; null = gibt es nicht
+function im_find_id(string $area, string $id, array $user): ?int {
+    $num = ctype_digit($id) ? (int) $id : 0;
+    $one = function (string $sql, array $p): ?int { $q = db()->prepare($sql); $q->execute($p); return ($x = $q->fetchColumn()) === false ? null : (int) $x; };
+    $kinds = im_akte_kinds($user);
+    return match ($area) {
+        'personen' => $one('SELECT p.id FROM mb_people p WHERE ' . im_person_scope($user) . ' AND p.id = ?', [$num]),
+        'akte' => $kinds ? $one('SELECT e.id FROM mb_entries e JOIN mb_people p ON p.id = e.person_id WHERE ' . im_person_scope($user) . " AND e.kind IN ('" . implode("','", $kinds) . "') AND e.id = ?", [$num]) : null,
+        'standorte' => im_code_id('location', $id),
+        'geraete' => im_code_id('item', $id),
+        'pruefungen' => $one('SELECT id FROM gw_inspections WHERE number = ? AND location_id IS NULL ORDER BY version DESC LIMIT 1', [$id]),
+        'maengel' => $one('SELECT id FROM gw_defects WHERE id = ? AND item_id IS NOT NULL', [$num]),
+        'einsaetze' => $one('SELECT id FROM ez_incidents WHERE id = ?', [$num]),
+        'fahrten' => $one('SELECT id FROM fz_trips WHERE id = ?', [$num]),
+        'termine' => $one('SELECT id FROM tm_dates WHERE id = ?', [$num]),
+        default => null,
+    };
+}
+
+// Was „ergänzen“ an einem vorhandenen Datensatz ändern würde: die Bezeichnungen der Felder. Verglichen wird mit dem Export dieses
+// Datensatzes, in der Form der Datei; leere Zellen ändern nichts. Verweise (Person, Gerät, Fahrer, Fahrzeuge) über das, was sie meinen.
+function im_changes(string $area, array $v, int $id, array $user): array {
+    $cur = im_export_rows($area, $user, $id)[0] ?? null;
+    if (!$cur) return [];
+    $fields = im_areas()[$area]['fields'];
+    $out = [];
+    $ref = ['akte' => ['_person', ['person_id', 'vorname', 'nachname', 'geburtsdatum'], 'Person'], 'maengel' => ['_item', ['geraet_id', 'geraet', 'seriennummer', 'standort'], 'Gerät'],
+        'fahrten' => ['_driver', ['fahrer'], 'Fahrer'], 'einsaetze' => ['_vehicles', ['fahrzeuge'], 'Fahrzeuge']][$area] ?? null;
+    $skip = ['id'];
+    if ($area === 'fahrten') {
+        $skip[] = 'fahrzeug';
+        if ($v['_vehicle'] !== $cur['_vehicle']) $out[] = 'Fahrzeug';
+    }
+    if ($ref) {
+        $skip = array_merge($skip, $ref[1]);
+        $given = $area === 'fahrten' ? $v['fahrer'] !== null && $v['_driver'] : ($area === 'einsaetze' ? $v['fahrzeuge'] !== null : true);
+        $a = $v[$ref[0]] ?? null; $b = $cur[$ref[0]] ?? null;
+        if (is_array($a)) { $a = array_unique($a); sort($a); }
+        if ($given && $a != $b) $out[] = $ref[2];
+    }
+    // der gespeicherte Wert so, wie er aus der Datei zurückkäme (Leerraum, Datum, Auswahlwerte)
+    $same = fn(array $f, mixed $x) => im_format($f, im_value($f, im_format($f, $x), $problem));
+    foreach ($fields as $k => $f) {
+        if (in_array($k, $skip, true) || $v[$k] === null || !array_key_exists($k, $cur)) continue;
+        $a = im_format($f, $v[$k]);
+        $b = $same($f, $cur[$k]);
+        if ($k === 'pfad') { $a = implode(' › ', im_path($a)); $b = implode(' › ', im_path($b)); } // eigener Name: auch Groß-/Kleinschreibung zählt
+        if (in_array($k, ['standort', 'kategorie'], true)) { $a = im_norm(implode('/', im_path($a))); $b = im_norm(implode('/', im_path($b))); } // Verweise
+        if ($a !== $b) $out[] = $f[0];
+    }
+    return $out;
+}
+
 function im_vehicle(string $s): ?array {
     foreach (db()->query('SELECT id, slug, short FROM fz_vehicles ORDER BY archived, sort')->fetchAll() as $car) {
         if (im_norm($s) === im_norm($car['short']) || im_norm($s) === im_norm($car['slug'])) return $car;
@@ -364,15 +437,33 @@ function im_catalog_id(string $kind, string $name): ?int {
 // Je Bereich: prüft die schon umgewandelten Werte $v gegen den Bestand, ergänzt Zuordnungen (Schlüssel mit _), sammelt Meldungen
 // [Stufe fehler|warnung|hinweis, Text] und gibt die id des vorhandenen Datensatzes zurück (oder null).
 
-function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
+// $strict: die Datei hat eine Spalte „ID“, $byId ist der Datensatz dazu (null = neu anlegen); der Rückgabewert (Treffer über die Namen)
+// zählt dann nicht, außer bei Standorten ohne ID (ihr Pfad ist eindeutig).
+function im_check_area(string $area, array &$v, array $user, array &$m, bool $strict = false, ?int $byId = null): ?int {
     $db = db();
     $err = function (string $t) use (&$m) { $m[] = ['fehler', $t]; };
     $warn = function (string $t) use (&$m) { $m[] = ['warnung', $t]; };
     $note = function (string $t) use (&$m) { $m[] = ['hinweis', $t]; };
     $today = date('Y-m-d');
+    // Gerät zu Prüfung oder Mangel: die Geräte-ID gilt vor Name, Seriennummer und Standort
+    $findItem = function () use (&$v, $err, $warn, $db): ?int {
+        if ($v['geraet_id'] !== null) {
+            $id = im_code_id('item', $v['geraet_id']);
+            if (!$id) { $err("Geräte-ID „{$v['geraet_id']}“ gibt es nicht."); return null; }
+            $q = $db->prepare('SELECT name FROM gw_items WHERE id = ?');
+            $q->execute([$id]);
+            $name = (string) $q->fetchColumn();
+            if ($v['geraet'] !== null && im_norm($v['geraet']) !== im_norm($name)) $warn("Geräte-ID {$v['geraet_id']} ist „{$name}“, nicht „{$v['geraet']}“: es gilt die ID.");
+            return $id;
+        }
+        if ($v['geraet'] === null) { $err('Gerät fehlt (Name oder Geräte-ID).'); return null; }
+        [$item, $problem] = im_find_item($v);
+        if (!$item) $err($problem);
+        return $item;
+    };
     switch ($area) {
         case 'personen':
-            [$id, $problem] = im_find_person($v['vorname'], $v['nachname'], $v['geburtsdatum'] ?? null, $user);
+            [$id, $problem] = $strict ? [$byId, null] : im_find_person($v['vorname'], $v['nachname'], $v['geburtsdatum'] ?? null, $user);
             if ($problem) $warn($problem . ': wird neu angelegt, wenn nicht übersprungen');
             if (($v['dienstgrad'] ?? null) !== null && !im_catalog_id('rank', $v['dienstgrad'])) $note("Dienstgrad „{$v['dienstgrad']}“ kommt neu in den Katalog.");
             // Wie beim Anlegen in der Kartei: ohne Zugehörigkeit, die der Anlegende sieht, wäre die Person für ihn gleich wieder verschwunden
@@ -383,9 +474,20 @@ function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
         case 'akte':
             $kind = $v['art'];
             if (in_array($kind, IM_CLUB_KINDS, true) ? !im_has($user, 'mitglieder') : !im_has($user, 'personal')) { $err('Diese Art darfst du nicht eintragen.'); return null; }
-            [$person, $problem] = im_find_person($v['vorname'], $v['nachname'], $v['geburtsdatum'] ?? null, $user);
-            if ($problem) { $err($problem); return null; }
-            if (!$person) { $err("„{$v['vorname']} {$v['nachname']}“ steht nicht in der Kartei: zuerst die Personen importieren und übernehmen."); return null; }
+            if ($v['person_id'] !== null) {
+                $q = $db->prepare('SELECT p.id, p.first_name, p.last_name FROM mb_people p WHERE ' . im_person_scope($user) . ' AND p.id = ?');
+                $q->execute([$v['person_id']]);
+                $p = $q->fetch();
+                if (!$p) { $err("Eine Person mit der Nummer {$v['person_id']} gibt es nicht (oder du siehst sie nicht)."); return null; }
+                if (($v['vorname'] !== null && im_norm($v['vorname']) !== im_norm($p['first_name'])) || ($v['nachname'] !== null && im_norm($v['nachname']) !== im_norm($p['last_name'])))
+                    $warn("Personen-ID {$v['person_id']} ist „{$p['first_name']} {$p['last_name']}“: es gilt die ID.");
+                $person = (int) $p['id'];
+            } else {
+                if ($v['vorname'] === null || $v['nachname'] === null) { $err('Vor- und Nachname fehlen (oder die Personen-ID).'); return null; }
+                [$person, $problem] = im_find_person($v['vorname'], $v['nachname'], $v['geburtsdatum'] ?? null, $user);
+                if ($problem) { $err($problem); return null; }
+                if (!$person) { $err("„{$v['vorname']} {$v['nachname']}“ steht nicht in der Kartei: zuerst die Personen importieren und übernehmen."); return null; }
+            }
             $v['_person'] = $person;
             $v['_catalog'] = null;
             if (isset(IM_CATALOG[$kind])) {
@@ -403,6 +505,23 @@ function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
             $parts = im_path($v['pfad']);
             if (!$parts) { $err('Pfad ist leer.'); return null; }
             if (array_filter($parts, fn($p) => mb_strlen($p) > 120)) $err('Ein Name ist länger als 120 Zeichen.');
+            if ($byId) {
+                // Umbenennen oder verschieben: nicht in sich selbst, und keinen gleichnamigen daneben
+                [$parent, $missing] = im_find_location(array_slice($parts, 0, -1));
+                $up = $db->prepare('SELECT parent_id FROM gw_locations WHERE id = ?');
+                for ($x = $parent, $n = 0; $x && $n < 30; $n++) {
+                    if ($x === $byId) { $err('Ein Standort kann nicht in sich selbst liegen.'); return $byId; }
+                    $up->execute([$x]);
+                    $x = ($y = $up->fetchColumn()) ? (int) $y : null;
+                }
+                if ($missing) $note('Legt mit an: ' . implode(' › ', $missing));
+                else {
+                    $q = $db->prepare('SELECT 1 FROM gw_locations WHERE parent_id <=> ? AND name = ? AND id <> ?');
+                    $q->execute([$parent, end($parts), $byId]);
+                    if ($q->fetchColumn()) $err('„' . implode(' › ', $parts) . '“ gibt es schon als anderen Standort.');
+                }
+                return $byId;
+            }
             [$id, $missing] = im_find_location($parts);
             if (!$missing) return $id;
             if (count($missing) > 1) $note('Legt mit an: ' . implode(' › ', array_slice($missing, 0, -1)));
@@ -430,9 +549,14 @@ function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
             return ($id = $q->fetchColumn()) === false ? null : (int) $id;
 
         case 'pruefungen':
-            [$item, $problem] = im_find_item($v);
-            if (!$item) { $err($problem); return null; }
+            if (!($item = $findItem())) return null;
             $v['_item'] = $item;
+            if ($byId) {
+                $q = $db->prepare('SELECT 1 FROM gw_inspection_items WHERE inspection_id = ? AND item_id = ?');
+                $q->execute([$byId, $item]);
+                if (!$q->fetchColumn()) $err("Das Gerät steht nicht in der Prüfung {$v['id']}.");
+                else $note('Prüfungen sind freigegeben und werden beim Import nicht geändert.');
+            }
             $q = $db->prepare('SELECT id FROM gw_templates WHERE name = ?');
             $q->execute([$v['vorlage']]);
             $tpl = $q->fetchColumn();
@@ -444,8 +568,7 @@ function im_check_area(string $area, array &$v, array $user, array &$m): ?int {
             return ($id = $q->fetchColumn()) === false ? null : (int) $id;
 
         case 'maengel':
-            [$item, $problem] = im_find_item($v);
-            if (!$item) { $err($problem); return null; }
+            if (!($item = $findItem())) return null;
             $v['_item'] = $item;
             if (($v['behoben_am'] ?? null) && ($v['gemeldet_am'] ?? null) && $v['behoben_am'] < $v['gemeldet_am']) $err('Behoben vor dem Melden?');
             if (($v['behebung'] ?? null) && !($v['behoben_am'] ?? null)) $warn('„Wie behoben“ ohne „Behoben am“: der Mangel bleibt offen.');
@@ -517,9 +640,11 @@ function im_check_row(string $area, array $row, array $user): array {
     $cols = im_columns($area);
     $v = array_fill_keys(array_keys($fields), null);
     $m = $bad = [];
+    $strict = false; // Spalte „ID“ da: nur sie ordnet zu
     foreach ($row as $k => $raw) {
         $key = $cols[im_norm((string) $k)] ?? null;
         if ($key === null) continue;
+        if ($key === 'id') $strict = true;
         $v[$key] = im_value($fields[$key], $raw, $problem);
         if ($problem) $bad[$key] = true;
         if ($key === 'standort' && is_string($v[$key]) && im_norm($v[$key]) === 'ohnestandort') $v[$key] = null; // so steht es im Inventur-Export
@@ -530,17 +655,31 @@ function im_check_row(string $area, array $row, array $user): array {
         if (isset($f['can']) && $v[$k] !== null && !im_has($user, $f['can'])) $m[] = ['fehler', "{$f[0]}: darfst du nicht eintragen."];
     }
     $match = null;
-    if (!array_filter($m, fn($x) => $x[0] === 'fehler')) {
-        $checkUser = $area === 'fahrten' ? im_driver_user() : $user;
-        $match = im_check_area($area, $v, $checkUser, $m);
+    $changes = [];
+    $failed = function () use (&$m): bool { return (bool) array_filter($m, fn($x) => $x[0] === 'fehler'); };
+    if (!$failed()) {
+        $byId = $strict && $v['id'] !== null ? im_find_id($area, $v['id'], $user) : null;
+        if ($strict && $v['id'] !== null && !$byId) $m[] = ['fehler', "ID „{$v['id']}“ gibt es nicht" . ($area === 'personen' || $area === 'akte' ? ' (oder du siehst den Datensatz nicht)' : '') . '. Für einen neuen Datensatz die ID leer lassen.'];
+        else {
+            $checkUser = $area === 'fahrten' ? im_driver_user() : $user;
+            $found = im_check_area($area, $v, $checkUser, $m, $strict, $byId);
+            $match = !$strict || ($area === 'standorte' && $v['id'] === null) ? $found : $byId;
+            // Mit ID: geändert wird, was abweicht; ist nichts anders, ist die Zeile „schon vorhanden“
+            if ($strict && $match && !$failed() && !empty(im_areas()[$area]['merge'])) {
+                $changes = im_changes($area, $v, $match, $checkUser);
+                if ($changes) $m[] = ['hinweis', 'Ändert: ' . implode(', ', $changes) . '.'];
+            }
+        }
     }
     $levels = array_column($m, 0);
-    $state = in_array('fehler', $levels, true) ? 'fehler' : ($match ? 'dublette' : (in_array('warnung', $levels, true) ? 'warnung' : 'ok'));
-    return ['v' => $v, 'm' => $m, 'match' => $match, 'state' => $state];
+    $state = in_array('fehler', $levels, true) ? 'fehler' : ($match && !$changes ? 'dublette' : (in_array('warnung', $levels, true) ? 'warnung' : 'ok'));
+    return ['v' => $v, 'm' => $m, 'match' => $match, 'state' => $state, 'strict' => $strict];
 }
 
 // Schlüssel, an dem doppelte Zeilen innerhalb einer Liste erkannt werden
-function im_row_key(string $area, array $v): ?string {
+function im_row_key(string $area, array $v, bool $strict = false): ?string {
+    // Mit Spalte „ID“: doppelt ist dieselbe ID (bei Prüfungen dasselbe Gerät im selben Bericht); ohne ID ist jede Zeile neu
+    if ($strict && ($v['id'] !== null || $area !== 'standorte')) return $v['id'] === null ? null : 'id|' . im_norm($v['id']) . ($area === 'pruefungen' ? '|' . ($v['_item'] ?? '') : '');
     $k = match ($area) {
         'personen' => [$v['vorname'], $v['nachname'], $v['geburtsdatum']],
         'akte' => [$v['vorname'], $v['nachname'], $v['art'], $v['bezeichnung'], $v['von']],
@@ -568,17 +707,18 @@ function im_check_rows(string $area, array $rows, array $user): array {
         unset($row['_zeile']);
         foreach (array_keys($row) as $k) if (!isset($cols[im_norm((string) $k)])) $unknown[(string) $k] = true;
         $c = im_check_row($area, $row, $user) + ['nr' => $nr, 'raw' => $row];
-        $key = im_row_key($area, $c['v']);
+        $key = im_row_key($area, $c['v'], $c['strict']);
         if ($key !== null && isset($seen[$key])) {
             $c['m'][] = ['warnung', "Steht schon in Zeile {$seen[$key]} dieser Liste."];
             if ($c['state'] !== 'fehler') $c['state'] = 'dublette'; // „Schon vorhanden“: wird übersprungen (im_default_action), wie beim Übernehmen
-        } elseif ($key !== null) $seen[$key] = $nr;
+        } elseif ($key !== null && $c['state'] !== 'fehler') $seen[$key] = $nr;
         $out[] = $c;
     }
     return ['rows' => $out, 'unknown' => array_keys($unknown)];
 }
 
-function im_default_action(string $state): string { return in_array($state, ['fehler', 'dublette'], true) ? 'ueberspringen' : 'neu'; }
+// Mit Treffer und Änderungen (Zuordnung über die ID) ergänzen, sonst neu; Fehler und schon Vorhandenes überspringen
+function im_default_action(string $state, ?int $match = null): string { return in_array($state, ['fehler', 'dublette'], true) ? 'ueberspringen' : ($match ? 'ergaenzen' : 'neu'); }
 
 // ---------- Stapel ----------
 
@@ -595,6 +735,7 @@ function im_mcp_blocked(string $area, array $rows, array $user): array {
     if (!in_array($area, ['personen', 'akte'], true)) return [];
     $adult = date('Y-m-d', strtotime('-18 years'));
     $youth = db()->prepare("SELECT 1 FROM mb_people WHERE first_name = ? AND last_name = ? AND (division IN ('kinder', 'jugend') OR birth_date > ?) LIMIT 1");
+    $youthId = db()->prepare("SELECT 1 FROM mb_people WHERE id = ? AND (division IN ('kinder', 'jugend') OR birth_date > ?)");
     $out = [];
     foreach (im_check_rows($area, $rows, $user)['rows'] as $r) {
         $v = $r['v'];
@@ -602,6 +743,13 @@ function im_mcp_blocked(string $area, array $rows, array $user): array {
         if (!$minor && $area === 'akte' && $v['vorname'] !== null && $v['nachname'] !== null) {
             $youth->execute([$v['vorname'], $v['nachname'], $adult]);
             $minor = (bool) $youth->fetchColumn();
+        }
+        // Person über ihre Nummer (Personen-ID in der Akte, ID in der Kartei; bei der Akte auch die Person hinter der Eintrags-ID)
+        $pid = $area === 'akte' ? ($v['person_id'] ?? ($v['id'] !== null && ctype_digit($v['id']) ? db()->query('SELECT person_id FROM mb_entries WHERE id = ' . (int) $v['id'])->fetchColumn() : null))
+            : ($v['id'] !== null && ctype_digit($v['id']) ? (int) $v['id'] : null);
+        if (!$minor && $pid) {
+            $youthId->execute([$pid, $adult]);
+            $minor = (bool) $youthId->fetchColumn();
         }
         if ($minor || ($area === 'akte' && ($v['art'] === 'g26' || ($v['tauglich'] ?? null) !== null))) $out[] = $r['nr'];
     }
@@ -622,7 +770,7 @@ function im_create(string $area, string $title, string $source, array $rows, arr
         $id = (int) $db->lastInsertId();
         $q = $db->prepare('INSERT INTO im_rows (batch_id, nr, data, state, messages, match_id, action) VALUES (?, ?, ?, ?, ?, ?, ?)');
         foreach ($check['rows'] as $r) {
-            $q->execute([$id, $r['nr'], json_encode($r['raw'], JSON_UNESCAPED_UNICODE), $r['state'], json_encode($r['m'], JSON_UNESCAPED_UNICODE), $r['match'], im_default_action($r['state'])]);
+            $q->execute([$id, $r['nr'], json_encode($r['raw'], JSON_UNESCAPED_UNICODE), $r['state'], json_encode($r['m'], JSON_UNESCAPED_UNICODE), $r['match'], im_default_action($r['state'], $r['match'])]);
         }
         $db->commit();
     } catch (Throwable $e) {
@@ -667,7 +815,7 @@ function im_recheck(int $batch, array $user): void {
         $action = $r['action'];
         // Eigene Wahl bleibt, solange sie noch geht; Fehler werden immer übersprungen
         if ($c['state'] === 'fehler' || ($action === 'ergaenzen' && !$c['match'])) $action = 'ueberspringen';
-        elseif ($r['state'] !== $c['state']) $action = im_default_action($c['state']);
+        elseif ($r['state'] !== $c['state'] || (int) $r['match_id'] !== (int) $c['match']) $action = im_default_action($c['state'], $c['match']);
         $q->execute([$c['state'], json_encode($c['m'], JSON_UNESCAPED_UNICODE), $c['match'], $action, $r['id']]);
     }
 }
@@ -712,6 +860,16 @@ function im_update(string $table, array $k, array $f, array &$log): void {
     if (!$diff) return;
     db()->prepare("UPDATE $table SET " . implode(', ', array_map(fn($c) => "$c = ?", array_keys($diff))) . " WHERE $where")->execute([...array_values($diff), ...array_values($k)]);
     $log[] = ['t' => $table, 'k' => $k, 'vorher' => array_intersect_key($old, $diff), 'nachher' => $diff];
+}
+
+// Löscht eine Zeile; Rückgängig legt sie wieder an
+function im_delete(string $table, array $k, array &$log): void {
+    $where = implode(' AND ', array_map(fn($c) => "$c = ?", array_keys($k)));
+    $q = db()->prepare("SELECT * FROM $table WHERE $where FOR UPDATE");
+    $q->execute(array_values($k));
+    if (!($old = $q->fetch())) return;
+    db()->prepare("DELETE FROM $table WHERE $where")->execute(array_values($k));
+    $log[] = ['t' => $table, 'k' => $k, 'weg' => $old];
 }
 
 function im_code(string $target, int $id, array &$log): void {
@@ -770,12 +928,24 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
                 $catalog = im_catalog_id(IM_CATALOG[$v['art']], $v['bezeichnung']) // in diesem Stapel schon angelegt
                     ?? im_insert('mb_catalog', ['kind' => IM_CATALOG[$v['art']], 'name' => $v['bezeichnung'], 'sort' => 999], $log);
             }
+            if ($action === 'ergaenzen') {
+                $f = ['person_id' => $v['_person'], 'kind' => $v['art']] + array_filter(['date_from' => $v['von'], 'date_to' => $v['bis'], 'place' => $v['ort'],
+                    'fit' => $v['art'] === 'g26' ? $v['tauglich'] : null], fn($x) => $x !== null);
+                if ($v['bezeichnung'] !== null) $f += ['catalog_id' => $catalog, 'text' => $catalog ? '' : $v['bezeichnung']];
+                im_update('mb_entries', ['id' => $match], $f, $log);
+                return;
+            }
             im_insert('mb_entries', ['person_id' => $v['_person'], 'kind' => $v['art'], 'catalog_id' => $catalog, 'text' => $catalog ? '' : (string) $v['bezeichnung'],
                 'date_from' => $v['von'], 'date_to' => $v['bis'], 'place' => (string) $v['ort'], 'fit' => $v['art'] === 'g26' ? ($v['tauglich'] ?? 1) : null], $log);
             return;
 
         case 'standorte':
-            im_make_location(im_path($v['pfad']), $log, (string) $v['beschreibung']);
+            $parts = im_path($v['pfad']);
+            if ($action !== 'ergaenzen') { im_make_location($parts, $log, (string) $v['beschreibung']); return; }
+            // umbenennen bzw. verschieben; fehlende Ebenen darüber kommen dazu
+            $f = ['parent_id' => count($parts) > 1 ? im_make_location(array_slice($parts, 0, -1), $log) : null, 'name' => mb_substr(end($parts), 0, 120)];
+            if ($v['beschreibung'] !== null) $f['description'] = $v['beschreibung'];
+            im_update('gw_locations', ['id' => $match], $f, $log);
             return;
 
         case 'geraete':
@@ -786,9 +956,17 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
                 $f['category_id'] = (int) ($q->fetchColumn() ?: im_insert('gw_categories', ['name' => $v['kategorie']], $log));
             }
             if ($v['standort'] !== null) $f['location_id'] = im_make_location(im_path($v['standort']), $log);
-            if ($v['ausgemustert']) $f += ['status' => 'ausgemustert', 'retired_at' => date('Y-m-d H:i:s')];
+            $was = null;
+            if ($action === 'ergaenzen') {
+                $q = $db->prepare('SELECT status FROM gw_items WHERE id = ?');
+                $q->execute([$match]);
+                $was = $q->fetchColumn();
+            }
+            if ($v['ausgemustert'] && $was !== 'ausgemustert') $f += ['status' => 'ausgemustert', 'retired_at' => date('Y-m-d H:i:s')];
+            if ($v['ausgemustert'] === 0 && $was === 'ausgemustert') $f += ['status' => 'ok', 'retired_at' => null]; // wieder in Gebrauch; Zustand aus den Mängeln unten
             if ($action === 'ergaenzen') im_update('gw_items', ['id' => $id = $match], $f, $log);
             else { $id = im_insert('gw_items', $f + ['notes' => ''], $log); im_code('item', $id, $log); }
+            if (($f['status'] ?? null) === 'ok') im_refresh_item($id, $log);
             // Prüfvorlagen, die für den Gerätetyp gelten (wie gw_sync_item)
             $q = $db->prepare('SELECT DISTINCT t.template_id FROM gw_template_targets t JOIN gw_items i ON i.id = ? WHERE t.category_id = i.category_id
                 AND NOT EXISTS (SELECT 1 FROM gw_item_templates x WHERE x.item_id = i.id AND x.template_id = t.template_id)');
@@ -825,6 +1003,19 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
             return;
 
         case 'maengel':
+            if ($action === 'ergaenzen') {
+                $q = $db->prepare('SELECT item_id, created_at, resolved_at, resolved_by FROM gw_defects WHERE id = ?');
+                $q->execute([$match]);
+                $old = $q->fetch();
+                $f = ['item_id' => $v['_item'], 'text' => $v['beschreibung']];
+                if ($v['nicht_einsatzbereit'] !== null) $f['unready'] = $v['nicht_einsatzbereit'];
+                if ($v['gemeldet_am'] && $v['gemeldet_am'] !== substr($old['created_at'], 0, 10)) $f['created_at'] = $v['gemeldet_am'] . ' 12:00:00';
+                if ($v['behoben_am'] && $v['behoben_am'] !== substr((string) $old['resolved_at'], 0, 10)) $f += ['resolved_at' => $v['behoben_am'] . ' 12:00:00', 'resolved_by' => $old['resolved_by'] ?? $user['id']];
+                if ($v['behebung'] !== null) $f['resolution'] = $v['behebung'];
+                im_update('gw_defects', ['id' => $match], $f, $log);
+                foreach (array_unique([(int) $old['item_id'], $v['_item']]) as $i) if ($i) im_refresh_item($i, $log);
+                return;
+            }
             $f = ['item_id' => $v['_item'], 'reported_by' => $user['id'], 'text' => $v['beschreibung'], 'unready' => (int) ($v['nicht_einsatzbereit'] ?? 0)];
             if ($v['gemeldet_am']) $f['created_at'] = $v['gemeldet_am'] . ' 12:00:00';
             if ($v['behoben_am']) $f += ['resolved_at' => $v['behoben_am'] . ' 12:00:00', 'resolved_by' => $user['id'], 'resolution' => (string) $v['behebung']];
@@ -833,17 +1024,42 @@ function im_apply_row(string $area, array $v, string $action, ?int $match, array
             return;
 
         case 'einsaetze':
+            if ($action === 'ergaenzen') {
+                im_update('ez_incidents', ['id' => $match], ['date' => $v['datum'], 'keyword' => $v['stichwort']] + array_filter(['time' => $v['uhrzeit'], 'place' => $v['ort'],
+                    'text' => $v['bericht'], 'is_public' => $v['oeffentlich']], fn($x) => $x !== null), $log);
+                if ($v['fahrzeuge'] !== null) {
+                    $q = $db->prepare('SELECT vehicle_id FROM ez_incident_vehicles WHERE incident_id = ?');
+                    $q->execute([$match]);
+                    $had = array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN));
+                    foreach (array_diff($had, $v['_vehicles']) as $car) im_delete('ez_incident_vehicles', ['incident_id' => $match, 'vehicle_id' => $car], $log);
+                    foreach (array_unique(array_diff($v['_vehicles'], $had)) as $car) im_insert('ez_incident_vehicles', ['incident_id' => $match, 'vehicle_id' => $car], $log, 'incident_id,vehicle_id');
+                }
+                return;
+            }
             $id = im_insert('ez_incidents', ['date' => $v['datum'], 'time' => $v['uhrzeit'], 'keyword' => $v['stichwort'], 'place' => (string) $v['ort'],
                 'text' => (string) $v['bericht'], 'is_public' => (int) ($v['oeffentlich'] ?? 0), 'created_by' => $user['id']], $log);
             foreach (array_unique($v['_vehicles']) as $car) im_insert('ez_incident_vehicles', ['incident_id' => $id, 'vehicle_id' => $car], $log, 'incident_id,vehicle_id');
             return;
 
         case 'fahrten':
+            if ($action === 'ergaenzen') {
+                $f = ['vehicle_id' => $v['_vehicle'], 'date' => $v['datum'], 'purpose' => $v['anlass'], 'reason' => $v['begruendung'], 'km_start' => $v['km_start'], 'km_end' => $v['km_ende']];
+                if ($v['_driver']) $f['driver_id'] = $v['_driver'];
+                if ($v['anlass'] !== 'einsatz') $f['incident_id'] = null;
+                elseif ($v['_incident']) $f['incident_id'] = $v['_incident'];
+                im_update('fz_trips', ['id' => $match], $f, $log);
+                return;
+            }
             im_insert('fz_trips', ['vehicle_id' => $v['_vehicle'], 'date' => $v['datum'], 'driver_id' => $v['_driver'], 'purpose' => $v['anlass'], 'reason' => $v['begruendung'],
                 'km_start' => $v['km_start'], 'km_end' => $v['km_ende'], 'incident_id' => $v['_incident'], 'created_by' => $user['id']], $log);
             return;
 
         case 'termine':
+            if ($action === 'ergaenzen') {
+                im_update('tm_dates', ['id' => $match], ['date' => $v['datum'], 'title' => $v['titel']] + array_filter(['time' => $v['uhrzeit'], 'place' => $v['ort'], 'note' => $v['notiz'],
+                    'kind' => $v['art'], 'is_public' => $v['oeffentlich']], fn($x) => $x !== null), $log);
+                return;
+            }
             im_insert('tm_dates', ['date' => $v['datum'], 'time' => $v['uhrzeit'], 'title' => $v['titel'], 'place' => (string) $v['ort'], 'note' => (string) $v['notiz'],
                 'kind' => $v['art'] ?? 'feuerwehr', 'is_public' => (int) ($v['oeffentlich'] ?? 1), 'created_by' => $user['id']], $log);
             return;
@@ -919,7 +1135,11 @@ function im_undo(int $batch, array $user): ?array {
             $t = $op['t'];
             $where = implode(' AND ', array_map(fn($c) => "$c = ?", array_keys($op['k'])));
             $label = (IM_LABELS[$t] ?? $t) . " aus Zeile {$op['nr']}";
-            if (!empty($op['neu'])) {
+            if (isset($op['weg'])) {
+                $f = $op['weg'];
+                $q = $db->prepare('INSERT IGNORE INTO ' . $t . ' (' . implode(', ', array_keys($f)) . ') VALUES (' . implode(', ', array_fill(0, count($f), '?')) . ')');
+                try { $q->execute(array_values($f)); } catch (PDOException) { $problems[] = "$label lässt sich nicht wiederherstellen."; }
+            } elseif (!empty($op['neu'])) {
                 if (isset($op['k']['id'])) {
                     foreach (im_references($t) as [$rt, $rc]) {
                         if ($rt === 'gw_item_templates') continue; // fällt mit dem Gerät (Prüfvorlagen der Kategorie)
@@ -993,8 +1213,8 @@ function im_lookups(string $area, array $user): array {
     if ($area === 'geraete') $out['kategorien'] = $db->query('SELECT name FROM gw_categories ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
     if ($area === 'pruefungen') $out['pruefvorlagen'] = $db->query("SELECT t.name, t.interval_months AS intervall_monate, GROUP_CONCAT(c.name ORDER BY c.name SEPARATOR ', ') AS kategorie
         FROM gw_templates t LEFT JOIN gw_template_targets x ON x.template_id = t.id LEFT JOIN gw_categories c ON c.id = x.category_id GROUP BY t.id ORDER BY t.name")->fetchAll();
-    if (in_array($area, ['pruefungen', 'maengel'], true)) $out['geraete'] = array_map(fn($i) => array_filter(['name' => $i['name'], 'seriennummer' => $i['serial'], 'standort' => im_location_label($i['location_id'] ? (int) $i['location_id'] : null)]),
-        $db->query("SELECT name, serial, location_id FROM gw_items WHERE status <> 'ausgemustert' ORDER BY name")->fetchAll());
+    if (in_array($area, ['pruefungen', 'maengel'], true)) $out['geraete'] = array_map(fn($i) => array_filter(['geraet_id' => $i['code'], 'name' => $i['name'], 'seriennummer' => $i['serial'], 'standort' => im_location_label($i['location_id'] ? (int) $i['location_id'] : null)]),
+        $db->query("SELECT name, serial, location_id, (SELECT MIN(gc.code) FROM gw_codes gc WHERE gc.target = 'item' AND gc.target_id = gw_items.id) AS code FROM gw_items WHERE status <> 'ausgemustert' ORDER BY name")->fetchAll());
     if (in_array($area, ['einsaetze', 'fahrten'], true)) $out['fahrzeuge'] = $db->query('SELECT short AS kurz, kind AS art, archived AS ausser_dienst FROM fz_vehicles ORDER BY archived, sort')->fetchAll();
     if ($area === 'akte') foreach (IM_CATALOG as $kind => $cat) {
         $q = $db->prepare('SELECT name, short FROM mb_catalog WHERE kind = ? ORDER BY sort, name');
@@ -1014,62 +1234,67 @@ function im_lookups(string $area, array $user): array {
 // Format: CSV mit Semikolon, UTF-8 mit BOM (wie mitglieder/export.php), erste Zeile = Bezeichnungen der Felder, Datum TT.MM.JJJJ,
 // Auswahlwerte als Bezeichnung, ja/nein. Ein Export lässt sich unverändert wieder einlesen (dann ist alles „schon vorhanden“).
 
-// Die Datensätze eines Bereichs in Feldschlüsseln, nur was der Benutzer sehen darf
-function im_export_rows(string $area, array $user): array {
+// Die Datensätze eines Bereichs in Feldschlüsseln, nur was der Benutzer sehen darf. $only: nur dieser Datensatz (für im_changes).
+// Felder mit „_“ (die Nummer und Verweise in der Datenbank) kommen nicht in die Datei.
+function im_export_rows(string $area, array $user, ?int $only = null): array {
     $db = db();
     $scope = im_person_scope($user);
     $loc = fn($id) => $id ? im_location_label((int) $id) : null;
+    $w = fn(string $col) => $only === null ? '' : " AND $col = " . (int) $only;
+    $code = fn(string $target, string $col) => "(SELECT MIN(gc.code) FROM gw_codes gc WHERE gc.target = '$target' AND gc.target_id = $col)";
     switch ($area) {
         case 'personen':
             $ranks = [];
-            foreach ($db->query("SELECT e.person_id, c.name FROM mb_entries e JOIN mb_catalog c ON c.id = e.catalog_id WHERE e.kind = 'rank' ORDER BY e.date_from IS NULL, e.date_from, e.id") as $r) $ranks[$r['person_id']] = $r['name'];
+            foreach ($db->query("SELECT e.person_id, c.name FROM mb_entries e JOIN mb_catalog c ON c.id = e.catalog_id WHERE e.kind = 'rank'{$w('e.person_id')} ORDER BY e.date_from IS NULL, e.date_from, e.id") as $r) $ranks[$r['person_id']] = $r['name'];
             $out = [];
-            foreach ($db->query("SELECT p.* FROM mb_people p WHERE $scope ORDER BY p.last_name, p.first_name") as $p) {
-                $row = [];
+            foreach ($db->query("SELECT p.* FROM mb_people p WHERE $scope{$w('p.id')} ORDER BY p.last_name, p.first_name") as $p) {
+                $row = ['_id' => (int) $p['id'], 'id' => $p['id']];
                 foreach (im_areas()['personen']['fields'] as $k => $f) if (isset($f['col'])) $row[$k] = $p[$f['col']] === '' ? null : $p[$f['col']];
                 $out[] = $row + ['dienstgrad' => $ranks[$p['id']] ?? null];
             }
             return $out;
         case 'akte':
-            $kinds = array_merge(im_has($user, 'mitglieder') ? IM_CLUB_KINDS : [], im_has($user, 'personal') ? ['course', 'rank', 'function', 'honor', 'test', 'g26', 'load_test', 'drill', 'driver'] : []);
+            $kinds = im_akte_kinds($user);
             if (!$kinds) return [];
-            return $db->query("SELECT p.first_name AS vorname, p.last_name AS nachname, p.birth_date AS geburtsdatum, e.kind AS art, COALESCE(c.name, NULLIF(e.text, '')) AS bezeichnung,
-                e.date_from AS von, e.date_to AS bis, NULLIF(e.place, '') AS ort, e.fit AS tauglich
+            return array_map(fn($r) => ['_id' => (int) $r['id'], '_person' => (int) $r['person_id']] + $r, $db->query("SELECT e.id, e.person_id, p.first_name AS vorname, p.last_name AS nachname, p.birth_date AS geburtsdatum,
+                e.kind AS art, COALESCE(c.name, NULLIF(e.text, '')) AS bezeichnung, e.date_from AS von, e.date_to AS bis, NULLIF(e.place, '') AS ort, e.fit AS tauglich
                 FROM mb_entries e JOIN mb_people p ON p.id = e.person_id LEFT JOIN mb_catalog c ON c.id = e.catalog_id
-                WHERE $scope AND e.kind IN ('" . implode("','", $kinds) . "') ORDER BY p.last_name, p.first_name, e.kind, e.date_from")->fetchAll();
+                WHERE $scope AND e.kind IN ('" . implode("','", $kinds) . "'){$w('e.id')} ORDER BY p.last_name, p.first_name, e.kind, e.date_from")->fetchAll());
         case 'standorte':
-            return array_map(fn($l) => ['pfad' => im_location_label((int) $l['id']), 'beschreibung' => $l['description'] ?: null],
-                $db->query('SELECT id, description FROM gw_locations ORDER BY parent_id IS NOT NULL, sort, name')->fetchAll());
+            return array_map(fn($l) => ['_id' => (int) $l['id'], 'id' => $l['code'], 'pfad' => im_location_label((int) $l['id']), 'beschreibung' => $l['description'] ?: null],
+                $db->query("SELECT l.id, l.description, {$code('location', 'l.id')} AS code FROM gw_locations l WHERE 1{$w('l.id')} ORDER BY l.parent_id IS NOT NULL, l.sort, l.name")->fetchAll());
         case 'geraete':
-            return array_map(fn($i) => ['name' => $i['name'], 'kategorie' => $i['kategorie'], 'standort' => $loc($i['location_id']), 'hersteller' => $i['manufacturer'] ?: null,
+            return array_map(fn($i) => ['_id' => (int) $i['id'], 'id' => $i['code'], 'name' => $i['name'], 'kategorie' => $i['kategorie'], 'standort' => $loc($i['location_id']), 'hersteller' => $i['manufacturer'] ?: null,
                 'seriennummer' => $i['serial'] ?: null, 'notizen' => $i['notes'] ?: null, 'ausgemustert' => $i['status'] === 'ausgemustert' ? 1 : 0],
-                $db->query('SELECT i.*, c.name AS kategorie FROM gw_items i LEFT JOIN gw_categories c ON c.id = i.category_id ORDER BY i.name')->fetchAll());
+                $db->query("SELECT i.*, c.name AS kategorie, {$code('item', 'i.id')} AS code FROM gw_items i LEFT JOIN gw_categories c ON c.id = i.category_id WHERE 1{$w('i.id')} ORDER BY i.name")->fetchAll());
         case 'pruefungen':
             // je Gerät eines fertigen Berichts eine Zeile, so lässt sich die Datei wieder importieren (Standortberichte nicht: die Beladung
             // ist dort Teil der Fahrzeugprüfung, keine eigene Prüfung des Geräts)
-            return array_map(fn($p) => ['geraet' => $p['item'], 'seriennummer' => $p['serial'] ?: null, 'standort' => $loc($p['location_id']), 'vorlage' => $p['template_name'],
+            return array_map(fn($p) => ['_id' => (int) $p['id'], 'id' => $p['number'], '_item' => (int) $p['item_id_'], 'geraet_id' => $p['code'], 'geraet' => $p['item'], 'seriennummer' => $p['serial'] ?: null, 'standort' => $loc($p['location_id']), 'vorlage' => $p['template_name'],
                 'datum' => $p['performed_on'], 'ergebnis' => $p['item_id'] ? $p['result'] : ($p['state'] === 'ok' ? 'bestanden' : 'mangel'), 'pruefer' => $p['performed_by'] ?: null, 'bemerkung' => $p['notes'] ?: null],
-                $db->query("SELECT x.*, i.name AS item, i.serial, i.location_id, ii.state FROM gw_inspections x JOIN gw_inspection_items ii ON ii.inspection_id = x.id JOIN gw_items i ON i.id = ii.item_id
-                    WHERE x.location_id IS NULL AND x.status = 'freigegeben' AND x.version = (SELECT MAX(y.version) FROM gw_inspections y WHERE y.number = x.number) ORDER BY x.performed_on, x.number")->fetchAll());
+                $db->query("SELECT x.*, i.id AS item_id_, i.name AS item, i.serial, i.location_id, ii.state, {$code('item', 'i.id')} AS code FROM gw_inspections x
+                    JOIN gw_inspection_items ii ON ii.inspection_id = x.id JOIN gw_items i ON i.id = ii.item_id
+                    WHERE x.location_id IS NULL AND x.status = 'freigegeben'{$w('x.id')} AND x.version = (SELECT MAX(y.version) FROM gw_inspections y WHERE y.number = x.number) ORDER BY x.performed_on, x.number")->fetchAll());
         case 'maengel':
-            return array_map(fn($d) => ['geraet' => $d['item'], 'seriennummer' => $d['serial'] ?: null, 'standort' => $loc($d['location_id']), 'beschreibung' => $d['text'],
+            return array_map(fn($d) => ['_id' => (int) $d['id'], 'id' => $d['id'], '_item' => (int) $d['item_id'], 'geraet_id' => $d['code'], 'geraet' => $d['item'], 'seriennummer' => $d['serial'] ?: null, 'standort' => $loc($d['location_id']), 'beschreibung' => $d['text'],
                 'nicht_einsatzbereit' => (int) $d['unready'], 'gemeldet_am' => substr($d['created_at'], 0, 10), 'behoben_am' => $d['resolved_at'] ? substr($d['resolved_at'], 0, 10) : null,
                 'behebung' => $d['resolution'] ?: null],
-                $db->query('SELECT d.*, i.name AS item, i.serial, i.location_id FROM gw_defects d JOIN gw_items i ON i.id = d.item_id ORDER BY d.created_at')->fetchAll());
+                $db->query("SELECT d.*, i.name AS item, i.serial, i.location_id, {$code('item', 'i.id')} AS code FROM gw_defects d JOIN gw_items i ON i.id = d.item_id WHERE 1{$w('d.id')} ORDER BY d.created_at")->fetchAll());
         case 'einsaetze':
-            return array_map(fn($e) => ['datum' => $e['date'], 'uhrzeit' => $e['time'], 'stichwort' => $e['keyword'], 'ort' => $e['place'] ?: null, 'bericht' => $e['text'] ?: null,
+            return array_map(fn($e) => ['_id' => (int) $e['id'], 'id' => $e['id'], '_vehicles' => $e['car_ids'] ? array_map('intval', explode(',', $e['car_ids'])) : [], 'datum' => $e['date'], 'uhrzeit' => $e['time'], 'stichwort' => $e['keyword'], 'ort' => $e['place'] ?: null, 'bericht' => $e['text'] ?: null,
                 'oeffentlich' => (int) $e['is_public'], 'fahrzeuge' => $e['cars']],
-                $db->query('SELECT e.*, (SELECT GROUP_CONCAT(v.short ORDER BY v.sort SEPARATOR \', \') FROM ez_incident_vehicles iv JOIN fz_vehicles v ON v.id = iv.vehicle_id WHERE iv.incident_id = e.id) AS cars
-                    FROM ez_incidents e ORDER BY e.date, e.time')->fetchAll());
+                $db->query("SELECT e.*, (SELECT GROUP_CONCAT(v.short ORDER BY v.sort SEPARATOR ', ') FROM ez_incident_vehicles iv JOIN fz_vehicles v ON v.id = iv.vehicle_id WHERE iv.incident_id = e.id) AS cars,
+                    (SELECT GROUP_CONCAT(iv.vehicle_id ORDER BY iv.vehicle_id) FROM ez_incident_vehicles iv WHERE iv.incident_id = e.id) AS car_ids
+                    FROM ez_incidents e WHERE 1{$w('e.id')} ORDER BY e.date, e.time")->fetchAll());
         case 'fahrten':
-            return array_map(fn($t) => ['fahrzeug' => $t['short'], 'datum' => $t['date'], 'fahrer' => $t['driver'], 'anlass' => $t['purpose'], 'begruendung' => $t['reason'],
+            return array_map(fn($t) => ['_id' => (int) $t['id'], 'id' => $t['id'], '_driver' => $t['driver_id'] ? (int) $t['driver_id'] : null, '_vehicle' => (int) $t['vehicle_id'], 'fahrzeug' => $t['short'], 'datum' => $t['date'], 'fahrer' => $t['driver'], 'anlass' => $t['purpose'], 'begruendung' => $t['reason'],
                 'km_start' => (int) $t['km_start'], 'km_ende' => (int) $t['km_end']],
                 $db->query("SELECT t.*, v.short, CONCAT(p.first_name, ' ', p.last_name) AS driver FROM fz_trips t JOIN fz_vehicles v ON v.id = t.vehicle_id
-                    LEFT JOIN mb_people p ON p.id = t.driver_id ORDER BY v.sort, t.date, t.km_start")->fetchAll());
+                    LEFT JOIN mb_people p ON p.id = t.driver_id WHERE 1{$w('t.id')} ORDER BY v.sort, t.date, t.km_start")->fetchAll());
         case 'termine':
-            return array_map(fn($d) => ['datum' => $d['date'], 'uhrzeit' => $d['time'], 'titel' => $d['title'], 'ort' => $d['place'] ?: null, 'notiz' => $d['note'] ?: null,
+            return array_map(fn($d) => ['_id' => (int) $d['id'], 'id' => $d['id'], 'datum' => $d['date'], 'uhrzeit' => $d['time'], 'titel' => $d['title'], 'ort' => $d['place'] ?: null, 'notiz' => $d['note'] ?: null,
                 'art' => $d['kind'], 'oeffentlich' => (int) $d['is_public']],
-                $db->query('SELECT * FROM tm_dates ORDER BY date, time')->fetchAll());
+                $db->query("SELECT * FROM tm_dates WHERE 1{$w('id')} ORDER BY date, time")->fetchAll());
     }
     return [];
 }

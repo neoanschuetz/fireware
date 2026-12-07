@@ -92,7 +92,10 @@ if (isset($_GET['neu'])) {
         . '<label>Titel<input name="title" maxlength="160" value="' . $h($_POST['title'] ?? '') . '" placeholder="z. B. Mitgliederliste 2019"><small>Leer = Dateiname.</small></label>'
         . '<p><button type="submit" class="cta">Als Stapel anlegen</button></p>'
         . '<p class="muted">Noch nichts wird übernommen: Der Stapel lässt sich erst ansehen und dann übernehmen.</p></form>'
-        . '<h2>Format</h2><p class="muted">Spalten und Schreibweise wie im Export: Datum TT.MM.JJJJ, Auswahlwerte als Text, ja/nein. Leere Vorlage oder vorhandene Daten:</p><ul class="mini">';
+        . '<h2>Format</h2><p class="muted">Spalten und Schreibweise wie im Export: Datum TT.MM.JJJJ, Auswahlwerte als Text, ja/nein.</p>'
+        . '<p class="muted">Zugeordnet wird über die Spalte <strong>ID</strong>: Zeilen mit ID ändern genau diesen Datensatz (leere Zellen ändern nichts), Zeilen ohne ID werden neu angelegt. '
+        . 'Also: exportieren, in Excel ändern oder Zeilen ohne ID anfügen, wieder einlesen. Fehlt die Spalte ID ganz (alte Listen), wird wie bisher über Namen zugeordnet.</p>'
+        . '<p class="muted">Leere Vorlage oder vorhandene Daten:</p><ul class="mini">';
     foreach ($mine as $k => $a) echo '<li><span>' . $h($a['group'] . ': ' . $a['name']) . '</span><span><a href="index.php?vorlage=' . $h($k) . '">Vorlage</a> · <a href="index.php?export=' . $h($k) . '">Export</a></span></li>';
     echo '</ul>';
     require __DIR__ . '/../../../footer.php';
@@ -197,22 +200,18 @@ if ($rowSel) {
     // Vorhandener Datensatz, wenn er sich ergänzen lässt: zum Vergleich daneben
     $match = $check['match'] ?? $rowSel['match_id'];
     $existing = null;
-    if ($match && !empty(im_areas()[$area]['merge'])) {
-        $q = $db->prepare('SELECT * FROM ' . IM_TABLES[$area] . ' WHERE id = ?');
-        $q->execute([$match]);
-        $existing = $q->fetch() ?: null;
-    }
+    if ($match && !empty(im_areas()[$area]['merge'])) $existing = im_export_rows($area, $area === 'fahrten' ? im_driver_user() : $user, (int) $match)[0] ?? null;
     $given = $val($rowSel['data']);
     $html .= '<h2>Werte</h2><dl>';
     foreach ($fields as $k => $f) {
         $shownVal = $check ? im_format($f, $check['v'][$k]) : ($given[$k] ?? '');
-        $old = $existing && isset($f['col']) ? im_format($f, $existing[$f['col']] === '' ? null : $existing[$f['col']]) : null;
+        $old = $existing && array_key_exists($k, $existing) && $k !== 'id' ? im_format($f, $existing[$k]) : null;
         if ($shownVal === '') continue; // leere Zellen ändern beim Ergänzen nichts
         $html .= '<dt>' . $h($f[0]) . '</dt><dd>' . ($shownVal !== '' ? nl2br($h($shownVal)) : '<span class="muted">–</span>')
             . ($old !== null && $old !== $shownVal ? '<br><small class="muted">vorhanden: ' . $h($old !== '' ? $old : '–') . '</small>' : '') . '</dd>';
     }
     $html .= '</dl>';
-    if ($match) $html .= '<p class="muted">Schon vorhanden in FIREWARE' . ($existing ? '; „ergänzen“ übernimmt die Werte aus der Datei, wo sie abweichen.' : '.') . '</p>';
+    if ($match) $html .= '<p class="muted">' . (!empty($check['strict']) ? 'Über die ID zugeordnet' : 'Schon vorhanden in FIREWARE') . ($existing ? '; „ergänzen“ übernimmt die Werte aus der Datei, wo sie abweichen (leere Zellen ändern nichts).' : '.') . '</p>';
     if ($open) {
         $state = $check['state'];
         $choices = ['ueberspringen' => IM_ACTIONS['ueberspringen']];
