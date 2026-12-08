@@ -25,6 +25,7 @@ if ($sel) {
     $id = (int) $sel['id'];
     if ($canWrite) $tools[] = ['edit', 'Bearbeiten', "einsatz.php?id=$id", false, true];
     $tools[] = ['print', 'Einsatzbericht (PDF)', "pdf.php?id=$id", true];
+    if (auth_can('karte')) $tools[] = ['pin', 'Auf der Karte', "../karte/index.php?einsatz=$id"]; // Einsatzansicht: Löschwasser, Gefahren usw. am Einsatzort
     if ($canWrite && auth_can_write('galerie')) $tools[] = ['image', 'Bilder hinzufügen', "../galerie/waehlen.php?einsatz=$id", false, true];
     if (dc_can_edit('einsatz', $id)) $tools[] = ['plus', 'Dokument', "../dokumente/bearbeiten.php?neu&einsatz=$id&zurueck=einsatz", false, true];
     $cars = $sel['vehicle_ids'] ? $db->query('SELECT short FROM fz_vehicles WHERE id IN (' . implode(',', $sel['vehicle_ids']) . ') ORDER BY sort')->fetchAll(PDO::FETCH_COLUMN) : [];

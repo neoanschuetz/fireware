@@ -12,20 +12,21 @@ return (function (): array {
 $apps = [
     // Feuerwehr: Einsätze ('einsaetze'), Fahrzeuge als Mittelpunkt (Übersicht, Fahrtenbuch, Inventur, Einsätze, Dokumente, Website;
     // sehen und Fahrten eintragen alle Kameraden mit 'maengel', pflegen 'fahrzeuge'), Jugendfeuerwehr ('uebungen': Übungen, Videos)
-    // und die Spiele (Sortierspiel mit 'spiel', aus mit der Inventur; 3D-Fahrzeugkunde MTW jeder Angemeldete)
+    // Karte ('karte') und die Spiele (Sortierspiel mit 'spiel', aus mit der Inventur; 3D-Fahrzeugkunde MTW jeder Angemeldete)
     'feuerwehr' => [
         'name' => 'Feuerwehr',
         'icon' => 'siren',
-        'text' => 'Einsätze, Fahrzeuge mit Fahrtenbuch, Jugendfeuerwehr und Sortierspiel',
+        'text' => 'Einsätze, Fahrzeuge mit Fahrtenbuch, Karte, Jugendfeuerwehr und Sortierspiel',
         'can' => null,
         'pages' => fn() => (auth_can('einsaetze') ? ['einsaetze/index.php' => 'Einsätze'] : [])
             + (auth_can(['fahrzeuge', 'maengel', 'einsaetze']) ? ['fahrzeuge/index.php' => 'Fahrzeuge'] : [])
+            + (auth_can('karte') ? ['karte/index.php' => 'Karte'] : [])
             + (auth_can('uebungen') ? ['jugendfeuerwehr/index.php' => ['Jugendfeuerwehr', ['jugendfeuerwehr/index.php' => 'Übungen', 'jugendfeuerwehr/videos.php' => 'Videos']]] : [])
             + (auth_can('spiel') ? ['spiel/index.php' => ['Spiele', ['spiel/index.php' => 'Sortierspiel', 'spiel/mtw.php' => 'Fahrzeugkunde MTW (3D)']]]
                 : ['spiel/mtw.php' => 'Fahrzeugkunde MTW (3D)']),
         'navAs' => ['einsaetze/einsatz.php' => 'einsaetze/index.php', 'einsaetze/pdf.php' => 'einsaetze/index.php',
             'fahrzeuge/fahrzeug.php' => 'fahrzeuge/index.php', 'fahrzeuge/fahrt.php' => 'fahrzeuge/index.php', 'fahrzeuge/ausfall.php' => 'fahrzeuge/index.php', 'fahrzeuge/bild.php' => 'fahrzeuge/index.php',
-            'jugendfeuerwehr/datei.php' => 'jugendfeuerwehr/index.php', 'spiel/mtw-foto.php' => 'spiel/mtw.php', 'spiel/spiel.php' => 'spiel/index.php'],
+            'jugendfeuerwehr/datei.php' => 'jugendfeuerwehr/index.php', 'spiel/mtw-foto.php' => 'spiel/mtw.php', 'spiel/spiel.php' => 'spiel/index.php', 'karte/objekt.php' => 'karte/index.php', 'karte/art.php' => 'karte/index.php', 'karte/ebene.php' => 'karte/index.php', 'karte/filter.php' => 'karte/index.php', 'karte/foto.php' => 'karte/index.php'],
     ],
     // Verwaltung: Inhalte (Textseiten 'inhalte', Galerie 'galerie', Dokumente 'dokumente'), Termine ('termine'), Stammtisch ('stammtisch':
     // Lesen = sehen und sich selbst als Wirt eintragen, Schreiben = verwalten), Kasse ('kasse') und Mitglieder

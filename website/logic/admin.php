@@ -28,7 +28,8 @@ function fw_toolbar(array $tools): string {
 //   flash   => Meldung über dem Explorer
 //   tree    => ['label' => 'Filter', 'items' => [['label', 'href', 'icon', 'count' => …, 'current' => bool, 'sep' => bool, 'children' => [...]], …]]
 //   list    => ['label' => 'Einsätze', 'title' => Überschrift, 'back' => href zum Baum, 'items' => [['label', 'href', 'icon' (oder 'icon' => …), 'sub' => …,
-//              'meta' => rechts klein, 'dot' => 'mangel'|'defekt'|…, 'dotTitle' => …, 'selected' => bool, 'class' => …, 'html' => statt label], …], 'empty' => Text]
+//              'meta' => rechts klein, 'dot' => 'mangel'|'defekt'|…, 'dotTitle' => …, 'selected' => bool, 'class' => …, 'html' => statt label], …], 'empty' => Text,
+//              'html' => Inhalt über der Liste, z. B. eine Karte (nicht maskiert); 'empty' => '' zeigt bei leerer Liste nichts]
 //   detail  => ['label' => 'Datenblatt', 'title' => …, 'back' => href zur Liste, 'html' => Inhalt] oder null; detailEmpty => Text
 //   pane    => welche Spalte auf dem Handy zu sehen ist: tree|list|detail (ohne Angabe: detail, wenn gewählt, sonst list)
 // Alle Texte außer 'html' werden hier maskiert.
@@ -66,7 +67,7 @@ function fw_explorer(array $o): string {
     $l = $o['list'];
     $out .= '<section class="pane list-pane" aria-label="' . $e($l['label'] ?? 'Liste') . '"><header class="pane-head">'
         . ($tree ? '<a class="back" href="' . $e($l['back'] ?? '?baum') . '">' . icon('back') . '<span>' . $e($tree['label'] ?? 'Filter') . '</span></a>' : '')
-        . '<h1>' . $e($l['title']) . '</h1></header><ul class="entries">';
+        . '<h1>' . $e($l['title']) . '</h1></header>' . ($l['html'] ?? '') . '<ul class="entries">';
     foreach ($l['items'] as $it) {
         $out .= '<li class="' . trim((!empty($it['selected']) ? 'selected ' : '') . ($it['class'] ?? '')) . '"><a href="' . $e($it[1]) . '">'
             . (!empty($it['dot']) ? '<i class="dot ' . $e($it['dot']) . '" role="img" aria-label="' . $e($it['dotTitle'] ?? '') . '" title="' . $e($it['dotTitle'] ?? '') . '"></i>' : '')
@@ -74,7 +75,7 @@ function fw_explorer(array $o): string {
             . '<span>' . ($it['html'] ?? $e($it[0])) . (isset($it['sub']) && $it['sub'] !== '' ? ' <small>' . $e($it['sub']) . '</small>' : '') . '</span>'
             . (isset($it['meta']) ? '<small>' . $e($it['meta']) . '</small>' : '') . '</a></li>';
     }
-    $out .= '</ul>' . (!$l['items'] ? '<p class="muted empty">' . $e($l['empty'] ?? 'Hier ist noch nichts.') . '</p>' : '') . '</section>';
+    $out .= '</ul>' . (!$l['items'] && ($l['empty'] ?? null) !== '' ? '<p class="muted empty">' . $e($l['empty'] ?? 'Hier ist noch nichts.') . '</p>' : '') . '</section>';
     $out .= '<section class="pane detail-pane" aria-label="' . $e($detail['label'] ?? 'Datenblatt') . '">';
     if ($detail) {
         $out .= '<header class="pane-head"><a class="back" href="' . $e($detail['back'] ?? '?inhalt') . '">' . icon('back') . '<span>Liste</span></a><h1>' . $e($detail['title']) . '</h1></header>'

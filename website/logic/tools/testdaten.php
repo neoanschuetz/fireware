@@ -32,6 +32,8 @@ if (in_array('--neu', $argv, true)) {
     $db->exec('DELETE FROM ez_incidents');
     $db->exec('DELETE FROM tm_dates');
     $db->exec('DELETE FROM st_dates');
+    foreach (['map_filters', 'map_objects', 'map_kinds', 'map_layers'] as $t) $db->exec("DELETE FROM $t");
+    $db->exec("DELETE FROM role_access WHERE kind = 'ebene'");
     $db->exec("DELETE FROM role_access WHERE kind = 'termin'");
     foreach (['ks_fees', 'ks_sepa_runs', 'ks_members'] as $t) $db->exec("DELETE FROM $t");
     $db->exec('DELETE FROM documents');
@@ -44,7 +46,7 @@ if (in_array('--neu', $argv, true)) {
 }
 
 // Testrolle, die alles nur lesen darf (zum Prüfen der Lese-/Schreibrechte), Nummer 50, damit sie keiner echten Rolle in die Quere kommt
-$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,jugend,stammtisch,spiel')
+$db->exec("INSERT INTO roles (id, name, permissions, read_permissions) VALUES (50, 'Nur lesen (Test)', '', 'einsaetze,termine,inhalte,uebungen,fahrzeuge,kasse,geraete,maengel,mitglieder,personal,dokumente,galerie,jugend,stammtisch,spiel,karte')
     ON DUPLICATE KEY UPDATE permissions = VALUES(permissions), read_permissions = VALUES(read_permissions)");
 
 // Testkonten
@@ -513,7 +515,52 @@ foreach (range(-3, 6) as $n) {
     if ($n === 4) $stHost->execute([$sid, null, 'Sepp vom Schützenverein']);
 }
 
+// Karte: Ebenen Wasser, Gebäude, Gefahren mit Beispiel-Arten, Objekten rund um die Ortsmitte und Filtern für die Einsatzansicht
+$mapLayer = $db->prepare('INSERT INTO map_layers (name, sort) VALUES (?, ?)');
+$mapKind = $db->prepare('INSERT INTO map_kinds (layer_id, name, geometry, short, color, dashed, fields) VALUES (?, ?, ?, ?, ?, ?, ?)');
+$mapObj = $db->prepare('INSERT INTO map_objects (kind_id, name, geom, lat, lng, vals, note) VALUES (?, ?, ?, ?, ?, ?, ?)');
+$ml = [];
+foreach ([['Wasser', 1], ['Gebäude', 2], ['Gefahren', 3]] as [$n, $s]) { $mapLayer->execute([$n, $s]); $ml[$n] = (int) $db->lastInsertId(); }
+$hy = "Ruhedruck: Zahl bar\nFließdruck: Zahl bar\nNennweite: Zahl DN\nErgiebigkeit: Zahl l/min\nZustand: Auswahl In Ordnung, Mangel, Außer Betrieb\nZuletzt geprüft: Datum\nLeitung: Verweis Wasserleitung";
+$mk = [];
+foreach ([['Wasser', 'Unterflurhydrant', 'point', 'U', '#c0392b', 0, $hy], ['Wasser', 'Überflurhydrant', 'point', 'Ü', '#d97b00', 0, $hy],
+    ['Wasser', 'Zisterne', 'point', 'Z', '#1f6fd1', 0, "Inhalt: Zahl m³\nZustand: Auswahl In Ordnung, Mangel, Außer Betrieb\nZuletzt geprüft: Datum"],
+    ['Wasser', 'Löschteich', 'point', 'T', '#0e9bb5', 0, "Inhalt: Zahl m³\nFrostfrei: Ja/Nein\nZustand: Auswahl In Ordnung, Mangel, Außer Betrieb\nZuletzt geprüft: Datum"],
+    ['Wasser', 'Wasserleitung', 'line', '', '#1f6fd1', 0, "Form: Auswahl Ring, Linie, Bus\nNennweite: Zahl DN\nVersorger: Text"],
+    ['Gebäude', 'Gerätehaus', 'point', 'FW', '#a72920', 0, "Adresse: Text\nSchlüssel: Text"],
+    ['Gebäude', 'Einsatzobjekt', 'area', '', '#7d4cc2', 0, "Objektplan: Ja/Nein\nAnsprechpartner: Text"],
+    ['Gefahren', 'Gastank', 'point', 'Gas', '#c9a400', 0, "Inhalt: Zahl l"],
+    ['Gefahren', 'Photovoltaik', 'area', '', '#d97b00', 1, "Abschaltung: Text"]] as [$l, $n, $g, $s, $c, $dash, $f]) {
+    $mapKind->execute([$ml[$l], $n, $g, $s, $c, $dash, $f]);
+    $mk[$n] = (int) $db->lastInsertId();
+}
+$obj = function (string $kind, string $name, array $geom, array $vals, string $note = '') use ($mapObj, $mk, $db): int {
+    $c = isset($geom[0]) && is_array($geom[0]) ? [array_sum(array_column(array_merge(...$geom), 0)) / count(array_merge(...$geom)), array_sum(array_column(array_merge(...$geom), 1)) / count(array_merge(...$geom))] : $geom;
+    $mapObj->execute([$mk[$kind], $name, json_encode($geom), round($c[0], 6), round($c[1], 6), $vals ? json_encode($vals, JSON_UNESCAPED_UNICODE) : null, $note]);
+    return (int) $db->lastInsertId();
+};
+$ring = [[48.5368, 12.8618], [48.5371, 12.8652], [48.5356, 12.8671], [48.5340, 12.8655], [48.5343, 12.8622]];
+$line = $obj('Wasserleitung', 'Ringleitung Ortsmitte', [[...$ring, $ring[0]], [[48.5371, 12.8652], [48.5389, 12.8668]]], ['form' => 'Ring', 'nennweite' => 150, 'versorger' => 'Zweckverband Wasserversorgung'], 'Höchstens zwei Hydranten gleichzeitig.');
+$ago = fn(string $m) => date('Y-m-d', strtotime($m));
+foreach ([['Unterflurhydrant', 'H 1', [48.5368, 12.8618], 5.5, 3.8, 100, 1600, 'In Ordnung', $ago('-3 months'), ''],
+    ['Unterflurhydrant', 'H 2', [48.5371, 12.8652], 5.2, 3.5, 100, 1400, 'In Ordnung', $ago('-5 months'), ''],
+    ['Überflurhydrant', 'H 3', [48.5356, 12.8671], 5.0, 3.9, 150, 2400, 'Mangel', $ago('-14 months'), 'Kappe schwergängig.'],
+    ['Unterflurhydrant', 'H 4', [48.5340, 12.8655], 4.8, 2.9, 80, 900, 'In Ordnung', null, 'Im Winter oft zugeparkt.'],
+    ['Unterflurhydrant', 'H 5', [48.5389, 12.8668], 4.1, 2.2, 80, 800, 'Außer Betrieb', $ago('-2 months'), 'Außer Betrieb bis zur Reparatur durch den Zweckverband.']] as [$k, $n, $p, $ru, $fl, $dn, $erg, $st, $gp, $note]) {
+    $obj($k, $n, $p, array_filter(['ruhedruck' => $ru, 'fließdruck' => $fl, 'nennweite' => $dn, 'ergiebigkeit' => $erg, 'zustand' => $st, 'zuletzt geprüft' => $gp, 'leitung' => $line], fn($v) => $v !== null), $note);
+}
+$obj('Zisterne', 'Zisterne Süd', [48.5328, 12.8590], ['inhalt' => 100, 'zustand' => 'In Ordnung', 'zuletzt geprüft' => $ago('-8 months')], 'Saugschlauch 2 Längen.');
+$obj('Löschteich', 'Löschteich Lohe', [48.5402, 12.8603], ['inhalt' => 450, 'frostfrei' => false, 'zustand' => 'In Ordnung'], 'Zufahrt nur bei trockenem Boden.');
+$obj('Gerätehaus', 'Gerätehaus', [48.5362, 12.8628], ['adresse' => 'Kreuzstraße 1', 'schlüssel' => 'Depot links neben dem Tor'], '');
+$obj('Einsatzobjekt', 'Grundschule', [[[48.5359, 12.8664], [48.5361, 12.8678], [48.5352, 12.8681], [48.5350, 12.8667]]], ['objektplan' => true, 'ansprechpartner' => 'Hausmeister, Tel. im Objektplan'], 'Zufahrt über den Pausenhof.');
+$obj('Gastank', 'Flüssiggastank Hof Brunner', [48.5385, 12.8660], ['inhalt' => 4850], 'Tank hinter der Maschinenhalle.');
+$obj('Photovoltaik', 'PV Maschinenhalle', [[[48.5381, 12.8655], [48.5383, 12.8664], [48.5378, 12.8666], [48.5376, 12.8657]]], ['abschaltung' => 'Feuerwehrschalter am Hallentor'], '');
+$mapFilter = $db->prepare('INSERT INTO map_filters (name, kinds, conds, radius, max_hits, list_fields, auto, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+$mapFilter->execute(['Nächste Löschwasserstellen', implode(',', [$mk['Unterflurhydrant'], $mk['Überflurhydrant'], $mk['Zisterne'], $mk['Löschteich']]), 'Zustand ≠ Außer Betrieb', null, 5, 'Ruhedruck, Inhalt, Zustand', 1, 1]);
+$mapFilter->execute(['Gefahren im Umkreis', implode(',', [$mk['Gastank'], $mk['Photovoltaik']]), '', 300, null, 'Hinweis', 1, 2]);
+$mapFilter->execute(['Prüfung fällig', implode(',', [$mk['Unterflurhydrant'], $mk['Überflurhydrant'], $mk['Zisterne'], $mk['Löschteich']]), 'Zuletzt geprüft älter als 12 Monate', null, null, 'Zuletzt geprüft', 0, 3]);
+
 $count = fn($t) => $db->query("SELECT COUNT(*) FROM $t")->fetchColumn();
-echo "Testdaten angelegt: {$count('gw_locations')} Standorte, {$count('gw_items')} Geräte, {$count('gw_templates')} Prüfvorlagen, {$count('gw_inspections')} Protokolle, {$count('gw_defects')} Mängel, 6 freie Codes, {$count('mb_people')} Personen in der Kartei, {$count('documents')} Dokumente, {$count('ez_incidents')} Einsätze, {$count('fz_trips')} Fahrten, {$count('tm_dates')} Termine, {$count('ks_bookings')} Buchungen, {$count('ks_fees')} Beiträge.\n";
+echo "Testdaten angelegt: {$count('gw_locations')} Standorte, {$count('gw_items')} Geräte, {$count('gw_templates')} Prüfvorlagen, {$count('gw_inspections')} Protokolle, {$count('gw_defects')} Mängel, 6 freie Codes, {$count('mb_people')} Personen in der Kartei, {$count('documents')} Dokumente, {$count('ez_incidents')} Einsätze, {$count('fz_trips')} Fahrten, {$count('tm_dates')} Termine, {$count('ks_bookings')} Buchungen, {$count('ks_fees')} Beiträge, {$count('map_objects')} Kartenobjekte.\n";
 echo "Testkonten (Passwort Test-Passwort-2026!): geraetewart@, kommandant@, stellvertreter@, kamerad@, vorstand@, jugendwart@, admin@, kassier@, leser@test.local (nur lesen)\n";
 echo "Der Code für den zweiten Schritt steht lokal in logic/data/mail.log.\n";

@@ -438,6 +438,7 @@ const AUTH_RIGHTS = [
     'inhalte'    => ['Inhalte', 'Textseiten der Website als Markdown ändern (Startseite, Verein, Bürgerinfo, Impressum …)'],
     'kasse'      => ['Kasse', 'Kassenbuch mit Belegen, Mitgliedsbeiträge mit Bankdaten, SEPA-Lastschrift, Kontoauszug einlesen, Jahresabschluss'],
     'stammtisch' => ['Stammtisch', 'Lesen: Termine und Wirte sehen, sich selbst als Wirt eintragen. Schreiben: Termine anlegen, Wirte für alle eintragen'],
+    'karte'      => ['Karte', 'Lesen: Karte mit Löschwasser, Gebäuden, Gefahren usw. und Einsatzansicht. Schreiben: Ebenen, Arten, Objekte und Filter pflegen'],
     'spiel'      => ['Sortierspiel', 'Lesen: Spiele und Ranglisten sehen, mit eigenen Standorten spielen. Schreiben: Spiele mit Code anlegen, deaktivieren, löschen, Ranglisten pflegen'],
     'mcp'        => ['MCP-Zugang', 'Schlüssel für Claude anlegen: Altdaten als Import-Stapel einreichen (übernehmen braucht das Recht des Bereichs); nur Schreiben wirkt'],
 ];

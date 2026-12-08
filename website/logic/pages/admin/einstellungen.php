@@ -1,12 +1,15 @@
 <?php
 // Erinnerungen und Benachrichtigungen aller Anwendungen (Inventur; Mitglieder, Dokumente und Fahrzeuge nur für den Admin). Empfänger sind Funktionen (Rollen),
 // keine Personen: nach einer Neuwahl bekommt die neue Person automatisch alles, sobald ihr Konto die Rolle hat.
+// Dazu der Startpunkt der Karte (mit Schreibrecht „Karte“): Marker in einer kleinen Karte ziehen oder Breite/Länge eintippen (logic/settings.js).
 require __DIR__ . '/../../geraete.php';
 require __DIR__ . '/../../dokumente.php';
 require __DIR__ . '/../../fahrzeuge.php';
 require __DIR__ . '/../../stammtisch.php';
+require __DIR__ . '/../../karte.php';
 // Abgeschaltete Bereiche (Admin › Bereiche) fehlen hier; ist die Inventur aus, kommt nur noch der Admin herein
 $area = ['inventur' => fw_area_on('inventur'), 'mitglieder' => fw_area_on('mitglieder'), 'fahrzeuge' => fw_area_on('fahrzeuge'), 'stammtisch' => fw_area_on('stammtisch')];
+$mapAdmin = fw_area_on('karte') && auth_can_write('karte');
 $user = gw_page($area['inventur'] ? 'geraete' : 'benutzer');
 gw_need_write($area['inventur'] ? 'geraete' : 'benutzer'); // Einstellungen ändern nur mit Schreibrecht auf die Inventur (bzw. als Admin)
 $roles = roles();
@@ -29,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $portal = trim((string) ($_POST['ils_portal'] ?? ''));
     if (preg_match('~^https?://[^\s]+$~', $portal)) gw_setting_save('ils_portal', mb_substr($portal, 0, 200));
     gw_setting_save('ils_phone', mb_substr(trim((string) ($_POST['ils_phone'] ?? '')), 0, 40));
+    if ($mapAdmin && ($pt = km_geom([km_num(km_str($_POST['map_lat'] ?? '')), km_num(km_str($_POST['map_lng'] ?? ''))], 'point'))) km_home_save($pt[0], $pt[1], (int) km_str($_POST['map_zoom'] ?? 15));
     if ($admin) {
         if ($area['mitglieder']) mb_setting_save('mb_resp_days', max(1, min(365, (int) ($_POST['mb_resp_days'] ?? 30))));
         mb_setting_save('doc_valid_days', max(1, min(365, (int) ($_POST['doc_valid_days'] ?? 30))));
@@ -65,6 +69,8 @@ if ($admin) $sections += ($area['mitglieder'] ? ['mitglieder' => ['users', 'Mitg
     + ['dokumente' => ['text', 'Dokumente', [$on('doc_month_roles', 'doc_valid_roles') . ' von 2 an', '']]]
     + ($area['fahrzeuge'] ? ['fahrzeuge' => ['truck', 'Fahrzeuge', $s['fz_hu_roles'] ? ['HU-Erinnerung an', 'ok'] : ['aus', '']]] : [])
     + ($area['stammtisch'] ? ['stammtisch' => ['beer', 'Stammtisch', $s['st_roles'] ? ['an', 'ok'] : ['aus', '']]] : []);
+$home = $mapAdmin ? km_home() : null;
+if ($mapAdmin) $sections['karte'] = ['pin', 'Karte', $home['set'] ? ['Startpunkt gesetzt', 'ok'] : ['Startpunkt fehlt', 'warn']];
 $lastRun = $s['last_reminder_run'] ?? '';
 $sections['versand'] = ['send', 'Versand', $lastRun ? ['zuletzt ' . gw_date($lastRun), $lastRun >= date('Y-m-d', strtotime('-1 day')) ? 'ok' : 'warn'] : ['noch nie', 'warn']];
 if ($admin) $sections['aufruf'] = ['clock', 'Aufruf von außen', $s['cron_key'] !== '' ? ['an', 'ok'] : ['aus', '']];
@@ -146,6 +152,19 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
 </section>
 <?php endif ?>
 <?php endif ?>
+<?php if ($mapAdmin): ?>
+<section class="panel" id="karte">
+  <?= $head('karte', 'Wo sich die Karte öffnet (Feuerwehr › Karte), z. B. am Gerätehaus. Den roten Marker ziehen oder in die Karte tippen und passend zoomen; der Zoom wird mitgespeichert.') ?>
+  <div class="panel-body">
+    <div class="map-home" data-home-map aria-label="Startpunkt der Karte"></div>
+    <div class="field-row text"><label><span>Breite</span><input name="map_lat" inputmode="decimal" value="<?= $h((string) $home['lat']) ?>" data-home-lat></label><small>Nord, z. B. 48.5355</small></div>
+    <div class="field-row text"><label><span>Länge</span><input name="map_lng" inputmode="decimal" value="<?= $h((string) $home['lng']) ?>" data-home-lng></label><small>Ost, z. B. 12.8640</small></div>
+    <input type="hidden" name="map_zoom" value="<?= $home['zoom'] ?>" data-home-zoom>
+<?php if (!$home['set']): ?>    <small class="muted">Noch nicht festgelegt: die Karte öffnet sich an einem geschätzten Punkt.</small>
+<?php endif ?>
+  </div>
+</section>
+<?php endif ?>
 <div class="save-bar"><button type="submit" class="cta"><?= icon('check') ?>Speichern</button><span>Gilt für alle Bereiche oben.</span></div>
 </form>
 
@@ -177,5 +196,6 @@ $head = fn(string $id, string $text) => '<header>' . icon($sections[$id][0]) . '
 <?php endif ?>
 </div>
 </div>
-<script src="../logic/settings.js"></script>
+<?php if ($mapAdmin): ?><link rel="stylesheet" href="../logic/vendor/leaflet/leaflet.css"><script src="../logic/vendor/leaflet/leaflet.js?v=1.9.4"></script>
+<?php endif ?><script src="../logic/settings.js?v=<?= @filemtime(__DIR__ . '/../../settings.js') ?: 1 ?>"></script>
 <?php require __DIR__ . '/../../footer.php'; ?>

@@ -66,7 +66,7 @@ if ($sel) {
         . '<dl><dt>Standorte</dt><dd>' . $h($placeNames($sel['places'])) . '</dd>'
         . '<dt>Geräte</dt><dd>' . count(sp_content(sp_places($sel['places']))['items']) . '</dd>'
         . '<dt>Angelegt</dt><dd>' . date('d.m.Y', strtotime($sel['created_at'])) . ' von ' . $h($sel['creator'] ?: $sel['creator_email'] ?: 'gelöschtem Benutzer') . '</dd></dl>'
-        . ($write ? '<form method="post"><p class="actions sp-actions">' . $hidden
+        . ($write ? '<form method="post"><p class="actions">' . $hidden
             . ($sel['active'] ? '<input type="hidden" name="on" value="0"><button type="submit" name="action" value="active" class="cta">' . icon('lock') . 'Deaktivieren</button>'
                 : '<input type="hidden" name="on" value="1"><button type="submit" name="action" value="active" class="cta">' . icon('check') . 'Wieder aktivieren</button>')
             . '<button type="submit" name="action" value="delete" class="ghost" data-confirm="Spiel „' . $h($sel['name']) . '“ löschen? Der Code ' . $h($sel['code']) . ' gilt dann nicht mehr, die Rangliste ist weg.">'

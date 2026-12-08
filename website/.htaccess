@@ -126,15 +126,16 @@ Options -Indexes
     # Content-Security-Policy (verhindert XSS und Code-Injection): Skripte nur als Dateien von der eigenen Domain, keine Inline-Skripte
     # und keine onclick=…-Attribute (Rückfragen über data-confirm, logic/dialog.js). Ausnahme ist die Importmap für three.js
     # (FW_IMPORTMAP in logic/db.php) über ihren Hash. 'wasm-unsafe-eval', blob:-Worker und blob:/data: zum Laden
-    # brauchen der Draco-Lader und die eingebetteten Texturen der 3D-Ansicht.
-    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-oUlapZbAuHg7zq5SknGaemtXeOGWBe5xBnf/xT3CIDw=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
+    # brauchen der Draco-Lader und die eingebetteten Texturen der 3D-Ansicht. Karte (admin/karte/): Kacheln von tile.openstreetmap.org
+    # (auch per fetch für den Offline-Cache der Einsatzansicht), Adresssuche über nominatim.openstreetmap.org.
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-oUlapZbAuHg7zq5SknGaemtXeOGWBe5xBnf/xT3CIDw=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self' blob: data: https://tile.openstreetmap.org https://nominatim.openstreetmap.org; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
     # Das 3D-Modell eines Fahrzeugs (admin/geraete/modell.php) ist eine fertige Seite aus logic/modelle/ mit eigenen Inline-Skripten
     <If "%{REQUEST_URI} =~ m#/geraete/modell\.php$#">
         Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
     </If>
 
-    # Permissions-Policy (deaktiviert unnötige Browser-Features; die Kamera braucht der QR-Scanner der Inventur)
-    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(self), payment=(), usb=()"
+    # Permissions-Policy (deaktiviert unnötige Browser-Features; die Kamera braucht der QR-Scanner der Inventur, den Standort die Karte)
+    Header always set Permissions-Policy "geolocation=(self), microphone=(), camera=(self), payment=(), usb=()"
 </IfModule>
 
 # Eigene Seite für „nicht gefunden“
