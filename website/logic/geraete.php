@@ -324,14 +324,17 @@ function gw_points(string $text): array {
     return $out;
 }
 
-// Eine Zeile eines Berichts für ein Gerät: Name, dazu Seriennummer und Standort als Hinweis
-function gw_item_row(array $i): array {
-    $hint = implode(' · ', array_filter([$i['serial'] !== '' ? 'Seriennr. ' . $i['serial'] : '', gw_location_path($i['location_id'])]));
+// Eine Zeile eines Berichts für ein Gerät: Name, dazu Geräte-ID (QR-Code), Seriennummer und ($place) Standort als Hinweis
+function gw_item_row(array $i, bool $place = true): array {
+    static $codes = null;
+    $codes ??= db()->query("SELECT target_id, code FROM gw_codes WHERE target = 'item'")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $hint = implode(' · ', array_filter([isset($codes[$i['id']]) ? 'ID ' . $codes[$i['id']] : '', $i['serial'] !== '' ? 'Seriennr. ' . $i['serial'] : '',
+        $place ? gw_location_path($i['location_id']) : '']));
     return ['text' => $i['name'], 'item_id' => (int) $i['id']] + ($hint !== '' ? ['hint' => $hint] : []);
 }
 
 // Beladung eines Standorts als Prüfpunkte: Überschrift „Beladung“, dann je Fach (Weg ab dem Standort, z. B. „Links › G1“) die
-// Geräte darin einzeln mit Seriennummer. Leer, wenn dort keine Geräte liegen.
+// Geräte darin einzeln mit Geräte-ID und Seriennummer. Leer, wenn dort keine Geräte liegen.
 function gw_load_points(int $place): array {
     $q = db()->prepare("SELECT id, name, serial FROM gw_items WHERE location_id = ? AND status <> 'ausgemustert' ORDER BY name, id");
     $out = [];
@@ -339,7 +342,7 @@ function gw_load_points(int $place): array {
         $q->execute([$id]);
         if ($items = $q->fetchAll()) {
             $out[] = ['text' => $path ?? gw_locations()[$place]['name'], 'head' => 2];
-            foreach ($items as $i) $out[] = ['text' => $i['name'], 'item_id' => (int) $i['id']] + ($i['serial'] !== '' ? ['hint' => 'Seriennr. ' . $i['serial']] : []);
+            foreach ($items as $i) $out[] = gw_item_row($i, false);
         }
         foreach (gw_children($id) as $c) $walk($c['id'], $path === null ? $c['name'] : "$path › {$c['name']}");
     };
@@ -359,7 +362,7 @@ function gw_group_items(array $items): array {
     foreach ($items as $i) {
         if ($i['location_id'] !== $last) $out[] = ['text' => $i['location_id'] !== null ? gw_location_path($i['location_id']) : 'Ohne Standort', 'head' => 2];
         $last = $i['location_id'];
-        $out[] = ['text' => $i['name'], 'item_id' => (int) $i['id']] + ($i['serial'] !== '' ? ['hint' => 'Seriennr. ' . $i['serial']] : []);
+        $out[] = gw_item_row($i, false);
     }
     return $out;
 }

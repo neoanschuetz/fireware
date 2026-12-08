@@ -108,11 +108,12 @@ foreach ($points as $p) {
         continue;
     }
     if (isset($p['hint'])) $p['text'] .= ' · ' . $p['hint'];
-    $lines = max(1, (int) ceil($pdf->width($p['text'], 9.5) / 84), (int) ceil($pdf->width($p['note'], 9) / ($R - $cols[2] - 3)));
+    $lines = max(isset($p['actual']) ? 2 : 1, (int) ceil($pdf->width($p['text'], 9.5) / 84), (int) ceil($pdf->width($p['note'], 9) / ($R - $cols[2] - 3)));
     if ($y + $lines * 4.4 > 240) { $newPage(); $y = 25; $head(); }
     $top = $y;
     $end = max($pdf->paragraph($cols[0] + 1.5, $y, 84, $p['text'], 9.5, false, 1.25), $pdf->paragraph($cols[2] + 1.5, $y, $R - $cols[2] - 3, $p['note'], 9, false, 1.25));
     $pdf->text($cols[1] + 1.5, $top, $states[$p['state']] ?? '', 9.5, $p['state'] === 'nok');
+    if (isset($p['actual'])) $end = max($end, $pdf->paragraph($cols[1] + 1.5, $top + 4.4, $cols[2] - $cols[1] - 3, 'Ist ' . $p['actual'], 9, false, 1.25));
     $y = $end + 1;
     $pdf->line($L, $y - 3.4, $R, $y - 3.4, .15, .7);
     $y += 1.2;

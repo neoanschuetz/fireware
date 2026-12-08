@@ -3,7 +3,8 @@
 // &ort=… einen Standort samt Beladung. ?id=… zeigt den Bericht, &bearbeiten setzt einen Bericht „In Arbeit“ fort, &korrektur korrigiert
 // einen fertigen. Im Bericht stehen nur die Geräte, die geprüft wurden („nicht geprüft“ fällt beim Abschließen weg); weitere vorhandene
 // Geräte lassen sich hinzufügen (Suche, Code, Kamera: ?suche=… liefert sie als JSON). Ältere Protokolle eines einzelnen Geräts
-// (item_id) bleiben lesbar und korrigierbar.
+// (item_id) bleiben lesbar und korrigierbar. Ein Gerät, das nicht dazugehört, lässt sich wie ein Prüfpunkt
+// auf „entfällt“ setzen; ein Prüfpunkt mit Hinweis (*Soll 8 mm*) hat ein Feld für den Ist-Wert.
 // Ablauf: In Arbeit (zwischengespeichert) > Abschließen durch den Prüfer (= der Angemeldete; dann gelten Fälligkeiten und Mängel)
 // > Freigabe durch den Freigeber (gesperrt). Ändern danach nur als Korrektur: neue Version derselben Nummer mit Vermerk.
 require __DIR__ . '/../../../geraete.php';
@@ -92,7 +93,7 @@ $sigOf = fn(array $pts) => substr(sha1(json_encode(array_map(fn($i) => [$i, $pts
     array_keys(array_filter($pts, fn($p) => !isset($p['head']) && empty($p['info']) && !isset($p['item_id'])))))), 0, 16);
 $pointsSig = $sigOf($basePoints);
 
-// Formular einlesen: Punkte nach Position (state[i]), Geräte nach id (dev[id]); „nicht geprüft“ = leer
+// Formular einlesen: Punkte nach Position (state[i], Ist-Wert ist[i]), Geräte nach id (dev[id]); „nicht geprüft“ = leer
 function read_points(array $points): array {
     $out = [];
     foreach ($points as $i => $p) {
@@ -100,8 +101,9 @@ function read_points(array $points): array {
         $dev = isset($p['item_id']);
         $state = $dev ? (string) ($_POST['dev'][$p['item_id']] ?? '') : (string) ($_POST['state'][$i] ?? '');
         $note = $dev ? ($_POST['devnote'][$p['item_id']] ?? '') : ($_POST['note'][$i] ?? '');
+        $actual = !$dev && isset($p['hint']) ? mb_substr(trim((string) ($_POST['ist'][$i] ?? '')), 0, 60) : '';
         $out[] = array_intersect_key($p, ['text' => 1, 'hint' => 1, 'item_id' => 1])
-            + ['state' => in_array($state, $dev ? ['ok', 'nok', ...(($p['state'] ?? '') === 'na' ? ['na'] : [])] : ['ok', 'nok', 'na'], true) ? $state : '', 'note' => mb_substr(trim((string) $note), 0, 300)];
+            + ['state' => in_array($state, ['ok', 'nok', 'na'], true) ? $state : '', 'note' => mb_substr(trim((string) $note), 0, 300)] + ($actual !== '' ? ['actual' => $actual] : []);
     }
     return $out;
 }
@@ -133,13 +135,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $correction = $mode === 'correct' ? trim((string) ($_POST['correction_note'] ?? '')) : null;
         if (($_POST['sig'] ?? '') !== $pointsSig) {
             $error = 'Die Prüfvorlage hat sich inzwischen geändert. Bitte die Prüfpunkte noch einmal bewerten.';
-            unset($_POST['state'], $_POST['note']); // gehörten zu anderen Punkten; die Geräte bleiben (nach id)
+            unset($_POST['state'], $_POST['note'], $_POST['ist']); // gehörten zu anderen Punkten; die Geräte bleiben (nach id)
         }
         elseif (!fw_date($date) || $date > date('Y-m-d')) $error = 'Bitte ein gültiges Prüfdatum eingeben (nicht in der Zukunft).';
         elseif (!isset($people[$approver]) || $approver === $user['id']) $error = 'Bitte einen Freigeber wählen (eine andere Person als du).';
         elseif (!isset($people[$user['id']])) $error = 'Prüfer kann nur sein, wer volles Recht auf die Inventur hat.';
         elseif ($action === 'finish' && $openPoints) $error = 'Bitte jeden Prüfpunkt bewerten (in Ordnung, nicht in Ordnung oder entfällt).';
-        elseif ($action === 'finish' && $kind === 'items' && !array_filter($rated, fn($p) => isset($p['item_id']))) $error = 'Es ist noch kein Gerät geprüft: bitte mindestens ein Gerät bewerten. Ein ganzes Fahrzeug prüfst du über „Prüfen“ › Fahrzeug.';
+        elseif ($action === 'finish' && $kind === 'items' && !array_filter($rated, fn($p) => isset($p['item_id']) && $p['state'] !== 'na')) $error = 'Es ist noch kein Gerät geprüft: bitte mindestens ein Gerät bewerten. Ein ganzes Fahrzeug prüfst du über „Prüfen“ › Fahrzeug.';
         elseif ($action === 'finish' && !$rated && $kind !== 'single') $error = 'Es ist noch nichts geprüft: bitte mindestens ein Gerät bewerten.';
         elseif ($kind === 'single' && !isset(GW_RESULTS[$_POST['result'] ?? ''])) $error = 'Bitte das Ergebnis wählen.';
         elseif ($kind === 'single' && $_POST['result'] === 'bestanden' && in_array('nok', array_column($points, 'state'), true)) $error = 'Ein Prüfpunkt ist nicht in Ordnung: das Ergebnis kann nicht „bestanden“ sein.';
@@ -246,8 +248,8 @@ $token = '<input type="hidden" name="token" value="' . $h(auth_token()) . '">';
 $states = ['ok' => 'in Ordnung', 'nok' => 'nicht in Ordnung', 'na' => 'entfällt'];
 $svg = ['ok' => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>', 'nok' => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     'na' => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>'];
-// Eine Zeile der Checkliste: Name mit Hinweis, Knöpfe ✓ ✗ (bei Prüfpunkten auch – für „entfällt“), Bemerkung (sichtbar bei Mangel oder
-// wenn schon etwas drinsteht). Geräte zählen nach id (dev[…], mit unsichtbarem „nicht geprüft“), Prüfpunkte nach Position (state[…]).
+// Eine Zeile der Checkliste: Name mit Hinweis, bei Prüfpunkten mit Hinweis ein Feld „Ist“, Knöpfe ✓ ✗ – („entfällt“), Bemerkung (sichtbar
+// bei Mangel oder wenn schon etwas drinsteht). Geräte zählen nach id (dev[…], mit unsichtbarem „nicht geprüft“), Prüfpunkte nach Position (state[…]).
 // Mit $p = null die Vorlage für hinzugefügte Geräte (logic/geraetepruefung.js).
 $row = function (?array $p, ?int $i = null) use ($h, $states, $svg): string {
     $dev = $p === null || isset($p['item_id']);
@@ -255,12 +257,14 @@ $row = function (?array $p, ?int $i = null) use ($h, $states, $svg): string {
     $name = $dev ? "dev[$key]" : "state[$key]";
     $state = $p ? (string) ($dev ? ($_POST['dev'][$key] ?? $p['state'] ?? '') : ($_POST['state'][$key] ?? $p['state'] ?? '')) : '';
     $note = $p ? (string) ($dev ? ($_POST['devnote'][$key] ?? $p['note'] ?? '') : ($_POST['note'][$key] ?? $p['note'] ?? '')) : '';
-    $choices = ['ok', 'nok', ...(!$dev || ($p['state'] ?? '') === 'na' ? ['na'] : [])];
+    $actual = !$dev && isset($p['hint']) ? (string) ($_POST['ist'][$key] ?? $p['actual'] ?? '') : null;
     $id = ($dev ? 'g' : 'p') . $key;
     $out = '<div class="ck-row" data-row' . ($dev ? ' data-dev="' . $key . '"' : '') . '><p class="ck-name" id="' . $id . '"><b>' . ($p ? $h($p['text']) : '__NAME__') . '</b>'
-        . ($p ? (isset($p['hint']) ? '<small>' . $h($p['hint']) . '</small>' : '') : '<small>__HINT__</small>') . '</p><span class="ck-seg" role="radiogroup" aria-labelledby="' . $id . '">'
+        . ($p ? (isset($p['hint']) ? '<small>' . $h($p['hint']) . '</small>' : '') : '<small>__HINT__</small>') . '</p>'
+        . ($actual !== null ? '<label class="ck-ist"><span>Ist</span><input name="ist[' . $key . ']" maxlength="60" value="' . $h($actual) . '" aria-describedby="' . $id . '"></label>' : '')
+        . '<span class="ck-seg" role="radiogroup" aria-labelledby="' . $id . '">'
         . ($dev ? '<input type="radio" name="' . $name . '" value=""' . ($state === '' ? ' checked' : '') . ' class="ck-none" aria-label="nicht geprüft">' : '');
-    foreach ($choices as $k) $out .= '<label class="ck-' . $k . '" title="' . $states[$k] . '"><input type="radio" name="' . $name . '" value="' . $k . '"' . ($state === $k ? ' checked' : '') . '>' . $svg[$k] . '<span>' . $states[$k] . '</span></label>';
+    foreach (['ok', 'nok', 'na'] as $k) $out .= '<label class="ck-' . $k . '" title="' . $states[$k] . '"><input type="radio" name="' . $name . '" value="' . $k . '"' . ($state === $k ? ' checked' : '') . '>' . $svg[$k] . '<span>' . $states[$k] . '</span></label>';
     return $out . '</span><input class="ck-note' . ($note !== '' ? ' filled' : '') . '" name="' . ($dev ? "devnote[$key]" : "note[$key]") . '" maxlength="300" placeholder="Was ist nicht in Ordnung?" aria-label="Bemerkung" value="' . $h($note) . '">'
         . (!$p ? '<input type="hidden" name="add[]" value="__ID__">' : '') . '</div>';
 };
@@ -329,7 +333,7 @@ $badCount = count(array_filter($rateable, fn($p) => ($p['state'] ?? '') === 'nok
 <?php endforeach ?>
     </select><small>Prüfer bist du (<?= $h(gw_user_name($user)) ?>).</small></label>
     <label>Bemerkungen zum Bericht<textarea name="notes" rows="2"><?= $h($val('notes', '')) ?></textarea></label>
-    <p class="muted">Im Bericht stehen nur die geprüften Geräte. Abschließen schickt ihn zur Freigabe; Fälligkeiten und Mängel gelten ab dann.
+    <p class="muted">Im Bericht stehen nur die bewerteten Geräte (nicht geprüfte fallen weg). Abschließen schickt ihn zur Freigabe; Fälligkeiten und Mängel gelten ab dann.
       <a href="<?= $h($insp ? "pruefung.php?id=$id" : $subjectLink) ?>">Abbrechen</a></p>
   </section>
   <div class="ck-dock">
@@ -372,7 +376,7 @@ $badDevs = count(array_filter($devs, fn($p) => $p['state'] === 'nok'));
 <?php foreach ($insp['points'] as $p): if (!empty($p['info'])) continue ?>
 <?php if (isset($p['head'])): ?>    <tr class="head"><td colspan="3"><?= $h($p['text']) ?></td></tr>
 <?php else: ?>    <tr><td><?= isset($p['item_id']) ? '<a href="geraet.php?id=' . (int) $p['item_id'] . '">' . $h($p['text']) . '</a>' : $h($p['text']) ?><?php if (isset($p['hint'])): ?><br><small><?= $h($p['hint']) ?></small><?php endif ?></td>
-      <td><?= $p['state'] === 'nok' ? '<span class="status defekt">' . $states['nok'] . '</span>' : ($p['state'] === '' ? 'nicht geprüft' : $states[$p['state']]) ?></td><td><?= $h($p['note']) ?></td></tr>
+      <td><?= $p['state'] === 'nok' ? '<span class="status defekt">' . $states['nok'] . '</span>' : ($p['state'] === '' ? 'nicht geprüft' : $states[$p['state']]) ?><?= isset($p['actual']) ? '<br><small>Ist ' . $h($p['actual']) . '</small>' : '' ?></td><td><?= $h($p['note']) ?></td></tr>
 <?php endif ?>
 <?php endforeach ?>
   </tbody>

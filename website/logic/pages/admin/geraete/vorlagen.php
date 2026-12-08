@@ -232,7 +232,7 @@ $pointsText = (string) $v('points', $source ? $source['points'] : "## Allgemein\
   <h2>Prüfpunkte</h2>
   <div class="md-edit">
     <label>Markdown<textarea name="points" rows="16" spellcheck="true" data-points><?= $h($pointsText) ?></textarea>
-      <small><code>## Bereifung</code> ist eine Zwischenüberschrift, jede andere Zeile ein Prüfpunkt (mit oder ohne <code>-</code>). <code>*kursiv*</code> am Zeilenende ist ein Hinweis, z. B. <code>- Reifendruck vorne *Soll 3,8 bar*</code>.</small></label>
+      <small><code>## Bereifung</code> ist eine Zwischenüberschrift, jede andere Zeile ein Prüfpunkt (mit oder ohne <code>-</code>). <code>*kursiv*</code> am Zeilenende ist ein Hinweis, z. B. <code>- Profiltiefe *Soll 8 mm*</code>; beim Prüfen gibt es dazu ein Feld für den Ist-Wert.</small></label>
     <div class="md-preview"><span class="label">Vorschau</span><ul class="mini" data-preview>
 <?php foreach (gw_points($pointsText) as $pt): ?>      <?= isset($pt['head']) ? '<li class="head"><strong>' . $h($pt['text']) . '</strong></li>' : '<li><span>' . $h($pt['text']) . '</span>' . (isset($pt['hint']) ? '<small>' . $h($pt['hint']) . '</small>' : '') . '</li>' ?>
 

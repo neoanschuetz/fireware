@@ -428,6 +428,10 @@ details summary{cursor:pointer;font-weight:600}
 .ck-seg .ck-ok:has(input:checked){background:var(--ok);border-color:var(--ok);color:#fff}
 .ck-seg .ck-nok:has(input:checked){background:var(--red);border-color:var(--red);color:#fff}
 .ck-seg .ck-na:has(input:checked){background:var(--muted);border-color:var(--muted);color:#fff}
+.ck-row:has(.ck-ist){grid-template-columns:minmax(0,1fr) 8rem auto}
+.content .form .ck-ist{display:flex;align-items:center;gap:.4rem;font-size:.8125rem;color:var(--muted)}
+.content .ck-ist input{padding:.45rem .55rem;border-width:1px;border-color:var(--field)}
+@media (max-width:40em){.ck-row:has(.ck-ist){grid-template-columns:minmax(0,1fr) auto}.content .form .ck-ist{grid-row:2;grid-column:1/-1;max-width:14rem}}
 .content .ck-note{grid-column:1/-1;display:none;padding:.5rem .7rem;border:1px solid var(--field);font:inherit;font-size:.875rem}
 .ck-row:has(.ck-nok input:checked) .ck-note{display:block;border-color:var(--red)}
 .content .ck-note.filled{display:block}
