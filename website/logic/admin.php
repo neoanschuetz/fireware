@@ -108,11 +108,14 @@ if (!in_array("admin/$inAdmin", $navPaths, true)) foreach ($fwApps as $fwApp) {
 $brand = ['href' => 'admin/', 'sub' => 'FIREWARE'];
 $account = $user;
 $app = str_repeat('../', substr_count($inAdmin, '/'));
-$head = '<link rel="manifest" href="' . $app . 'manifest.php"><meta name="theme-color" content="#191e28">'
+// Gerätekonto: Manifest mit Schlüssel, damit „Zum Home-Bildschirm“ auch nach der Anmeldung eine App mit vorausgewähltem Konto ergibt
+$head = '<link rel="manifest" href="' . $app . 'manifest.php' . (!empty($user['device']) && is_string($_SESSION['device_key'] ?? null) ? '?k=' . rawurlencode($_SESSION['device_key']) : '') . '"><meta name="theme-color" content="#191e28">'
     . '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
     . '<meta name="apple-mobile-web-app-title" content="FIREWARE"><link rel="apple-touch-icon" href="' . $app . '../assets/app/icon-180.png">'
     . implode('', array_map(fn($js) => '<script src="' . $app . "../logic/$js.js?v=" . (@filemtime(__DIR__ . "/$js.js") ?: 1) . '" defer></script>', ['dialog', 'dokumente', 'toolbar', 'pick'])) // ?v=: neue Fassung trotz Browser-Cache
-    . '<meta name="fw-sw" content="' . $app . 'sw.php">'; // Service Worker meldet logic/seite.js an (keine Inline-Skripte, CSP)
+    . '<meta name="fw-sw" content="' . $app . 'sw.php">' // Service Worker meldet logic/seite.js an (keine Inline-Skripte, CSP)
+    // Gerätekonto: nach dem Leerlauf zurück zur PIN (logic/seite.js), solange bedient wird, hält ping.php die Sitzung wach
+    . (!empty($user['device']) ? '<meta name="fw-lock" content="' . (int) ($_SESSION['idle'] ?? AUTH_DEVICE_IDLE * 60) . '" data-lock="' . $app . 'geraet.php" data-ping="' . $app . 'ping.php" data-started="' . (int) ($_SESSION['started'] ?? time()) . '">' : '');
 // Läuft die Anmeldung ohne zweiten Faktor (TWO_FACTOR=aus, nur zum Testen), erinnert ein Hinweis Admins daran – nur hier, nicht öffentlich
 $navExtra = auth_can_write('benutzer') && !auth_two_factor() ? '<p class="testmode" role="status">Testbetrieb: Anmeldung ohne zweiten Faktor</p>' : '';
 require __DIR__ . '/header.php';

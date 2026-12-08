@@ -5,6 +5,7 @@ require __DIR__ . '/../../auth.php';
 require_once __DIR__ . '/../../qr.php';
 require_once __DIR__ . '/../../termine.php';
 $user = auth_require('../login.php');
+if ($user['device']) { http_response_code(403); exit('Ein Gerätekonto hat kein eigenes Konto zum Einstellen. Name, Rolle und PIN ändert der Admin unter Admin › Benutzer.'); }
 $db = db();
 $q = $db->prepare('SELECT password_hash, totp_secret FROM users WHERE id = ?');
 $q->execute([$user['id']]);

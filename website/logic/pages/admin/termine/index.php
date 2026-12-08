@@ -52,7 +52,7 @@ if ($sel) {
     $html .= $sel['note'] !== '' ? '<h2>Hinweis</h2><p class="note">' . nl2br($h($sel['note'])) . '</p>' : '';
     $detail = ['title' => $sel['title'], 'back' => $keep([]), 'html' => $html];
 }
-$tools[] = ['calendar', 'Kalender abonnieren', '../konto.php#kalender'];
+if (!$user['device']) $tools[] = ['calendar', 'Kalender abonnieren', '../konto.php#kalender']; // Gerätekonten haben kein Mein Konto
 $tools[] = ['website', 'Auf der Website', $kind === 'verein' ? '../../verein/veranstaltungen.php' : '../../feuerwehr/termine.php', true];
 ?>
 <main class="page explorer-page">

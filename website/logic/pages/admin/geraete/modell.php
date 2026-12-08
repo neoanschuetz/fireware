@@ -49,6 +49,13 @@ $html = (string) file_get_contents(__DIR__ . "/../../../modelle/{$model['slug']}
 // three.js aus logic/vendor/ statt von unpkg.com (wie beim Spiel): kein Abruf bei fremden Servern
 $html = str_replace(['https://unpkg.com/three@0.170.0/build/three.module.js', 'https://unpkg.com/three@0.170.0/examples/jsm/'], [$vendor . 'three.module.min.js', $vendor], $html);
 $inject = '<script>window.FW = ' . json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) . ";</script>\n";
+// Gerätekonto: Sperre nach Leerlauf und Wach-Ping wie auf allen FIREWARE-Seiten (logic/seite.js); die Seite hat kein style.css, daher die Sperre hier gestylt
+if ($user['device']) $inject .= '<meta name="fw-lock" content="' . (int) ($_SESSION['idle'] ?? AUTH_DEVICE_IDLE * 60) . '" data-lock="' . gw_root_rel() . 'admin/geraet.php" data-ping="' . gw_root_rel()
+    . 'admin/ping.php" data-started="' . (int) ($_SESSION['started'] ?? time()) . '">'
+    . '<style>.fw-lock{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#191e28;color:#fff;font:16px system-ui,sans-serif}.fw-lock-box{width:min(20rem,90vw);text-align:center}'
+    . '.pin-dots{display:flex;justify-content:center;gap:.9rem;margin:.5rem 0 1.2rem}.pin-dots i{width:1rem;height:1rem;border:2px solid currentColor;border-radius:50%}.pin-dots i.on{background:currentColor}'
+    . '.pin-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem}.pin-pad button{aspect-ratio:1.4;border:1px solid #556;background:transparent;color:inherit;font:600 1.8rem system-ui;cursor:pointer}</style>'
+    . '<script src="' . gw_root_rel() . 'logic/seite.js?v=' . (@filemtime(__DIR__ . '/../../../seite.js') ?: 1) . '"></script>' . "\n";
 header('Cache-Control: private, no-store');
 $at = strpos($html, '<script type="importmap">');
 $html = $at === false ? $html : substr_replace($html, $inject, $at, 0); // kein preg_replace: \ und $ in Gerätenamen blieben sonst nicht heil

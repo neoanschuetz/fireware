@@ -126,10 +126,12 @@ ob_start();
   <button type="button" class="theme"><span class="to-day"><?= icon('sun') ?><span class="label">Tagansicht</span></span><span class="to-night"><?= icon('moon') ?><span class="label">Nachtansicht</span></span></button>
 <?php if (isset($account)): ?>
   <div class="menu account">
-    <button type="button" aria-expanded="false"><span class="avatar" aria-hidden="true"><?= $h(mb_strtoupper(mb_substr($account['email'], 0, 1))) ?></span><?= $h($account['email']) ?></button>
+<?php $shown = !empty($account['device']) ? $account['name'] : $account['email']; // Gerätekonten haben nur eine Platzhalter-Adresse ?>
+    <button type="button" aria-expanded="false"><span class="avatar" aria-hidden="true"><?= $h(mb_strtoupper(mb_substr($shown, 0, 1))) ?></span><?= $h($shown) ?></button>
     <ul>
       <li class="who"><?= $h($account['name'] ?: $account['email']) ?><small><?= $h($account['role']) ?></small></li>
-      <li><a href="<?= $base ?>admin/konto.php"><?= icon('account') ?>Mein Konto</a></li>
+<?php if (empty($account['device'])): ?>      <li><a href="<?= $base ?>admin/konto.php"><?= icon('account') ?>Mein Konto</a></li>
+<?php endif ?>
       <li><a href="<?= $base ?: './' ?>"><?= icon('website') ?>Zur Website</a></li>
       <li><form method="post" action="<?= $base ?>admin/abmelden.php"><input type="hidden" name="token" value="<?= $h(auth_token()) ?>"><button type="submit"><?= icon('logout') ?>Abmelden</button></form></li>
     </ul>

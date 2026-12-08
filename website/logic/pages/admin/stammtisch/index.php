@@ -50,7 +50,7 @@ if ($sel) {
         . ($sel['note'] !== '' ? '<h2>Hinweis</h2><p class="note">' . nl2br($h($sel['note'])) . '</p>' : '');
     $detail = ['title' => st_label($sel), 'back' => $url(), 'html' => $html];
 }
-$tools[] = ['calendar', 'Kalender abonnieren', '../konto.php#kalender'];
+if (!$user['device']) $tools[] = ['calendar', 'Kalender abonnieren', '../konto.php#kalender']; // Gerätekonten haben kein Mein Konto
 ?>
 <main class="page explorer-page">
 <?= $topNav ?>

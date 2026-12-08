@@ -93,7 +93,7 @@ $takeover = fn(array $st) => '<form method="post" action="stammtisch/selbst.php"
       </ul></section>
 <?php endif ?>
 <?php if ($next): ?>
-      <section class="cp-box cp-agenda"><h2>Was steht an<?php if (auth_can('termine') || auth_can('stammtisch')): ?> <a href="konto.php#kalender">Kalender abonnieren</a><?php endif ?></h2><ul>
+      <section class="cp-box cp-agenda"><h2>Was steht an<?php if ((auth_can('termine') || auth_can('stammtisch')) && !$user['device']): ?> <a href="konto.php#kalender">Kalender abonnieren</a><?php endif ?></h2><ul>
 <?php foreach ($next as $n): $st = $n['stammtisch'] ?? null; $mine = $st && in_array($user['id'], array_column($st['hosts'], 'user_id'), true); $ts = strtotime($n['date']) ?>
         <li><time class="cp-cal" datetime="<?= $h($n['date']) ?>"><b><?= date('j', $ts) ?></b><small><?= $months[(int) date('n', $ts)] ?></small></time>
           <span class="cp-text"><?= $n['href'] ? '<a href="' . $h($n['href']) . '">' . $h($n['title']) . '</a>' : '<strong>' . $h($n['title']) . '</strong>' ?>

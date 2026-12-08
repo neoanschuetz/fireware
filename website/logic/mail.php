@@ -3,7 +3,8 @@
 // Zum lokalen Testen: MAIL_FILE=1 schreibt jede Mail nach logic/data/mail.log, statt sie zu senden. Gilt nur, wo logic/.env.local liegt
 // (also nie auf dem Server: dort stünden Anmeldecodes und Passwort-Links im Klartext); die Datei wird nach 7 Tagen geleert.
 function send_mail(array $to, string $subject, string $body): bool {
-    $to = array_values(array_filter($to));
+    // Gerätekonten (Migration 0018) haben nur eine Platzhalter-Adresse und bekommen keine Mail
+    $to = array_values(array_filter($to, fn($a) => $a && !str_ends_with(mb_strtolower((string) $a), '@geraete.invalid')));
     if (!$to) return false;
     $c = (is_file(__DIR__ . '/config.php') ? (require __DIR__ . '/config.php') : [])['mail'] ?? [];
     $from = $c['from'] ?? 'verwaltung@' . preg_replace(['~^www\.~', '~:\d+$~'], '', $_SERVER['HTTP_HOST'] ?? 'localhost');

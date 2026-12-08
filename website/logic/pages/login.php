@@ -20,6 +20,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 } elseif (auth_user() !== null) {
     header('Location: ' . auth_next('admin/'), true, 303);
     exit;
+} elseif (!isset($_GET['konto']) && !auth_pending() && auth_device(is_string($_COOKIE[AUTH_DEVICE_COOKIE] ?? null) ? $_COOKIE[AUTH_DEVICE_COOKIE] : null)) {
+    // Gerät mit Gerätekonto (Cookie aus admin/geraet.php): gleich zur PIN; ?konto zeigt die normale Anmeldung
+    header('Location: admin/geraet.php' . (isset($_GET['abgemeldet']) ? '?abgemeldet' : ''), true, 303);
+    exit;
 }
 $pending = auth_pending();
 // Mit eingerichteter App gilt deren Code; per Knopf kann man sich stattdessen einen per E-Mail schicken lassen

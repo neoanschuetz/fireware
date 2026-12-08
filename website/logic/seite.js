@@ -71,3 +71,72 @@ addEventListener('DOMContentLoaded', () => {
 // FIREWARE als App: Service Worker anmelden (logic/admin.php setzt <meta name="fw-sw">)
 const swMeta = document.querySelector('meta[name="fw-sw"]');
 if (swMeta && 'serviceWorker' in navigator) navigator.serviceWorker.register(swMeta.content).catch(() => {});
+
+// Gerätekonto (logic/admin.php setzt <meta name="fw-lock">): nach so vielen Sekunden ohne Bedienung zurück zur PIN (admin/geraet.php).
+// Bedienen ohne Seitenwechsel (Karte, Formulare) meldet an ping.php (höchstens jede Minute, bei kurzem Leerlauf jedes Drittel davon), damit der Server die Sitzung nicht vorher beendet.
+// Ohne Netz (z. B. Einsatzkarte aus dem Cache) legt sich stattdessen ein Ziffernblock über die Seite; die PIN wird geprüft, sobald wieder
+// Netz da ist. Der Zeitpunkt der Sperre bleibt im Browser: eine danach ohne Netz geöffnete, gespeicherte Seite (älter als die Sperre) ist gleich verdeckt.
+{
+  const lock = document.querySelector('meta[name="fw-lock"]');
+  if (lock) {
+    const idle = +lock.content * 1000, KEY = 'fw-locked', every = Math.min(60000, idle / 3);
+    const lockedAt = () => { try { return +localStorage.getItem(KEY) || 0; } catch { return 0; } };
+    const setLocked = v => { try { v ? localStorage.setItem(KEY, String(Math.floor(Date.now() / 1000))) : localStorage.removeItem(KEY); } catch {} };
+    let timer, pinged = Date.now(), cover = null, last = Date.now();
+    const overlay = () => {
+      if (cover) return;
+      if (!document.body) { document.addEventListener('DOMContentLoaded', overlay, {once: true}); return; } // seite.js läuft im <head>
+      cover = document.createElement('div');
+      cover.className = 'fw-lock';
+      cover.setAttribute('role', 'dialog');
+      cover.setAttribute('aria-modal', 'true');
+      cover.innerHTML = '<div class="fw-lock-box"><h2>Gesperrt</h2><p data-msg>PIN eingeben</p><div class="pin-dots" aria-hidden="true">' + '<i></i>'.repeat(6) + '</div>'
+        + '<div class="pin-pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-digit="${n}">${n}</button>`).join('')
+        + '<button type="button" data-clear aria-label="Alles löschen">C</button><button type="button" data-digit="0">0</button><button type="button" data-back aria-label="Letzte Ziffer löschen">⌫</button></div></div>';
+      document.body.append(cover);
+      let pin = '';
+      const msg = cover.querySelector('[data-msg]'), dots = [...cover.querySelectorAll('.pin-dots i')];
+      const show = () => dots.forEach((d, i) => d.classList.toggle('on', i < pin.length));
+      // PIN wie auf geraet.php prüfen: frisches Formular holen (Token), abschicken; landet man wieder auf geraet.php, war sie falsch
+      const check = async () => {
+        msg.textContent = 'Wird geprüft …';
+        try {
+          const page = await fetch(lock.dataset.lock + '?sperre', {credentials: 'same-origin'});
+          const token = new DOMParser().parseFromString(await page.text(), 'text/html').querySelector('[data-pin] [name=token]')?.value;
+          if (!token) throw new Error();
+          const r = await fetch(lock.dataset.lock + '?sperre', {method: 'POST', credentials: 'same-origin', body: new URLSearchParams({token, pin})});
+          if (new URL(r.url).pathname.endsWith('/geraet.php')) {
+            msg.textContent = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('.error')?.textContent || 'Die PIN stimmt nicht.';
+          } else { setLocked(false); location.reload(); return; }
+        } catch { msg.textContent = 'Kein Netz: die PIN wird geprüft, sobald wieder Netz da ist.'; }
+        pin = '';
+        show();
+      };
+      cover.addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.digit && pin.length < 6) { pin += b.dataset.digit; show(); if (pin.length === 6) check(); }
+        else if (b.hasAttribute('data-back')) { pin = pin.slice(0, -1); show(); }
+        else if (b.hasAttribute('data-clear')) { pin = ''; show(); }
+      });
+    };
+    const lockNow = () => {
+      setLocked(true);
+      if (navigator.onLine) location.href = lock.dataset.lock; else overlay();
+    };
+    const arm = () => { last = Date.now(); clearTimeout(timer); timer = setTimeout(lockNow, idle + 1500); };
+    // Nach Standby laufen Timer nicht weiter: beim Aufwachen nach der Uhr prüfen
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !cover && Date.now() - last > idle) lockNow(); });
+    const active = () => {
+      if (cover) return;
+      arm();
+      if (Date.now() - pinged > every) {
+        pinged = Date.now();
+        fetch(lock.dataset.ping, {credentials: 'same-origin'}).then(r => { if (r.status === 401) lockNow(); }).catch(() => {});
+      }
+    };
+    // Seite älter als die letzte Sperre (aus dem Cache): sofort verdeckt; frisch nach PIN-Anmeldung: Sperre vergessen
+    if (lockedAt() && +lock.dataset.started < lockedAt()) overlay(); else { setLocked(false); arm(); }
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(t => addEventListener(t, active, {passive: true}));
+  }
+}

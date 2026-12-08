@@ -33,7 +33,7 @@ function pwlink_send(int $userId, string $email, string $name, string $purpose):
 // Die Seite antwortet in jedem Fall gleich, damit sie nicht verrät, welche Adressen ein Konto haben.
 function pwlink_request(string $email): void {
     $q = db()->prepare('SELECT u.id, u.email, u.name, l.purpose, l.created_at > NOW() - INTERVAL ? MINUTE AS recent
-        FROM users u LEFT JOIN password_links l ON l.user_id = u.id AND l.expires_at > NOW() WHERE u.email = ?');
+        FROM users u LEFT JOIN password_links l ON l.user_id = u.id AND l.expires_at > NOW() WHERE u.email = ? AND u.device_key IS NULL');
     $q->execute([PWLINK_RESET_GAP, mb_strtolower(trim($email))]);
     $u = $q->fetch();
     if (!$u || $u['purpose'] === 'einladung' || $u['recent']) return;

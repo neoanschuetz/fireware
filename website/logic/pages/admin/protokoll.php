@@ -9,7 +9,7 @@ $labels = ['anmeldung' => 'Anmeldung', 'export-pdf' => 'PDF erzeugt', 'export-cs
     'dokument-abruf' => 'Dokument geöffnet', 'person-angelegt' => 'Person angelegt', 'person-geaendert' => 'Person geändert',
     'person-geloescht' => 'Person gelöscht', 'person-anonymisiert' => 'Person anonymisiert', 'akte-geaendert' => 'Akte geändert',
     'benutzer-angelegt' => 'Benutzer angelegt', 'benutzer-geaendert' => 'Benutzer geändert', 'benutzer-geloescht' => 'Benutzer gelöscht',
-    'benutzer-link' => 'Passwort-Link verschickt', 'rolle-angelegt' => 'Rolle angelegt', 'rolle-geaendert' => 'Rolle geändert', 'rolle-geloescht' => 'Rolle gelöscht', 'rechte-alle-geaendert' => 'Rechte für alle geändert'];
+    'benutzer-link' => 'Passwort-Link verschickt', 'rolle-angelegt' => 'Rolle angelegt', 'rolle-geaendert' => 'Rolle geändert', 'rolle-geloescht' => 'Rolle gelöscht', 'rechte-alle-geaendert' => 'Rechte für alle geändert', 'pin-falsch' => 'PIN falsch (Gerätekonto)'];
 $who = (int) ($_GET['benutzer'] ?? 0);
 $what = isset($labels[$_GET['aktion'] ?? '']) ? $_GET['aktion'] : '';
 $users = $db->query('SELECT id, name, email FROM users ORDER BY name')->fetchAll(PDO::FETCH_UNIQUE);

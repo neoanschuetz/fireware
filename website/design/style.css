@@ -1189,3 +1189,22 @@ form.inline{display:inline}
 .map-info dd{margin:0;font-weight:600}
 .map-info p{margin:.4em 0 0}
 .map-home{position:relative;isolation:isolate;height:18rem;margin:0 0 .8rem;border:1px solid var(--line)}
+/* PIN-Anmeldung der Gerätekonten (pages/admin/geraet.php, logic/pin.js) */
+.content .pin-form{max-width:20rem;margin:0 auto}
+.pin-form.pad label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pin-form.pad .pin-submit{display:none}
+.pin-dots{display:flex;justify-content:center;gap:.9rem;margin:.5rem 0 1.2rem}
+.pin-dots i{width:1rem;height:1rem;border:2px solid currentColor;border-radius:50%}
+.pin-dots i.on{background:currentColor}
+.pin-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem}
+.pin-pad button{aspect-ratio:1.4;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:1.8rem;font-weight:600;cursor:pointer;touch-action:manipulation}
+.pin-pad button:active{background:var(--red);border-color:var(--red);color:#fff}
+.content .pin-other{max-width:20rem;margin:1.5rem auto 0;text-align:center}
+.device-link input{width:100%;box-sizing:border-box;padding:.4em .5em;border:1px solid var(--field);background:transparent;color:inherit;font:inherit;font-size:.8125rem}
+.device-qr{width:12rem;padding:.5rem;background:#fff;box-sizing:border-box}
+.device-qr svg{display:block;width:100%;height:auto}
+.fw-lock{position:fixed;inset:0;z-index:5000;display:grid;place-items:center;padding:1rem;background:var(--plane);color:var(--ink)}
+.fw-lock-box{width:min(20rem,100%);text-align:center}
+.fw-lock-box h2{margin:0 0 .3rem}
+.fw-lock-box p{margin:0 0 .6rem;min-height:1.4em}
+

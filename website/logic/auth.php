@@ -10,6 +10,11 @@ const AUTH_IP_TRIES = 30;       // ... oder je Gerät, gleich bei welchem Konto,
 const AUTH_LOCK = 15;           // ... sperren die Anmeldung so viele Minuten
 const AUTH_KEEP_DAYS = 30;      // „angemeldet bleiben“: so lange gilt der Schlüssel im Cookie (ab der Anmeldung, nicht verlängert)
 const AUTH_KEEP_COOKIE = 'ffm_keep';
+// Gerätekonten (Migration 0018): Anmeldung mit PIN über den Einrichtungslink admin/geraet.php?k=…; das Gerät merkt sich den Schlüssel im Cookie
+const AUTH_DEVICE_COOKIE = 'ffm_device';
+const AUTH_PIN_TRIES = 5;         // so viele falsche PINs je Gerätekonto sperren die PIN-Anmeldung AUTH_LOCK Minuten
+const AUTH_DEVICE_IDLE = 15;      // Minuten ohne Bedienung bis zur erneuten PIN-Abfrage, wenn am Konto nichts eingestellt ist
+const AUTH_DEVICE_NOT = ['benutzer', 'mcp']; // diese Rechte hat ein Gerätekonto nie, auch wenn seine Rolle sie hat
 
 session_name('ffm');
 session_set_cookie_params(['path' => '/', 'httponly' => true, 'samesite' => 'Strict',
@@ -18,7 +23,8 @@ session_cache_limiter('');
 session_start();
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
-if (isset($_SESSION['user']) && (time() - ($_SESSION['seen'] ?? 0) > AUTH_IDLE || time() - ($_SESSION['started'] ??= time()) > AUTH_MAX)) auth_logout();
+// Gerätekonten haben ihren eigenen, kürzeren Leerlauf ($_SESSION['idle'], gesetzt bei der PIN-Anmeldung)
+if (isset($_SESSION['user']) && (time() - ($_SESSION['seen'] ?? 0) > ($_SESSION['idle'] ?? AUTH_IDLE) || time() - ($_SESSION['started'] ??= time()) > AUTH_MAX)) auth_logout();
 if (isset($_SESSION['user'])) $_SESSION['seen'] = time();
 // Abgelaufene oder fehlende Sitzung, aber „angemeldet bleiben“ gewählt: mit dem Schlüssel aus dem Cookie wieder anmelden
 if (!isset($_SESSION['user']) && isset($_COOKIE[AUTH_KEEP_COOKIE])) auth_restore();
@@ -36,7 +42,7 @@ function auth_user(): ?array {
     if (!isset($_SESSION['user'])) return $user = null;
     $sql = 'SELECT u.id, u.email, u.name, r.id AS role_id, r.name AS role, r.permissions, r.read_permissions%s FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?';
     try {
-        $q = db()->prepare(sprintf($sql, ', u.session_epoch'));
+        $q = db()->prepare(sprintf($sql, ', u.session_epoch, u.device_key, u.idle_minutes'));
         $q->execute([$_SESSION['user']]);
     } catch (PDOException) { // Migration 0009 fehlt noch
         $q = db()->prepare(sprintf($sql, ''));
@@ -47,12 +53,16 @@ function auth_user(): ?array {
     // Passwort neu, zurückgesetzt oder „überall abmelden“ nach dieser Anmeldung: Sitzung gilt nicht mehr
     if ((int) ($user['session_epoch'] ?? 0) !== (int) ($_SESSION['epoch'] ?? 0)) { auth_logout(); return $user = null; }
     unset($user['session_epoch']);
+    $user['device'] = !empty($user['device_key']);
+    // Leerlauf des Gerätekontos frisch aus der Datenbank: eine Änderung beim Admin gilt ab dem nächsten Aufruf
+    if ($user['device']) $_SESSION['idle'] = 60 * auth_device_idle($user['idle_minutes'] ?? null);
+    unset($user['device_key'], $user['idle_minutes']);
     // permissions = darf schreiben (und lesen), readable = darf mindestens lesen; dazu die Rechte für alle Angemeldeten (fw_all_rights)
     $all = fw_all_rights();
     $user['permissions'] = array_values(array_unique(array_merge($user['permissions'] === '' ? [] : explode(',', $user['permissions']), $all['write'])));
     $user['readable'] = array_values(array_unique(array_merge($user['permissions'], $user['read_permissions'] === '' ? [] : explode(',', $user['read_permissions']), $all['read'])));
-    // Abgeschaltete Bereiche (Admin › Bereiche): ihre Rechte gelten für niemanden
-    if ($off = fw_rights_off()) {
+    // Abgeschaltete Bereiche (Admin › Bereiche): ihre Rechte gelten für niemanden; Gerätekonten nie Benutzer/Rollen und MCP
+    if ($off = array_merge(fw_rights_off(), $user['device'] ? AUTH_DEVICE_NOT : [])) {
         $user['permissions'] = array_values(array_diff($user['permissions'], $off));
         $user['readable'] = array_values(array_diff($user['readable'], $off));
     }
@@ -101,7 +111,7 @@ function auth_login(string $email, string $password, bool $keep = false): ?strin
     if (auth_locked($email)) return 'Zu viele Fehlversuche. Bitte in einer Viertelstunde noch einmal versuchen.';
     $db = db();
 
-    $q = $db->prepare('SELECT id, password_hash FROM users WHERE email = ?');
+    $q = $db->prepare('SELECT id, password_hash FROM users WHERE email = ? AND device_key IS NULL'); // Gerätekonten nur per PIN (auth_pin_login)
     $q->execute([$email]);
     $user = $q->fetch();
     // Auch bei unbekannter Adresse wird gerechnet, damit die Antwortzeit nicht verrät, ob es sie gibt
@@ -153,14 +163,14 @@ function auth_attempts_cleanup(): void {
     db()->prepare('DELETE FROM login_attempts WHERE attempted_at < NOW() - INTERVAL ? MINUTE')->execute([AUTH_LOCK]);
 }
 
-function auth_locked(string $email): bool {
+function auth_locked(string $email, int $max = AUTH_TRIES): bool {
     [$ip, $account] = auth_attempt_keys($email);
     $db = db();
     auth_attempts_cleanup();
     $q = $db->prepare('SELECT COALESCE(SUM(ip_hash = ?), 0), COALESCE(SUM(account_hash = ?), 0) FROM login_attempts WHERE ip_hash = ? OR account_hash = ?');
     $q->execute([$ip, $account, $ip, $account]);
     [$byIp, $byAccount] = $q->fetch(PDO::FETCH_NUM);
-    return $byIp >= AUTH_IP_TRIES || $byAccount >= AUTH_TRIES;
+    return $byIp >= AUTH_IP_TRIES || $byAccount >= $max;
 }
 
 function auth_failed(string $email): void {
@@ -482,4 +492,51 @@ function access_delete(string $kind, int $id): void {
 
 function roles(): array {
     return db()->query('SELECT id, name FROM roles ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
+}
+
+// ---------- Gerätekonten: Anmeldung mit PIN ----------
+// Das Gerätekonto zum Schlüssel aus dem Einrichtungslink bzw. Cookie: [id, name, idle_minutes, pin_hash] oder null
+function auth_device(?string $key): ?array {
+    if (!is_string($key) || !preg_match('/^[a-f0-9]{32}$/', $key)) return null;
+    $q = db()->prepare('SELECT id, name, idle_minutes, pin_hash FROM users WHERE device_key = ?');
+    $q->execute([$key]);
+    return $q->fetch() ?: null;
+}
+
+// Das Gerät merkt sich sein Konto (10 Jahre; neuer Link beim Admin macht den alten Schlüssel ungültig)
+function auth_device_cookie(string $key): void {
+    setcookie(AUTH_DEVICE_COOKIE, $key, ['expires' => $key === '' ? 1 : time() + 10 * 365 * 86400, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+        'secure' => ($_SERVER['HTTPS'] ?? 'off') !== 'off']);
+}
+
+// PIN prüfen und anmelden; Fehlversuche zählen je Gerätekonto (AUTH_PIN_TRIES) und je IP. Fehlertext oder null
+function auth_pin_login(array $device, string $pin): ?string {
+    $who = 'geraet-' . $device['id'];
+    // Den Versuch zuerst zählen, dann prüfen: so kommen auch gleichzeitige Anfragen nicht über AUTH_PIN_TRIES Prüfungen hinaus
+    auth_failed($who);
+    if (auth_locked($who, AUTH_PIN_TRIES + 1)) return 'Zu viele falsche PINs. Bitte in einer Viertelstunde noch einmal versuchen.';
+    if (!$device['pin_hash'] || !password_verify($pin, $device['pin_hash'])) {
+        fw_audit('pin-falsch', 'benutzer', (int) $device['id'], (int) $device['id']);
+        return 'Die PIN stimmt nicht.';
+    }
+    auth_succeeded($who);
+    $_SESSION['keep_wanted'] = false;
+    auth_start((int) $device['id']);
+    $_SESSION['idle'] = 60 * auth_device_idle($device['idle_minutes']);
+    return null;
+}
+
+// Leerlauf eines Gerätekontos in Minuten: eingestellt oder AUTH_DEVICE_IDLE, höchstens so lang wie bei normalen Konten (AUTH_IDLE)
+function auth_device_idle(mixed $minutes): int {
+    return max(1, min(intdiv(AUTH_IDLE, 60), (int) ($minutes ?: AUTH_DEVICE_IDLE)));
+}
+
+// Taugt die PIN? 6 Ziffern, keine gleichen Ziffern, keine Reihen (123456, 987654), kein Muster wie 121212 oder 123123. Grund oder null
+function auth_pin_problem(string $pin): ?string {
+    if (!preg_match('/^\d{6}$/', $pin)) return 'Die PIN muss aus genau 6 Ziffern bestehen.';
+    $d = array_map('intval', str_split($pin));
+    $steps = array_unique(array_map(fn($i) => ($d[$i + 1] - $d[$i] + 10) % 10, range(0, 4)));
+    if (count($steps) === 1 && in_array($steps[0], [0, 1, 9], true)) return 'Diese PIN ist zu leicht zu erraten (gleiche Ziffern oder eine Reihe).';
+    if (substr($pin, 0, 2) === substr($pin, 2, 2) && substr($pin, 2, 2) === substr($pin, 4, 2) || substr($pin, 0, 3) === substr($pin, 3, 3)) return 'Diese PIN ist zu leicht zu erraten (Muster).';
+    return null;
 }

@@ -1,12 +1,20 @@
 <?php
-// Web-App-Manifest: damit lässt sich FIREWARE ohne App Store auf den Home-Bildschirm legen (startet in der Auswahl der Anwendungen)
+// Web-App-Manifest: damit lässt sich FIREWARE ohne App Store auf den Home-Bildschirm legen (startet in der Auswahl der Anwendungen).
+// ?k=Schlüssel eines Gerätekontos (aus geraet.php): die App startet mit dessen PIN-Anmeldung und heißt wie das Gerät.
 header('Content-Type: application/manifest+json');
+$device = null;
+if (is_string($_GET['k'] ?? null) && preg_match('/^[a-f0-9]{32}$/', $_GET['k'])) {
+    require __DIR__ . '/../../db.php';
+    $q = db()->prepare('SELECT name FROM users WHERE device_key = ?');
+    $q->execute([$_GET['k']]);
+    $device = $q->fetchColumn() ?: null;
+}
 echo json_encode([
-    'name' => 'FF Mariakirchen FIREWARE',
-    'short_name' => 'FIREWARE',
+    'name' => $device ? "FIREWARE $device" : 'FF Mariakirchen FIREWARE',
+    'short_name' => $device ?: 'FIREWARE',
     'description' => 'Verwaltung der Feuerwehr Mariakirchen: Inventur, Jugendfeuerwehr und mehr',
     'lang' => 'de',
-    'start_url' => './',
+    'start_url' => $device ? 'geraet.php?k=' . $_GET['k'] : './',
     'scope' => './',
     'display' => 'standalone',
     'background_color' => '#191e28',
