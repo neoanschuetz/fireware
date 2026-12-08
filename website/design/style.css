@@ -1093,9 +1093,10 @@ form.inline{display:inline}
 .sp-play .actions{margin-top:1rem}
 .sp-opt{position:relative;display:flex;flex-direction:column;min-width:0}
 .sp-i{position:absolute;top:.25rem;right:.25rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:50%;background:var(--plane);color:inherit;cursor:pointer;opacity:.9}
-.sp-i[aria-expanded=true]{color:var(--red);opacity:1}
 .sp-i .icon{width:1.25rem;height:1.25rem}
-.content .sp-desc{margin:.3rem 0 0;max-width:none;font-size:.875rem;line-height:1.35}
+.sp-info{width:min(32rem,calc(100% - 2rem))}
+.sp-info img{display:block;width:100%;height:auto;margin:0 0 .9rem}
+.sp-info .content p{margin:0;max-width:none;white-space:pre-line;line-height:1.45}
 .sp-options [data-pick].right{border-color:var(--ok);background:var(--ok);color:#fff}
 .sp-options [data-pick].wrong{border-color:var(--bad);background:var(--bad);color:#fff}
 .content .sp-result{font-size:1.35rem;font-weight:600}

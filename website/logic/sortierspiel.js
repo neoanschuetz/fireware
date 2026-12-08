@@ -40,12 +40,26 @@
           ? `<button type="button" class="sp-pin" data-pick="${c.id}" style="left:${x}%;top:${y}%">${esc(c.name)}</button>`
           : `<span class="area-label" style="left:${x}%;top:${y}%"><b>${esc(c.name)}</b></span>`; }).join('') + '</div>';
     }
-    // Je Unterpunkt eine Karte: Knopf mit Foto und Name, bei einer Beschreibung daneben ein (i), das sie auf- und zuklappt
+    // Je Unterpunkt eine Karte: Knopf mit Foto und Name, bei einer Beschreibung daneben ein (i), das sie im Fenster zeigt (info)
     const card = (c, inner, direct = false) => `<div class="sp-opt"><button type="button" data-pick="${c.id}"${direct ? ' data-direct' : ''}>${inner}</button>`
-      + (c.desc && !direct ? `<button type="button" class="sp-i" data-info aria-expanded="false" aria-label="Beschreibung von ${esc(c.name)}">${INFO}</button><p class="sp-desc" hidden>${esc(c.desc)}</p>` : '') + '</div>';
+      + (c.desc && !direct ? `<button type="button" class="sp-i" data-info="${c.id}" aria-haspopup="dialog" aria-label="Beschreibung von ${esc(c.name)}">${INFO}</button>` : '') + '</div>';
     html += '<div class="sp-options">' + list.map(c => card(c, `${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : ''}<span>${esc(c.name)}</span>`)).join('')
       + (here?.slot && list.length ? card(here, `<span>Direkt in „${esc(here.name)}“</span>`, true) : '') + '</div>';
     $('[data-slots]').innerHTML = html;
+  }
+
+  // Beschreibung eines Standorts im Fenster: Name, Foto (falls vorhanden), Text. Schließen mit ×, Esc oder Klick daneben
+  const dialog = document.createElement('dialog');
+  dialog.className = 'modal sp-info';
+  dialog.innerHTML = '<header><h2></h2><button type="button" class="close" aria-label="Schließen">×</button></header><div class="content"></div>';
+  document.body.append(dialog);
+  dialog.querySelector('.close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+  function showInfo(id) {
+    const n = nodes.get(id);
+    dialog.querySelector('h2').textContent = n.name;
+    dialog.querySelector('.content').innerHTML = (n.photo ? `<img src="${esc(n.photo)}" alt="Foto: ${esc(n.name)}">` : '') + `<p>${esc(n.desc)}</p>`;
+    dialog.showModal();
   }
 
   const KEY = 'sortierspiel:' + game.key, byName = new Map(game.items.map(i => [i.name, i]));
@@ -171,7 +185,7 @@
   $('[data-resume]').addEventListener('click', () => begin(restore()));
   $('[data-slots]').addEventListener('click', e => {
     const info = e.target.closest('[data-info]');
-    if (info) { const open = info.getAttribute('aria-expanded') !== 'true'; info.setAttribute('aria-expanded', open); info.nextElementSibling.hidden = !open; return; }
+    if (info) { showInfo(+info.dataset.info); return; }
     const b = e.target.closest('[data-pick]');
     if (b) { e.preventDefault(); pick(b); }
   });
