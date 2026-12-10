@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/qr.php';
 require_once __DIR__ . '/ils.php';
 require_once __DIR__ . '/mail.php';
+require_once __DIR__ . '/bild.php';
 date_default_timezone_set('Europe/Berlin');
 
 const GW_STATUS = ['ok' => 'Einsatzbereit', 'mangel' => 'Mangel gemeldet', 'defekt' => 'Nicht einsatzbereit', 'ausgemustert' => 'Ausgemustert'];
@@ -452,7 +453,7 @@ function gw_status_badge(string $status): string {
 function gw_save_photo(array $file, string $name): ?string {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return null;
     if ($file['error'] !== UPLOAD_ERR_OK) return 'Das Foto ist zu groß oder kam nicht vollständig an.';
-    $img = @imagecreatefromstring((string) file_get_contents($file['tmp_name']));
+    $img = fw_image_read($file['tmp_name']);
     if (!$img) return 'Das Foto ließ sich nicht lesen (JPEG, PNG oder WebP bitte).';
     $w = imagesx($img); $h = imagesy($img);
     $scale = min(1, 1600 / max($w, $h));

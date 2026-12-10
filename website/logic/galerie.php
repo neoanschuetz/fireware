@@ -6,6 +6,7 @@
 // das Bild auf der Website verwendet wird (dort ist es öffentlich). Bilder freier Alben liegen direkt abrufbar in assets/galerie/.
 // Nur Datenbank, ohne Anmeldung: die Website bindet das ein.
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/bild.php';
 
 const GL_LARGE = 1600;   // größte Breite (oder Höhe bei Hochformat wird über die Breite gerechnet)
 const GL_SMALL = 800;    // kleine Fassung für Handy, Übersichten und Vorschaubilder
@@ -107,12 +108,8 @@ function gl_img(array $img, string $base, string $sizes, ?string $alt = null, bo
 function gl_add(array $file, string $alt, string $credit, ?int $user, int $album = 1): array {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return [null, 'Bitte ein Bild auswählen.'];
     if ($file['error'] !== UPLOAD_ERR_OK) return [null, 'Das Bild ist zu groß oder kam nicht vollständig an.'];
-    $img = @imagecreatefromstring((string) file_get_contents($file['tmp_name']));
+    $img = fw_image_read($file['tmp_name']);
     if (!$img) return [null, 'Das Bild ließ sich nicht lesen (JPEG, PNG oder WebP bitte).'];
-    // Handyfotos stehen oft nur laut EXIF aufrecht
-    if (function_exists('exif_read_data') && ($exif = @exif_read_data($file['tmp_name'])) && isset($exif['Orientation'])) {
-        $img = match ((int) $exif['Orientation']) { 3 => imagerotate($img, 180, 0), 6 => imagerotate($img, -90, 0), 8 => imagerotate($img, 90, 0), default => $img };
-    }
     // Durchsichtige Flächen (PNG) werden weiß statt schwarz
     $flat = imagecreatetruecolor(imagesx($img), imagesy($img));
     imagefill($flat, 0, 0, imagecolorallocate($flat, 255, 255, 255));
