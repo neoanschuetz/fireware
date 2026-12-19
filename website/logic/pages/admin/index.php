@@ -4,10 +4,11 @@
 require __DIR__ . '/../../auth.php';
 $user = auth_require('../login.php');
 $apps = array_filter(require __DIR__ . '/../../apps.php', fn($a) => ($a['can'] === null || auth_can($a['can'])) && $a['pages']()); // ohne sichtbare Unterpunkte keine Kachel
-// Oben die Shortcuts: Rechnung einreichen (an den Kassier), Mangel melden (an den Gerätewart), Fahrt eintragen, Einsatz anlegen (mit Recht Einsätze),
+// Oben die Shortcuts: Rechnung einreichen (an den Kassier), Code scannen (Gerät oder Standort öffnen), Mangel melden (an den Gerätewart), Fahrt eintragen, Einsatz anlegen (mit Recht Einsätze),
 // jeweils sofern der Bereich an ist
 $quick = [];
 if (fw_area_on('kasse')) $quick[] = ['kasse/einreichen.php', 'camera', 'Rechnung einreichen', 'Foto machen, Betrag eintragen – an den Kassier'];
+if (fw_area_on('inventur') && auth_can('maengel')) $quick[] = ['geraete/scan.php', 'scan', 'Code scannen', 'QR-Code am Gerät oder Standort – öffnet es direkt'];
 if (fw_area_on('inventur') && auth_can_write('maengel')) $quick[] = ['geraete/maengel.php?melden', 'alert', 'Mangel melden', 'Gerät mit QR-Code oder allgemein – an den Gerätewart'];
 if (fw_area_on('fahrzeuge') && auth_can_write(['fahrzeuge', 'maengel', 'einsaetze'])) $quick[] = ['fahrzeuge/fahrt.php?neu', 'route', 'Fahrt eintragen', 'Fahrtenbuch: Fahrzeug, Anlass, km-Stand'];
 if (fw_area_on('einsaetze') && auth_can_write('einsaetze')) $quick[] = ['einsaetze/einsatz.php?neu', 'flame', 'Einsatz anlegen', 'Stichwort, Ort, Fahrzeuge, Bericht'];
