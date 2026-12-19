@@ -1,5 +1,5 @@
 <?php
-// Ziel jedes QR-Codes: führt zum Gerät oder Standort. Ein freier Vorrats-Code öffnet die Maske für ein neues Gerät.
+// Ziel jedes QR-Codes: führt zum Gerät oder Standort. Ein freier oder noch unbekannter Code öffnet die Maske für ein neues Gerät.
 require __DIR__ . '/../../../geraete.php';
 $user = gw_page();
 $code = gw_normalize_code((string) ($_GET['c'] ?? ''));
@@ -13,12 +13,13 @@ if (isset($_GET['mangel']) && $hit && $hit['target'] === 'location') gw_redirect
 if (isset($_GET['pruefen']) && $hit && $hit['target'] && gw_full(true)) gw_redirect('durchfuehren.php?c=' . $code);
 if ($hit && $hit['target'] === 'item') gw_redirect('geraet.php?id=' . $hit['target_id']);
 if ($hit && $hit['target'] === 'location') gw_redirect(gw_explore((int) $hit['target_id']));
-if ($hit && gw_full(true)) gw_redirect('geraet.php?neu&code=' . $code);
-http_response_code($hit ? 200 : 404);
-$title = $hit ? 'Freier Code' : 'Unbekannter Code';
+$free = $hit || gw_code_valid($code);
+if ($free && gw_full(true)) gw_redirect('geraet.php?neu&code=' . $code);
+http_response_code($free ? 200 : 404);
+$title = $free ? 'Freier Code' : 'Unbekannter Code';
 require __DIR__ . '/../../../admin.php';
 ?>
-<p><?= $hit ? 'Der Code <strong>' . $h($code) . '</strong> gehört noch zu keinem Gerät. Ein neues Gerät kann der Gerätewart damit anlegen.'
+<p><?= $free ? 'Der Code <strong>' . $h($code) . '</strong> gehört noch zu keinem Gerät. Ein neues Gerät kann der Gerätewart damit anlegen.'
     : 'Den Code <strong>' . $h($code ?: '(leer)') . '</strong> gibt es in der Inventur nicht.' ?></p>
 <p><a class="cta" href="scan.php">Weiter scannen</a></p>
 <?php require __DIR__ . '/../../../footer.php'; ?>

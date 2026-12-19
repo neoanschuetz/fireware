@@ -114,10 +114,14 @@ function gw_new_code(): string {
     return $code;
 }
 
-// Gibt einem Gerät oder Standort seinen Code: einen freien Vorrats-Code, wenn angegeben, sonst einen neuen
+// Ein Code, wie FIREWARE ihn druckt: ein noch unbekannter davon lässt sich beim Anlegen übernehmen
+function gw_code_valid(string $code): bool { return (bool) preg_match('~^[' . GW_CODE_CHARS . ']{8}$~', $code); }
+
+// Gibt einem Gerät oder Standort seinen Code: einen freien (oder noch unbekannten) Vorrats-Code, wenn angegeben, sonst einen neuen
 function gw_assign_code(string $target, int $id, ?string $code = null): string {
     $db = db();
-    if ($code !== null) {
+    if ($code !== null && gw_code_valid($code)) {
+        $db->prepare('INSERT IGNORE INTO gw_codes (code) VALUES (?)')->execute([$code]);
         $q = $db->prepare('UPDATE gw_codes SET target = ?, target_id = ? WHERE code = ? AND target IS NULL');
         $q->execute([$target, $id, $code]);
         if ($q->rowCount() === 1) return $code;
