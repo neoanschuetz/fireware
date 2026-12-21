@@ -14,6 +14,7 @@ const AUTH_KEEP_COOKIE = 'ffm_keep';
 const AUTH_DEVICE_COOKIE = 'ffm_device';
 const AUTH_PIN_TRIES = 5;         // so viele falsche PINs je Gerätekonto sperren die PIN-Anmeldung AUTH_LOCK Minuten
 const AUTH_DEVICE_IDLE = 15;      // Minuten ohne Bedienung bis zur erneuten PIN-Abfrage, wenn am Konto nichts eingestellt ist
+const AUTH_PIN_OFFLINE_ROUNDS = 100000; // PBKDF2-Runden des Prüfwerts für die PIN ohne Netz (auth_pin_login, logic/seite.js)
 const AUTH_DEVICE_NOT = ['benutzer', 'mcp']; // diese Rechte hat ein Gerätekonto nie, auch wenn seine Rolle sie hat
 
 session_name('ffm');
@@ -523,6 +524,11 @@ function auth_pin_login(array $device, string $pin): ?string {
     $_SESSION['keep_wanted'] = false;
     auth_start((int) $device['id']);
     $_SESSION['idle'] = 60 * auth_device_idle($device['idle_minutes']);
+    // Prüfwert für die Sperre ohne Netz (logic/seite.js; admin.php gibt ihn Gerätekonten im Seitenkopf mit): PBKDF2-SHA256 der PIN mit
+    // frischem Salz. Er liegt damit auch in gespeicherten Seiten (Einsatzkarte ohne Netz). Wer den Speicher des Geräts ausliest, kann die
+    // 6-stellige PIN daraus durchprobieren – hat dann aber ohnehin schon die gespeicherten Daten; online gilt weiter AUTH_PIN_TRIES.
+    $salt = random_bytes(16);
+    $_SESSION['pin_check'] = AUTH_PIN_OFFLINE_ROUNDS . '.' . base64_encode($salt) . '.' . base64_encode(hash_pbkdf2('sha256', $pin, $salt, AUTH_PIN_OFFLINE_ROUNDS, 32, true));
     return null;
 }
 

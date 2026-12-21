@@ -74,13 +74,18 @@ if (swMeta && 'serviceWorker' in navigator) navigator.serviceWorker.register(swM
 
 // Gerätekonto (logic/admin.php setzt <meta name="fw-lock">): nach so vielen Sekunden ohne Bedienung zurück zur PIN (admin/geraet.php).
 // Bedienen ohne Seitenwechsel (Karte, Formulare) meldet an ping.php (höchstens jede Minute, bei kurzem Leerlauf jedes Drittel davon), damit der Server die Sitzung nicht vorher beendet.
-// Ohne Netz (z. B. Einsatzkarte aus dem Cache) legt sich stattdessen ein Ziffernblock über die Seite; die PIN wird geprüft, sobald wieder
-// Netz da ist. Der Zeitpunkt der Sperre bleibt im Browser: eine danach ohne Netz geöffnete, gespeicherte Seite (älter als die Sperre) ist gleich verdeckt.
+// Ohne Netz (z. B. Einsatzkarte aus dem Cache) legt sich stattdessen ein Ziffernblock über die Seite. Die PIN prüft dann das Gerät selbst gegen
+// den Prüfwert aus der Anmeldung (data-pin: Runden.Salz.PBKDF2-SHA256, auth_pin_login); nach PIN_TRIES falschen PINs ohne Netz geht das erst wieder
+// mit Netz (Zähler im Browser). Hängt die Verbindung (Funkloch), gilt nach 8 Sekunden „ohne Netz“. Der Zeitpunkt der Sperre bleibt im Browser:
+// eine danach ohne Netz geöffnete, gespeicherte Seite (älter als die Sperre) ist gleich verdeckt.
 {
   const lock = document.querySelector('meta[name="fw-lock"]');
   if (lock) {
     const idle = +lock.content * 1000, KEY = 'fw-locked', every = Math.min(60000, idle / 3);
     const lockedAt = () => { try { return +localStorage.getItem(KEY) || 0; } catch { return 0; } };
+    const PIN_TRIES = 5, TRIES = 'fw-pin-tries';
+    const tries = () => { try { return +localStorage.getItem(TRIES) || 0; } catch { return 0; } };
+    const setTries = v => { try { v ? localStorage.setItem(TRIES, String(v)) : localStorage.removeItem(TRIES); } catch {} };
     const setLocked = v => { try { v ? localStorage.setItem(KEY, String(Math.floor(Date.now() / 1000))) : localStorage.removeItem(KEY); } catch {} };
     let timer, pinged = Date.now(), cover = null, last = Date.now();
     const overlay = () => {
@@ -97,18 +102,51 @@ if (swMeta && 'serviceWorker' in navigator) navigator.serviceWorker.register(swM
       let pin = '';
       const msg = cover.querySelector('[data-msg]'), dots = [...cover.querySelectorAll('.pin-dots i')];
       const show = () => dots.forEach((d, i) => d.classList.toggle('on', i < pin.length));
-      // PIN wie auf geraet.php prüfen: frisches Formular holen (Token), abschicken; landet man wieder auf geraet.php, war sie falsch
+      // Ohne Netz: PIN gegen den Prüfwert. true/false, null = nicht prüfbar (kein Prüfwert, Browser ohne WebCrypto)
+      const offlineMatch = async () => {
+        const [rounds, salt, hash] = (lock.dataset.pin || '').split('.');
+        if (!hash || !window.crypto?.subtle) return null;
+        const bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+        const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+        const got = new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: bytes(salt), iterations: +rounds}, key, 256)), want = bytes(hash);
+        return got.length === want.length && got.every((b, i) => b === want[i]);
+      };
+      const unlockOffline = async () => {
+        if (tries() >= PIN_TRIES) return 'Zu viele falsche PINs ohne Netz: entsperren geht erst wieder mit Netz.';
+        const ok = await offlineMatch().catch(() => null);
+        if (ok === null) return 'Kein Netz: die PIN wird geprüft, sobald wieder Netz da ist.';
+        if (!ok) {
+          setTries(tries() + 1);
+          return tries() >= PIN_TRIES ? 'Die PIN stimmt nicht. Zu viele falsche PINs ohne Netz: entsperren geht erst wieder mit Netz.'
+            : `Die PIN stimmt nicht (ohne Netz geprüft, noch ${PIN_TRIES - tries() === 1 ? 'ein Versuch' : `${PIN_TRIES - tries()} Versuche`}).`;
+        }
+        setTries(0);
+        setLocked(false);
+        cover.remove();
+        cover = null;
+        arm();
+        return true;
+      };
+      // PIN wie auf geraet.php prüfen: frisches Formular holen (Token), abschicken; landet man wieder auf geraet.php, war sie falsch.
+      // Ohne Netz oder wenn der Server nicht antwortet: auf dem Gerät prüfen
       const check = async () => {
         msg.textContent = 'Wird geprüft …';
-        try {
-          const page = await fetch(lock.dataset.lock + '?sperre', {credentials: 'same-origin'});
+        let offline = !navigator.onLine;
+        if (!offline) try {
+          const signal = AbortSignal.timeout?.(8000);
+          const page = await fetch(lock.dataset.lock + '?sperre', {credentials: 'same-origin', signal});
           const token = new DOMParser().parseFromString(await page.text(), 'text/html').querySelector('[data-pin] [name=token]')?.value;
           if (!token) throw new Error();
-          const r = await fetch(lock.dataset.lock + '?sperre', {method: 'POST', credentials: 'same-origin', body: new URLSearchParams({token, pin})});
+          const r = await fetch(lock.dataset.lock + '?sperre', {method: 'POST', credentials: 'same-origin', body: new URLSearchParams({token, pin}), signal});
           if (new URL(r.url).pathname.endsWith('/geraet.php')) {
             msg.textContent = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('.error')?.textContent || 'Die PIN stimmt nicht.';
-          } else { setLocked(false); location.reload(); return; }
-        } catch { msg.textContent = 'Kein Netz: die PIN wird geprüft, sobald wieder Netz da ist.'; }
+          } else { setTries(0); setLocked(false); location.reload(); return; }
+        } catch { offline = true; }
+        if (offline) {
+          const out = await unlockOffline();
+          if (out === true) return;
+          msg.textContent = out;
+        }
         pin = '';
         show();
       };

@@ -115,7 +115,8 @@ $head = '<link rel="manifest" href="' . $app . 'manifest.php' . (!empty($user['d
     . implode('', array_map(fn($js) => '<script src="' . $app . "../logic/$js.js?v=" . (@filemtime(__DIR__ . "/$js.js") ?: 1) . '" defer></script>', ['dialog', 'dokumente', 'toolbar', 'pick'])) // ?v=: neue Fassung trotz Browser-Cache
     . '<meta name="fw-sw" content="' . $app . 'sw.php">' // Service Worker meldet logic/seite.js an (keine Inline-Skripte, CSP)
     // Gerätekonto: nach dem Leerlauf zurück zur PIN (logic/seite.js), solange bedient wird, hält ping.php die Sitzung wach
-    . (!empty($user['device']) ? '<meta name="fw-lock" content="' . (int) ($_SESSION['idle'] ?? AUTH_DEVICE_IDLE * 60) . '" data-lock="' . $app . 'geraet.php" data-ping="' . $app . 'ping.php" data-started="' . (int) ($_SESSION['started'] ?? time()) . '">' : '');
+    . (!empty($user['device']) ? '<meta name="fw-lock" content="' . (int) ($_SESSION['idle'] ?? AUTH_DEVICE_IDLE * 60) . '" data-lock="' . $app . 'geraet.php" data-ping="' . $app . 'ping.php" data-started="' . (int) ($_SESSION['started'] ?? time()) . '"'
+        . (is_string($_SESSION['pin_check'] ?? null) ? ' data-pin="' . htmlspecialchars($_SESSION['pin_check']) . '"' : '') . '>' : ''); // data-pin: PIN ohne Netz prüfen
 // Läuft die Anmeldung ohne zweiten Faktor (TWO_FACTOR=aus, nur zum Testen), erinnert ein Hinweis Admins daran – nur hier, nicht öffentlich
 $navExtra = auth_can_write('benutzer') && !auth_two_factor() ? '<p class="testmode" role="status">Testbetrieb: Anmeldung ohne zweiten Faktor</p>' : '';
 require __DIR__ . '/header.php';
