@@ -2,6 +2,7 @@
 // Karte als Explorer (fw_explorer, logic/karte.php): links Einsatz, Alle, die Filter und die Ebenen mit ihren Arten; in der Mitte die Karte
 // (logic/karte.js) über der Liste; rechts das gewählte Objekt (?id=…) bzw. Ebene, Art oder Filter (?gruppe=ebene-N|art-N|filter-N).
 // ?einsatz[=Einsatz-ID]: Einsatzansicht – Einsatzort setzen (Karte, Standort, Adresssuche, aus einem Einsatz), die Filter laufen ab dort.
+// Dort lässt sich die Karte mit Fotos und Dokumenten der Objekte für ohne Netz ins Gerät laden (logic/ohnenetz.js, Service Worker sw.php).
 // Recht „Karte“: Lesen = ansehen; Schreiben = Objekte anlegen (in die Karte tippen, objekt.php), Punkte ziehen, Linien/Flächen zeichnen
 // (?zeichnen), Ebenen, Arten und Filter pflegen (ebene.php, art.php, filter.php, alle als Fenster). Den Startpunkt der Karte legt man unter Admin › Einstellungen fest.
 require __DIR__ . '/../../../karte.php';
@@ -11,6 +12,7 @@ $layers = km_layers();
 $kinds = km_kinds();
 $objects = km_objects();
 $filters = km_filters();
+$files = km_files();
 
 $einsatz = isset($_GET['einsatz']);
 $incident = null;
@@ -81,6 +83,8 @@ if ($sel) {
         . ($sel['geom'] ? '' : '<p class="hint">Noch nicht gezeichnet.' . ($write ? ' „' . ($k['geometry'] === 'line' ? 'Verlauf' : 'Umriss') . ' zeichnen“ in der Werkzeugleiste.' : '') . '</p>')
         . '<dl>' . $rows . '</dl>'
         . ($sel['note'] !== '' ? '<h2>Hinweis</h2><p class="note">' . nl2br($h($sel['note'])) . '</p>' : '')
+        . (isset($files[$sel['id']]) ? '<h2>Dokumente</h2><ul class="mini">' . implode('', array_map(fn($f) => '<li><a href="datei.php?id=' . $f['id'] . '">' . $h($f['title']) . '</a><span>'
+            . strtoupper($h(pathinfo($f['file_name'], PATHINFO_EXTENSION))) . ' · ' . km_size($f['size']) . '</span></li>', $files[$sel['id']])) . '</ul>' : '')
         . ($sel['lat'] !== null ? '<p class="actions"><a class="cta" href="https://www.google.com/maps/dir/?api=1&amp;destination=' . $sel['lat'] . ',' . $sel['lng'] . '" target="_blank" rel="noopener">' . icon('route') . 'Navigation</a>'
             . '<a class="ghost" href="https://www.openstreetmap.org/?mlat=' . $sel['lat'] . '&amp;mlon=' . $sel['lng'] . '#map=18/' . $sel['lat'] . '/' . $sel['lng'] . '" target="_blank" rel="noopener">OpenStreetMap</a></p>' : '')
         . ($write && $k['geometry'] === 'point' ? '<p class="hint">Verschieben: den Marker in der Karte ziehen.</p>' : '')
@@ -111,6 +115,7 @@ if ($sel) {
         . '<p class="actions"><a class="cta" href="index.php?einsatz=">' . icon('siren') . 'Zur Einsatzansicht</a></p>'];
 }
 $tools[] = ['pin', 'Mein Standort', '#standort'];
+if (!$einsatz) $tools[] = ['install', 'Für ohne Netz speichern', 'index.php?einsatz=#ohne-netz'];
 
 // Daten für logic/karte.js: alle sichtbaren Objekte (die Einsatzansicht sucht in allen), dazu welche in der Gruppe liegen
 $show = function (array $o) use ($kinds) {
@@ -124,7 +129,9 @@ $map = [
     'kinds' => array_map(fn($k) => ['id' => $k['id'], 'layer' => $k['layer_id'], 'name' => $k['name'], 'geometry' => $k['geometry'], 'short' => $k['short'], 'color' => $k['color'],
         'dashed' => $k['dashed'], 'def' => array_map(fn($f) => ['key' => $f['key'], 'label' => $f['label'], 'type' => $f['type']], $k['def'])], $kinds),
     'objects' => array_values(array_map(fn($o) => ['id' => $o['id'], 'kind' => $o['kind_id'], 'label' => $o['label'], 'geom' => $o['geom'], 'lat' => $o['lat'], 'lng' => $o['lng'],
-        'vals' => $o['vals'], 'show' => $show($o), 'href' => $url(['id' => $o['id']])], $objects)),
+        'vals' => $o['vals'], 'show' => $show($o), 'href' => $url(['id' => $o['id']]),
+        'photo' => $o['photo'] && gw_photo_path($o['photo']) ? 'foto.php?id=' . $o['id'] . '&v=' . strtotime($o['updated_at']) : null,
+        'files' => array_map(fn($f) => ['title' => $f['title'], 'url' => 'datei.php?id=' . $f['id'], 'type' => strtoupper(pathinfo($f['file_name'], PATHINFO_EXTENSION)), 'size' => km_size($f['size'])], $files[$o['id']] ?? [])], $objects)),
     'visible' => array_keys($inGroup),
     'filters' => array_values(array_map(fn($f) => ['id' => $f['id'], 'name' => $f['name'], 'kinds' => $f['kinds'], 'cond' => $f['cond'], 'radius' => $f['radius'],
         'max' => $f['max_hits'], 'fields' => $f['fields'], 'auto' => $f['auto']], $filters)),
@@ -181,4 +188,6 @@ $entries = $einsatz ? [] : array_map(function ($o) use ($kinds, $chip, $url, $va
 </main>
 <script src="<?= $base ?>logic/vendor/leaflet/leaflet.js?v=1.9.4" defer></script>
 <script src="<?= $base ?>logic/karte.js?v=<?= @filemtime(__DIR__ . '/../../../karte.js') ?: 1 ?>" defer></script>
+<?php if ($einsatz): ?><script src="<?= $base ?>logic/ohnenetz.js?v=<?= @filemtime(__DIR__ . '/../../../ohnenetz.js') ?: 1 ?>" defer></script>
+<?php endif ?>
 <?php require __DIR__ . '/../../../footer.php'; ?>

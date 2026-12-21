@@ -1192,6 +1192,12 @@ form.inline{display:inline}
 .map-info dt{opacity:.7}
 .map-info dd{margin:0;font-weight:600}
 .map-info p{margin:.4em 0 0}
+.map-info-photo{display:block;width:100%;max-height:9rem;margin:.4em 0;object-fit:cover}
+.map-info-files{margin:.4em 0 0;padding:0;list-style:none}
+.map-info-files li{padding:.15em 0}
+.map-info-files a{font-weight:600}
+.map-offline progress{width:100%}
+.map-offline .cta{padding:.45em 1em;font-size:.875rem}
 .map-home{position:relative;isolation:isolate;height:18rem;margin:0 0 .8rem;border:1px solid var(--line)}
 /* PIN-Anmeldung der Gerätekonten (pages/admin/geraet.php, logic/pin.js) */
 .content .pin-form{max-width:20rem;margin:0 auto}

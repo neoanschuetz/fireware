@@ -1,6 +1,7 @@
 <?php
 // Ein Kartenobjekt anlegen oder bearbeiten, als Fenster. ?neu (aus der Karte mit &lat=…&lng=…): erst die Art wählen, dann das Formular
-// mit den Feldern dieser Art (&art=…). Linien und Flächen zeichnet man danach in der Karte. ?id=…: bearbeiten, Foto, löschen.
+// mit den Feldern dieser Art (&art=…). Linien und Flächen zeichnet man danach in der Karte. ?id=…: bearbeiten, Foto, Dokumente
+// (PDF/Bild, z. B. Feuerwehrplan; km_file_upload), löschen.
 // Ohne Fenster per POST (logic/karte.js, Antwort JSON): action=move (Punkt gezogen), action=geom (Linie/Fläche gezeichnet). Schreiben „Karte“.
 require __DIR__ . '/../../../karte.php';
 $user = auth_require('../../login.php', 'karte');
@@ -33,6 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!auth_token_ok()) $error = 'Die Seite war zu lange offen. Bitte noch einmal versuchen.';
     elseif ($action === 'delete' && $entry) {
         if ($entry['photo']) @unlink((string) gw_photo_path($entry['photo']));
+        km_file_delete($entry['id']);
         $db->prepare('DELETE FROM map_objects WHERE id = ?')->execute([$entry['id']]);
         km_go('index.php', "„{$entry['label']}“ ist gelöscht.");
     } elseif (!$kind) $error = 'Bitte die Art wählen.';
@@ -71,7 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 @unlink((string) gw_photo_path($entry['photo']));
                 $db->prepare('UPDATE map_objects SET photo = NULL WHERE id = ?')->execute([$id]);
             }
-            $msg = ($entry ? 'Gespeichert.' : 'Angelegt.') . ($photoError ? " Foto: $photoError" : '');
+            if ($entry && is_array($_POST['file_remove'] ?? null)) km_file_delete($id, array_map('intval', $_POST['file_remove']));
+            $fileErrors = km_file_upload($id, $_FILES['files'] ?? [], $user['id']);
+            $msg = ($entry ? 'Gespeichert.' : 'Angelegt.') . ($photoError ? " Foto: $photoError" : '') . ($fileErrors ? ' Dokumente: ' . implode(' ', $fileErrors) : '');
             km_go('index.php?id=' . $id . (!$entry && $kind['geometry'] !== 'point' ? '&zeichnen=1' : ''), $msg . (!$entry && $kind['geometry'] !== 'point' ? ' Jetzt in die Karte zeichnen.' : ''));
         }
     }
@@ -128,6 +132,9 @@ $layers = km_layers();
   <label>Foto <small>(freiwillig, z. B. um einen Unterflurhydranten im Schnee zu finden)</small><input type="file" name="photo" accept="image/*"></label>
 <?php if ($entry && $entry['photo'] && gw_photo_path($entry['photo'])): ?>  <label class="check"><input type="checkbox" name="photo_remove" value="1"> Vorhandenes Foto entfernen</label>
 <?php endif ?>
+  <label>Dokumente <small>(freiwillig, PDF oder Bild, z. B. Feuerwehrplan; im Einsatz auch ohne Netz verfügbar, wenn vorher gespeichert)</small><input type="file" name="files[]" multiple accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"></label>
+<?php foreach ($entry ? (km_files()[$entry['id']] ?? []) : [] as $f): ?>  <label class="check"><input type="checkbox" name="file_remove[]" value="<?= $f['id'] ?>"> „<?= $h($f['file_name']) ?>“ (<?= km_size($f['size']) ?>) entfernen</label>
+<?php endforeach ?>
   <p class="actions"><button type="submit" class="cta"><?= $entry ? 'Speichern' : 'Anlegen' ?></button><a href="<?= $h($back) ?>">Abbrechen</a></p>
 </form>
 <?php if ($entry): ?>

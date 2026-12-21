@@ -8,11 +8,11 @@ function applyTheme() {
   document.documentElement.classList.toggle('day', (choice || (light.matches ? 'day' : 'night')) === 'day');
 }
 applyTheme(); // sofort, damit die Seite nicht erst dunkel aufblitzt
-// Nach dem Abmelden (pages/admin/abmelden.php → login.php?abgemeldet): Offline-Karte und gemerkten Einsatzort der Karte löschen
-// (logic/karte.js), damit auf einem geteilten Gerät niemand die Kartendaten des Vorgängers ohne Netz öffnen kann
+// Nach dem Abmelden (pages/admin/abmelden.php → login.php?abgemeldet): Offline-Karte (logic/karte.js, logic/ohnenetz.js) mit Fotos und
+// Dokumenten und den gemerkten Einsatzort löschen, damit auf einem geteilten Gerät niemand die Kartendaten des Vorgängers ohne Netz öffnen kann
 if (new URLSearchParams(location.search).has('abgemeldet')) {
-  try { ['fw-einsatz', 'fw-einsatz-filter'].forEach(k => localStorage.removeItem(k)); } catch {}
-  if ('caches' in window) caches.delete('fw-karte').catch(() => {});
+  try { ['fw-einsatz', 'fw-einsatz-filter', 'fw-offline'].forEach(k => localStorage.removeItem(k)); } catch {}
+  if ('caches' in window) ['fw-karte', 'fw-offline'].forEach(n => caches.delete(n).catch(() => {}));
 }
 light.addEventListener('change', applyTheme);
 addEventListener('click', e => {

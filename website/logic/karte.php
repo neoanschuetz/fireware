@@ -293,3 +293,61 @@ function km_go(string $to, ?string $flash = null): never {
 function km_require_write(): void {
     if (!auth_can_write('karte')) { http_response_code(403); exit('Dafür fehlt das Recht zum Schreiben (nur Lesen).'); }
 }
+
+// ---------- Dokumente an Objekten (Tabelle map_files, Migration 0019) ----------
+// Nur PDF und Bilder: die öffnet der Browser selbst, auch ohne Netz aus dem Speicher des Geräts (Einsatzansicht, logic/ohnenetz.js)
+const KM_FILE_TYPES = ['pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'];
+
+function km_file_dir(): string { return __DIR__ . '/data/karte'; }
+
+// Dokumente der sichtbaren Objekte: object_id => [[id, object_id, title, file_name, size, …], …]
+function km_files(): array {
+    static $all = null;
+    if ($all !== null) return $all;
+    $objects = km_objects();
+    $all = [];
+    foreach (db()->query('SELECT * FROM map_files ORDER BY title, id')->fetchAll() as $f) {
+        if (!isset($objects[(int) $f['object_id']])) continue;
+        $all[(int) $f['object_id']][] = ['id' => (int) $f['id'], 'object_id' => (int) $f['object_id'], 'size' => (int) $f['size']] + $f;
+    }
+    return $all;
+}
+
+// Ein Dokument, wenn sein Objekt sichtbar ist
+function km_file(int $id): ?array {
+    foreach (km_files() as $list) foreach ($list as $f) if ($f['id'] === $id) return $f;
+    return null;
+}
+
+// Hochgeladene Dateien (name="files[]") an ein Objekt hängen; gibt Fehlertexte zurück
+function km_file_upload(int $objectId, array $files, int $userId): array {
+    $errors = [];
+    foreach (array_keys((array) ($files['name'] ?? [])) as $i) {
+        $err = $files['error'][$i] ?? UPLOAD_ERR_NO_FILE;
+        $name = trim(basename((string) ($files['name'][$i] ?? '')));
+        if ($err === UPLOAD_ERR_NO_FILE) continue;
+        if ($err !== UPLOAD_ERR_OK) { $errors[] = "„{$name}“ ist zu groß oder kam nicht vollständig an."; continue; }
+        if (!isset(KM_FILE_TYPES[strtolower(pathinfo($name, PATHINFO_EXTENSION))])) { $errors[] = "„{$name}“: nur PDF oder Bild (JPEG, PNG, WebP)."; continue; }
+        if (!is_dir(km_file_dir())) mkdir(km_file_dir(), 0770, true);
+        $disk = bin2hex(random_bytes(16));
+        if (!move_uploaded_file($files['tmp_name'][$i], km_file_dir() . "/$disk")) { $errors[] = "„{$name}“ ließ sich nicht speichern."; continue; }
+        db()->prepare('INSERT INTO map_files (object_id, title, file_name, disk_name, size, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$objectId, mb_substr(pathinfo($name, PATHINFO_FILENAME), 0, 120), mb_substr($name, 0, 200), $disk, filesize(km_file_dir() . "/$disk"), $userId]);
+    }
+    return $errors;
+}
+
+// Dokumente löschen (nur die des Objekts); $ids = null: alle
+function km_file_delete(int $objectId, ?array $ids = null): void {
+    $q = db()->prepare('SELECT id, disk_name FROM map_files WHERE object_id = ?');
+    $q->execute([$objectId]);
+    foreach ($q->fetchAll() as $f) {
+        if ($ids !== null && !in_array((int) $f['id'], $ids, true)) continue;
+        db()->prepare('DELETE FROM map_files WHERE id = ?')->execute([$f['id']]);
+        @unlink(km_file_dir() . '/' . basename($f['disk_name']));
+    }
+}
+
+function km_size(int $bytes): string {
+    return $bytes >= 1048576 ? number_format($bytes / 1048576, 1, ',', '.') . ' MB' : max(1, (int) round($bytes / 1024)) . ' KB';
+}

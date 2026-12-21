@@ -1,5 +1,6 @@
 // Karte (pages/admin/karte/index.php, Leaflet aus logic/vendor/leaflet/, Kacheln von OpenStreetMap). Daten in data-map: layers, kinds
-// {id: {name, layer, geometry, short, color, dashed, def}}, objects {id, kind, label, geom, lat, lng, vals, show (Werte als Text), href},
+// {id: {name, layer, geometry, short, color, dashed, def}}, objects {id, kind, label, geom, lat, lng, vals, show (Werte als Text), href,
+// photo (Adresse oder null), files [{title, url, type, size}] (Dokumente, z. B. Feuerwehrplan)},
 // visible (IDs der gewählten Gruppe), filters {name, kinds, cond, radius, max, fields, auto}, selected, draw, write, einsatz, incident, add, back, token,
 // home {lat, lng, zoom, set} (Startpunkt, Admin › Einstellungen).
 // Objekt antippen wählt es; einen gewählten Punkt verschiebt man mit Schreibrecht durch Ziehen (objekt.php action=move). In die Karte tippen
@@ -9,7 +10,8 @@
 // oder Rechtsklick löscht einen Punkt. „Speichern“ schickt die Koordinaten an objekt.php (action=geom).
 // Einsatzansicht: Einsatzort aus Einsatz, Antippen, Standort oder Adresssuche (Nominatim). Gespeichert im Browser (localStorage), dazu die
 // Karte rundherum im Cache (Service Worker sw.php liefert sie ohne Netz). Die gewählten Filter laufen ab dem Einsatzort, nach denselben
-// Regeln wie km_match() in logic/karte.php, und zeigen die nächsten Treffer mit Luftlinie.
+// Regeln wie km_match() in logic/karte.php, und zeigen die nächsten Treffer mit Luftlinie. Die ganze Karte mit Fotos und Dokumenten
+// lädt man dort vorab für ohne Netz ins Gerät: logic/ohnenetz.js.
 {
   const el = document.querySelector('[data-map]');
   if (el && window.L) {
@@ -128,12 +130,17 @@
       }
     });
 
-    // Einsatzansicht: Objekt-Infos als Popup aus den Daten der Seite – geht auch ohne Netz (die Seite liegt dann im Cache)
+    // Einsatzansicht: Objekt-Infos als Popup aus den Daten der Seite, mit Foto und Dokumenten – geht auch ohne Netz, wenn die Karte
+    // dafür gespeichert ist (logic/ohnenetz.js). Das Datenblatt (eigene Seite) gibt es nur mit Netz.
     const showInfo = (o, ll) => {
       const k = kindOf(o), c = k.geometry === 'point' ? o.geom : [o.lat, o.lng];
       const rows = k.def.map(f => o.show[f.key] ? `<dt>${esc(f.label)}</dt><dd>${esc(o.show[f.key])}</dd>` : '').join('');
-      L.popup({maxWidth: 280}).setLatLng(ll ?? c).setContent(`<div class="map-info"><b>${chip(k)} ${esc(o.label)}</b><small>${esc(k.name)}</small>${rows ? `<dl>${rows}</dl>` : ''}`
-        + `${o.show.hinweis ? `<p>${esc(o.show.hinweis)}</p>` : ''}<p>${c[0] !== null ? `<a href="${esc(navLink(c[0], c[1]))}" target="_blank" rel="noopener">Navi</a> · ` : ''}<a href="${esc(o.href)}">Datenblatt</a></p></div>`).openOn(map);
+      const links = [c[0] !== null && navigator.onLine ? `<a href="${esc(navLink(c[0], c[1]))}" target="_blank" rel="noopener">Navi</a>` : '', navigator.onLine ? `<a href="${esc(o.href)}">Datenblatt</a>` : ''].filter(Boolean);
+      L.popup({maxWidth: 280}).setLatLng(ll ?? c).setContent(`<div class="map-info"><b>${chip(k)} ${esc(o.label)}</b><small>${esc(k.name)}</small>`
+        + `${o.photo ? `<a href="${esc(o.photo)}"><img class="map-info-photo" src="${esc(o.photo)}" alt="Foto: ${esc(o.label)}"></a>` : ''}${rows ? `<dl>${rows}</dl>` : ''}`
+        + `${o.show.hinweis ? `<p>${esc(o.show.hinweis)}</p>` : ''}`
+        + `${o.files?.length ? `<ul class="map-info-files">${o.files.map(f => `<li><a href="${esc(f.url)}">${esc(f.title)}</a> <small>${esc(f.type)} · ${esc(f.size)}</small></li>`).join('')}</ul>` : ''}`
+        + `${links.length ? `<p>${links.join(' · ')}</p>` : ''}</div>`).openOn(map);
     };
 
     // ---------- Objekte zeichnen ----------
